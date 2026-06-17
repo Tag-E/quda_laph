@@ -1,8 +1,11 @@
 #ifndef LAPH_STDIO_H
 #define LAPH_STDIO_H
 
+
+// import libraries cpp
 #include <string>
 #include <sstream>
+
 
 // *********************************************************************
 // *                                                                   *
@@ -99,14 +102,31 @@
 // *                                                                   *
 // *********************************************************************
 
-
+// general namespace for Laph library
 namespace LaphEnv {
 
      //  make a string from various components; useful for printing out
      //  informational messages or error messages
 
+
+//                                                          //
+// make_str declaration and overloads for 1 to 12 arguments //
+//                                                          //
+
+/** @brief Concatenates a leading string with up to 12 streamable values into a std::string.
+ *
+ *  Uses std::stringstream internally, so any type with operator<< defined is accepted
+ *  (ints, doubles, std::string, IO manipulators such as std::setprecision, etc.).
+ *  The base overload handles a single string argument; template overloads for 1–12
+ *  additional arguments append each value in order.
+ *
+ *  @param startmesg  Leading string prepended to all other arguments.
+ *  @param argN       Any streamable value (up to 12 additional arguments).
+ *  @return           The concatenated std::string.
+ */
 std::string make_str(const std::string& mesg);
 
+//overload of make_str for string + 1 argument
 template <typename T1>
 std::string make_str(const std::string& startmesg, const T1& arg1)
 {
@@ -115,6 +135,7 @@ std::string make_str(const std::string& startmesg, const T1& arg1)
  return sout.str();
 }
 
+//overload of make_str for string + 2 arguments
 template <typename T1, typename T2>
 std::string make_str(const std::string& startmesg, const T1& arg1, const T2& arg2)
 {
@@ -123,6 +144,7 @@ std::string make_str(const std::string& startmesg, const T1& arg1, const T2& arg
  return sout.str();
 }
 
+//overload of make_str for string + 3 arguments
 template <typename T1, typename T2, typename T3>
 std::string make_str(const std::string& startmesg, const T1& arg1, const T2& arg2, const T3& arg3)
 {
@@ -131,6 +153,7 @@ std::string make_str(const std::string& startmesg, const T1& arg1, const T2& arg
  return sout.str();
 }
 
+//overload of make_str for string + 4 arguments
 template <typename T1, typename T2, typename T3, typename T4>
 std::string make_str(const std::string& startmesg, const T1& arg1, const T2& arg2, const T3& arg3,
                      const T4& arg4)
@@ -140,6 +163,7 @@ std::string make_str(const std::string& startmesg, const T1& arg1, const T2& arg
  return sout.str();
 }
 
+//overload of make_str for string + 5 arguments
 template <typename T1, typename T2, typename T3, typename T4, typename T5>
 std::string make_str(const std::string& startmesg, const T1& arg1, const T2& arg2, const T3& arg3,
                      const T4& arg4, const T5& arg5)
@@ -149,6 +173,7 @@ std::string make_str(const std::string& startmesg, const T1& arg1, const T2& arg
  return sout.str();
 }
 
+//overload of make_str for string + 6 arguments
 template <typename T1, typename T2, typename T3, typename T4, typename T5, typename T6>
 std::string make_str(const std::string& startmesg, const T1& arg1, const T2& arg2, const T3& arg3,
                      const T4& arg4, const T5& arg5, const T6& arg6)
@@ -158,6 +183,7 @@ std::string make_str(const std::string& startmesg, const T1& arg1, const T2& arg
  return sout.str();
 }
 
+//overload of make_str for string + 7 arguments
 template <typename T1, typename T2, typename T3, typename T4, typename T5, typename T6, typename T7>
 std::string make_str(const std::string& startmesg, const T1& arg1, const T2& arg2, const T3& arg3,
                      const T4& arg4, const T5& arg5, const T6& arg6, const T7& arg7)
@@ -167,6 +193,8 @@ std::string make_str(const std::string& startmesg, const T1& arg1, const T2& arg
  return sout.str();
 }
 
+
+//overload of make_str for string + 8 arguments
 template <typename T1, typename T2, typename T3, typename T4, typename T5, typename T6, typename T7, typename T8>
 std::string make_str(const std::string& startmesg, const T1& arg1, const T2& arg2, const T3& arg3,
                      const T4& arg4, const T5& arg5, const T6& arg6, const T7& arg7, const T8& arg8)
@@ -176,6 +204,7 @@ std::string make_str(const std::string& startmesg, const T1& arg1, const T2& arg
  return sout.str();
 }
 
+//overload of make_str for string + 9 arguments
 template <typename T1, typename T2, typename T3, typename T4, typename T5, typename T6, typename T7, typename T8,
           typename T9>
 std::string make_str(const std::string& startmesg, const T1& arg1, const T2& arg2, const T3& arg3,
@@ -187,6 +216,7 @@ std::string make_str(const std::string& startmesg, const T1& arg1, const T2& arg
  return sout.str();
 }
 
+//overload of make_str for string + 10 arguments
 template <typename T1, typename T2, typename T3, typename T4, typename T5, typename T6, typename T7, typename T8,
           typename T9, typename T10>
 std::string make_str(const std::string& startmesg, const T1& arg1, const T2& arg2, const T3& arg3,
@@ -198,6 +228,7 @@ std::string make_str(const std::string& startmesg, const T1& arg1, const T2& arg
  return sout.str();
 }
 
+//overload of make_str for string + 11 arguments
 template <typename T1, typename T2, typename T3, typename T4, typename T5, typename T6, typename T7, typename T8,
           typename T9, typename T10, typename T11>
 std::string make_str(const std::string& startmesg, const T1& arg1, const T2& arg2, const T3& arg3,
@@ -209,6 +240,7 @@ std::string make_str(const std::string& startmesg, const T1& arg1, const T2& arg
  return sout.str();
 }
 
+//overload of make_str for string + 12 arguments
 template <typename T1, typename T2, typename T3, typename T4, typename T5, typename T6, typename T7, typename T8,
           typename T9, typename T10, typename T11, typename T12>
 std::string make_str(const std::string& startmesg, const T1& arg1, const T2& arg2, const T3& arg3,
@@ -221,37 +253,83 @@ std::string make_str(const std::string& startmesg, const T1& arg1, const T2& arg
  return sout.str();
 }
 
-
+/** @brief Adapts C++ types to C-compatible types for use with sprintf inside make_strf.
+ *
+ *  sprintf is a C variadic function with no knowledge of std::string. These overloads
+ *  act as a translation gateway: all primitive numeric and pointer types pass through
+ *  unchanged (identity overloads), while std::string is converted via .c_str() to
+ *  the null-terminated const char* that sprintf expects.
+ *  Declared inline to avoid duplicate-symbol linker errors when this header
+ *  is included across multiple translation units.
+ */
+//cpp to c type translation (.c_str() for string, identity for other types)
 inline int to_c_str(int arg) { return arg; }
 
+//cpp to c type translation (.c_str() for string, identity for other types)
 inline uint to_c_str(uint arg) { return arg; }
 
+//cpp to c type translation (.c_str() for string, identity for other types)
 inline long to_c_str(long arg) { return arg; }
 
+//cpp to c type translation (.c_str() for string, identity for other types)
 inline unsigned long to_c_str(unsigned long arg) { return arg; }
 
+//cpp to c type translation (.c_str() for string, identity for other types)
 inline short to_c_str(short arg) { return arg; }
 
+//cpp to c type translation (.c_str() for string, identity for other types)
 inline unsigned short to_c_str(unsigned short arg) { return arg; }
 
+//cpp to c type translation (.c_str() for string, identity for other types)
 inline char to_c_str(char arg) { return arg; }
 
+//cpp to c type translation (.c_str() for string, identity for other types)
 inline bool to_c_str(bool arg) { return arg; }
 
+//cpp to c type translation (.c_str() for string, identity for other types)
 inline float to_c_str(float arg) { return arg; }
 
+//cpp to c type translation (.c_str() for string, identity for other types)
 inline double to_c_str(double arg) { return arg; }
 
+//cpp to c type translation (.c_str() for string, identity for other types)
 inline const char* to_c_str(const char* arg) { return arg; }
 
+//cpp to c type translation (.c_str() for string, identity for other types)
 inline const char* to_c_str(const std::string& arg)
 {
  return arg.c_str();
 }
 
+
+/** @brief Converts a null-terminated char buffer to std::string with overflow detection.
+ *
+ *  Called by every make_strf overload after sprintf fills the buffer.
+ *
+ *  @param buffer       Null-terminated output buffer written by sprintf.
+ *  @param checklength  Capacity of the buffer; throws if the resulting string
+ *                      reaches this length, indicating a potential overflow.
+ *  @return             Buffer contents as a std::string.
+ *  @throws std::invalid_argument if result length >= checklength.
+ */
 std::string charstar_to_string(const char* buffer, int checklength);
 
 
+//                                                           //
+// make_strf declaration and overloads for 1 to 12 arguments //
+//                                                           //
+
+/** @brief sprintf-style string formatting that transparently accepts std::string arguments.
+ *
+ *  Wraps sprintf with a fixed 1024-byte output buffer. Each argument is passed through
+ *  to_c_str() so std::string values are handled without explicit .c_str() calls at the
+ *  call site. Overloads accept 1–12 typed arguments.
+ *
+ *  @param fmt   A printf-style format string (e.g. "config %04d timeslice %d residual %.6e").
+ *  @param argN  Arguments matching the format specifiers in order (up to 12).
+ *  @return      The formatted std::string.
+ *  @throws std::invalid_argument if the formatted output exceeds 1024 characters.
+ */
 template <typename T1>
 std::string make_strf(const std::string& fmt, const T1& arg1)
 {
@@ -261,6 +339,7 @@ std::string make_strf(const std::string& fmt, const T1& arg1)
  return charstar_to_string(buffer,bufsize);
 }
 
+//function to get the sprintf of a string with 2 argument
 template <typename T1, typename T2>
 std::string make_strf(const std::string& fmt, const T1& arg1, const T2& arg2)
 {
@@ -270,6 +349,7 @@ std::string make_strf(const std::string& fmt, const T1& arg1, const T2& arg2)
  return charstar_to_string(buffer,bufsize);
 }
 
+//function to get the sprintf of a string with 3 argument
 template <typename T1, typename T2, typename T3>
 std::string make_strf(const std::string& fmt, const T1& arg1, const T2& arg2, const T3& arg3)
 {
@@ -279,6 +359,7 @@ std::string make_strf(const std::string& fmt, const T1& arg1, const T2& arg2, co
  return charstar_to_string(buffer,bufsize);
 }
 
+//function to get the sprintf of a string with 4 arguments
 template <typename T1, typename T2, typename T3, typename T4>
 std::string make_strf(const std::string& fmt, const T1& arg1, const T2& arg2, const T3& arg3,
                       const T4& arg4)
@@ -289,6 +370,7 @@ std::string make_strf(const std::string& fmt, const T1& arg1, const T2& arg2, co
  return charstar_to_string(buffer,bufsize);
 }
 
+//function to get the sprintf of a string with 5 argument
 template <typename T1, typename T2, typename T3, typename T4, typename T5>
 std::string make_strf(const std::string& fmt, const T1& arg1, const T2& arg2, const T3& arg3,
                       const T4& arg4, const T5& arg5)
@@ -300,6 +382,7 @@ std::string make_strf(const std::string& fmt, const T1& arg1, const T2& arg2, co
  return charstar_to_string(buffer,bufsize);
 }
 
+//function to get the sprintf of a string with 6 argument
 template <typename T1, typename T2, typename T3, typename T4, typename T5, typename T6>
 std::string make_strf(const std::string& fmt, const T1& arg1, const T2& arg2, const T3& arg3,
                       const T4& arg4, const T5& arg5, const T6& arg6)
@@ -311,6 +394,7 @@ std::string make_strf(const std::string& fmt, const T1& arg1, const T2& arg2, co
  return charstar_to_string(buffer,bufsize);
 }
 
+//function to get the sprintf of a string with 7 argument
 template <typename T1, typename T2, typename T3, typename T4, typename T5, typename T6,
           typename T7>
 std::string make_strf(const std::string& fmt, const T1& arg1, const T2& arg2, const T3& arg3,
@@ -323,6 +407,7 @@ std::string make_strf(const std::string& fmt, const T1& arg1, const T2& arg2, co
  return charstar_to_string(buffer,bufsize);
 }
 
+//function to get the sprintf of a string with 8 argument
 template <typename T1, typename T2, typename T3, typename T4, typename T5, typename T6,
           typename T7, typename T8>
 std::string make_strf(const std::string& fmt, const T1& arg1, const T2& arg2, const T3& arg3,
@@ -336,14 +421,34 @@ std::string make_strf(const std::string& fmt, const T1& arg1, const T2& arg2, co
  return charstar_to_string(buffer,bufsize);
 }
 
+
 // *************************************************************
 
 
+/** @brief Prints a message to stdout from MPI rank 0 only, appending a newline.
+ *
+ *  In parallel runs all ranks call this, but only the primary rank (rank 0)
+ *  produces output, preventing duplicated log lines in multi-rank jobs.
+ *
+ *  @param mesg  Message to print; build it with make_str() or make_strf().
+ */
 void printLaph(const std::string& mesg);
 
+/** @brief Prints an error message from every MPI rank and optionally aborts.
+ *
+ *  In ARCH_PARALLEL builds each rank prepends its rank number to distinguish
+ *  simultaneous error messages. When @p abort is true, laph_abort() terminates
+ *  all ranks (MPI_Abort in parallel builds, exit() in serial builds).
+ *
+ *  @param mesg   Error description to print.
+ *  @param abort  If true (default), terminate the program after printing.
+ */
 void errorLaph(const std::string& mesg, bool abort=true);
 
 
 // *************************************************************
-}
+
+
+} //end of namespace LaphEnv
+
 #endif
