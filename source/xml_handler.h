@@ -358,6 +358,13 @@ class XMLDoc
 // *********************************************************
 
 
+/** @brief DOM-style cursor-based handler for attribute-free XML documents.
+ *
+ *  Wraps a shared @c XMLDoc tree and maintains a @c current pointer that acts
+ *  like a file cursor.  Use @c seek_* to navigate, @c get_text_content() /
+ *  @c get_tag_name() to read, and @c put_child() / @c put_sibling() to build.
+ *  Exceptions can be toggled independently of the navigation state.
+ */
 class XMLHandler
 {
 
@@ -373,6 +380,9 @@ class XMLHandler
    explicit XMLHandler(int excpts=0)
         : content(0), root(0), current(0), exceptions(bool(excpts)) {}
 
+   /** @brief Constructs a handler rooted at @p roottagname, optionally pre-populated
+    *  with @p content as a text node.
+    */
    XMLHandler(const std::string& roottagname,
               const std::string& content=std::string());
 
@@ -389,6 +399,9 @@ class XMLHandler
        // of "xmlin"; otherwise, this is just a new pointer to the same data
        // in memory and the current element is the same as in "xmlin".
 
+   /** @brief Copy constructor controlled by @p mode: @c subtree_* roots the new handler at the
+    *  current node; @c pointer/@c copy root it at the full document; @c *_copy makes a deep copy.
+    */
    XMLHandler(const XMLHandler& xmlin, copymode mode=subtree_pointer);
 
        // Copy constructor.  First does a "seek_unique" looking for
@@ -396,6 +409,9 @@ class XMLHandler
        // if not found or multiple instances found.  This creates a new
        // pointer to a subtree of the same XML document.
 
+   /** @brief Copy constructor that seeks to @p newroottag and makes it the new root.
+    *  When @p seek_to_child_only is @c true, only the root and its direct children are searched.
+    */
    XMLHandler(const XMLHandler& xmlin, const std::string& newroottag,
               bool seek_to_child_only=true);
 
@@ -403,6 +419,7 @@ class XMLHandler
 
 
           // no full copy, entire document retained
+   /** @brief Assignment: shares the XMLDoc with @p xmlin with cursor at @p xmlin's current node. */
    XMLHandler& operator=(const XMLHandler& xmlin);
 
    XMLHandler& set(const std::string& roottagname,
@@ -419,26 +436,36 @@ class XMLHandler
 
    XMLHandler& set_root(const char* roottagname);
 
+   /** @brief Replaces the current document by parsing @p xmlin as an XML string; throws on malformed input. */
    XMLHandler& set_from_string(const std::string& xmlin);
 
+   /** @brief Loads XML from @p filename; rank 0 reads and broadcasts the content to all MPI ranks. */
    XMLHandler& set_from_file(const std::string& filename);
 
    XMLHandler& set(const XMLHandler& xmlin, copymode mode=subtree_pointer);
 
    ~XMLHandler();
 
+   /** @brief Detaches from the shared XMLDoc (deletes it if last reference); returns @c *this. */
    XMLHandler& clear();
 
 
+   /** @brief Serializes the document to a formatted string with indentation;
+    *  negative @p indent disables newlines.
+    */
    std::string output(int indent=0) const;  // formatted with newlines, indentations
 
+   /** @brief Serializes the document to a compact single-line string with no indentation. */
    std::string str() const;   // just a simple string, no newlines nor indentations
 
+   /** @brief Like output() but starts serialization from the @c current node rather than the root. */
    std::string output_current(int indent=0) const;
 
 
+   /** @brief Returns @c true if the cursor is valid (last seek succeeded). */
    bool good( ) const {return (current!=0);}
 
+   /** @brief Returns @c true if the cursor is invalid (last seek failed or no document). */
    bool fail( ) const {return (current==0);}
 
 
@@ -450,67 +477,102 @@ class XMLHandler
 
    bool get_exceptions() const {return exceptions;}
 
+   /** @brief Returns @c true if no document has been loaded into this handler. */
    bool empty() const {return (content==0);}
 
              //  seek members (if seek fails, state of handler
              //  is set to "bad", and if exceptions are turned
              //  on, a string exception is thrown)
 
+   /** @brief Resets cursor to the root element of this handler's document. */
    void seek_root();
 
+   /** @brief Advances cursor to the next sibling element; fails at the root or last sibling. */
    void seek_next_sibling();
 
+   /** @brief Moves cursor to the first child of the current element; fails if no children. */
    void seek_first_child();
 
+   /** @brief Moves the cursor to the unique direct child element named @p tagname;
+    *  fails if absent or if more than one match is found.
+    */
    void seek_child(const std::string& tagname);  // must be unique
 
+   /** @brief Moves cursor to the parent of the current node; fails if already at root. */
    void seek_parent();
 
+   /** @brief Advances cursor one step in depth-first order (children before siblings). */
    void seek_next_node();
 
+   /** @brief Advances depth-first to the next element with name @p tagname; fails if none found. */
    void seek_next(const std::string& tagname);
 
+   /** @brief Seeks the unique element named @p tagname anywhere in the full subtree;
+    *  fails if none or multiple occurrences are found.
+    */
    void seek_unique(const std::string& tagname);  // starting from root then all descendents
 
+   /** @brief Seeks unique @p tagname in the current root and its direct children only. */
    void seek_unique_to_child(const std::string& tagname);  // seek in root and children only
 
+   /** @brief Seeks unique @p tagname strictly among the children (not the root itself). */
    void seek_unique_child(const std::string& tagname);  // seek among children only (not root)
 
+   /** @brief Returns a list of subtree handlers for every element named @p tagname (depth-first from root). */
    std::list<XMLHandler> find(const std::string& tagname) const; // starting from root
 
+   /** @brief Returns a list of subtree handlers for elements matching any name in @p tagnames. */
    std::list<XMLHandler> find(const std::list<std::string>& tagnames) const;
 
+   /** @brief Counts all occurrences of @p tagname in the full subtree (depth-first from root). */
    int count(const std::string& tagname) const;  // starting from root
 
+   /** @brief Returns a list of subtree handlers for direct children named @p tagname. */
    std::list<XMLHandler> find_among_children(const std::string& tagname) const;
 
+   /** @brief Returns a list of subtree handlers for direct children matching any name in @p tagnames. */
    std::list<XMLHandler> find_among_children(const std::list<std::string>& tagnames) const;
 
+   /** @brief Counts direct children of the current node named @p tagname. */
    int count_among_children(const std::string& tagname) const;
 
+   /** @brief Counts @p tagname in the current root and its direct children. */
    int count_to_among_children(const std::string& tagname) const;  // includes current
 
+   /** @brief Counts the total number of direct children of the current node. */
    int count_children() const;
 
        // returns false if "tagname" not current or among children of current,
        // true if one occurrence, throws exception if multiple occurrences
 
+   /** @brief Returns @c false if @p tagname is absent, @c true if exactly one match in root+children;
+    *  throws if multiple occurrences are found.
+    */
    bool query_unique_to_among_children(const std::string& tagname) const;
 
              // various get members
 
+   /** @brief Returns the DOM node name: the tag name for element nodes, @c "#text" for text nodes. */
    std::string get_node_name() const;
 
+   /** @brief Returns the text content if the current node is a text node; empty string otherwise. */
    std::string get_node_value() const;
 
+   /** @brief Returns @c true if the current node is a text node (not an element). */
    bool is_text_valued() const;
 
+   /** @brief Returns the tag name of the current element, or an empty string if not an element. */
    std::string get_tag_name() const;     // returns empty string if invalid
 
+   /** @brief Returns the text content of the current element if it is a simple element
+    *  (single text-node child); returns an empty string if the element is not simple.
+    */
    std::string get_text_content() const; // returns empty string if invalid
 
+   /** @brief Returns @c true if the current element has exactly one text-node child (simple content). */
    bool is_simple_element() const;
 
+   /** @brief Returns @c true if the current element has no children (empty element tag). */
    bool is_empty_tag() const;
 
 
@@ -554,6 +616,7 @@ class XMLHandler
              // Exception throw if failure occurs.  All XMLHanders
              // pointing to the same content are changed.
 
+   /** @brief Sets the text of the current text node to @p in_text_content; throws on failure. */
    void set_text_content(const std::string& in_text_content);
 
 
@@ -561,12 +624,14 @@ class XMLHandler
              // Exception throw if failure occurs.  All XMLHanders
              // pointing to the same content are changed.
 
+   /** @brief Renames the current element tag to @p new_tag_name; throws if not an element. */
    void rename_tag(const std::string& new_tag_name);
 
              // Erases current element (if not a text node).
              // Exception thrown if failure occurs.  All XMLHanders
              // pointing to the same content are changed.
 
+   /** @brief Removes the current element node; cursor moves to the parent afterward. */
    void erase_current_element();
 
 
@@ -574,6 +639,7 @@ class XMLHandler
              // Exception thrown if failure occurs. All XMLHanders
              // pointing to the same content are changed.
 
+   /** @brief Removes the current text node; cursor moves to the parent afterward. */
    void erase_text_node();
 
              // Compares the XML content in current handler with that in
@@ -584,6 +650,7 @@ class XMLHandler
              // floats.  If the difference between floats is less than
              // "float_rel_tol", they are considered the same.
 
+   /** @brief Returns @c true if this handler's XML content equals @p xmlh_cmp's, using semantic comparison. */
    bool IsEqualContent(XMLHandler& xmlh_cmp, float float_rel_tol=1e-4);
 
 
@@ -654,6 +721,9 @@ inline std::ostream& operator<<(std::ostream& os, const XMLHandler& xmlh)
 
       //  Extract a value from a string, throwing an exception on failure.
 
+/** @brief Parses @p pstring and stores the result in @p result; throws @c std::runtime_error
+ *  if parsing fails or if trailing non-whitespace characters remain.
+ */
 template <typename T>
 void primitive_extract_from_string(const std::string& pstring, T& result,
                                    const char* ptype)
@@ -713,6 +783,7 @@ inline void extract_from_string(const std::string& pstring, std::complex<double>
 
 
 
+/** @brief Parses all whitespace-separated tokens in @p pstring into @p result; throws on failure. */
 template <typename T>
 void primitive_vector_extract(const std::string& pstring, std::vector<T>& result,
                               const char* ptype)
@@ -766,6 +837,7 @@ inline void extract_from_string(const std::string& pstring, std::vector<bool>& r
 
       //  Conversion of numerical data to string.
 
+/** @brief Converts @p data to a string using 12 significant digits; throws on failure. */
 template <typename T>
 std::string numerical_to_string(const T& data)
 {
@@ -780,6 +852,7 @@ std::string numerical_to_string(const T& data)
 }
 
 
+/** @brief Converts @p data to a string (family of overloads covering all numeric types). */
 inline std::string make_string(const int& data)
 {
  return numerical_to_string<int>(data);
@@ -836,6 +909,7 @@ inline std::string make_string(const std::complex<float>& data)
 }
 
 
+/** @brief Converts a vector to a space-separated string of tokens. */
 template <typename T>
 std::string make_string(const std::vector<T>& datavec)
 {
@@ -848,6 +922,7 @@ std::string make_string(const std::vector<T>& datavec)
 }
 
 
+/** @brief Converts @p data to a scientific-notation string (10 sig. digits for @c float, 18 for @c double). */
 inline std::string scientific_to_string(const float& data)
 {
  std::ostringstream oss;
@@ -871,12 +946,14 @@ inline std::string scientific_to_string(const double& data)
   // Removes tabs and newline characters, then trims
   // leading and trailing blanks.
 
+/** @brief Strips tabs, newlines, and leading/trailing spaces from @p str. */
 std::string tidyString(const std::string& str);
 
 
   // first tidies the string in "str", then removes any
   // leading path/subdirectory information in the file name
 
+/** @brief Tidies @p str then strips any leading directory path, returning only the filename. */
 std::string tidyFileName(const std::string& str);
 
 
@@ -884,11 +961,15 @@ std::string tidyFileName(const std::string& str);
   // to make sure each character is alphanumeric, underscore,
   // or period. If name is invalid, an empty string is returned.
 
+/** @brief Trims whitespace and validates that all characters are alphanumeric, @c _, @c ., @c /, @c (, @c ), or @c -;
+ *  returns an empty string if any invalid character is found.
+ */
 std::string tidyName(const std::string& str);
 
 
   // converts an integer to a string
 
+/** @brief Converts @p ival to its decimal string representation. */
 std::string int_to_string(int ival);
 
 
@@ -900,6 +981,9 @@ std::string int_to_string(int ival);
     // name of the class which called this function.
     // Note that a **tag name** should be used.
 
+/** @brief Seeks @p tagname anywhere in @p xmlin (full subtree), parses text as @c T; throws on failure.
+ *  @p callingClass is included in error messages for context.
+ */
 template <typename T>
 void xmlread_deep(XMLHandler& xmlin, const std::string& tagname, T& val,
                   const std::string& callingClass)
@@ -917,6 +1001,9 @@ void xmlread_deep(XMLHandler& xmlin, const std::string& tagname, T& val,
     throw;}
 }
 
+/** @brief Seeks @p tagname within the current root and its immediate children of @p xmlin,
+ *  extracts the text content, parses it as @c T, and stores it in @p val; throws on failure.
+ */
 template <typename T>
 void xmlread(XMLHandler& xmlin, const std::string& tagname, T& val,
              const std::string& callingClass)
@@ -934,6 +1021,7 @@ void xmlread(XMLHandler& xmlin, const std::string& tagname, T& val,
     throw;}
 }
 
+/** @brief Same as the four-argument xmlread() but omits @p callingClass from error messages. */
 template <typename T>
 void xmlread(XMLHandler& xmlin, const std::string& tagname, T& val)
 {
@@ -957,26 +1045,33 @@ void xmlread(XMLHandler& xmlin, const std::string& tagname, T& val)
     // A **tag name** should be input.  "deep" searches down
     // as far as possible, "among_children" only searches among
     // the children nodes of the current root, and "to_among_children"
-    // searches the current root as well as the children.  
+    // searches the current root as well as the children.
 
+/** @brief Counts @p tagname occurrences anywhere in the full subtree of @p xmlh. */
 int xml_tag_count_deep(XMLHandler& xmlh, const std::string& tagname);
 
+/** @brief Counts @p tagname occurrences among the direct children of the current node. */
 int xml_tag_count_among_children(XMLHandler& xmlh, const std::string& tagname);
 
+/** @brief Counts @p tagname in the current root plus its direct children. */
 int xml_tag_count_to_among_children(XMLHandler& xmlh, const std::string& tagname);
 
     //  This below is equivalent to "xml_tag_count_to_among_children"
 
+/** @brief Alias for xml_tag_count_to_among_children(). */
 int xml_tag_count(XMLHandler& xmlh, const std::string& tagname);
 
+/** @brief Asserts exactly one @p tagname exists in root+children; seeks to it; throws otherwise. */
 void xml_tag_assert(XMLHandler& xmlh, const std::string& tagname);
 
+/** @brief Same as the two-argument overload; @p infoname is included in the error message. */
 void xml_tag_assert(XMLHandler& xmlh, const std::string& tagname,
                     const std::string& infoname);
 
     // Check for existence of a unique tag "tagname1" or "tagname2"
     // and if neither present, throw exception.
 
+/** @brief Seeks to @p tagname1 if it exists uniquely; else to @p tagname2; throws if neither found. */
 void xml_either_tag_assert(XMLHandler& xmlh, const std::string& tagname1,
                            const std::string& tagname2);
 
@@ -988,13 +1083,18 @@ void xml_either_tag_assert(XMLHandler& xmlh, const std::string& tagname1,
 void xml_child_assert(XMLHandler& xmlh, const std::string& tagname,
                       const std::string& infoname);
 
+/** @brief Same as the three-argument overload; omits @p infoname from the error message. */
 void xml_child_assert(XMLHandler& xmlh, const std::string& tagname);
 
     // Check that root tag is "tagname", throws exception if not.
 
+/** @brief Asserts the root tag of @p xmlh equals @p tagname; throws with @p infoname
+ *  in the error message if not.
+ */
 void xml_root_assert(XMLHandler& xmlh, const std::string& tagname,
                      const std::string& infoname);
 
+/** @brief Asserts the root tag of @p xmlh equals @p tagname; throws if not (no @p infoname context). */
 void xml_root_assert(XMLHandler& xmlh, const std::string& tagname);
 
 
@@ -1007,6 +1107,7 @@ void xml_cerr(XMLHandler& xmlh, const std::string& msg);
      //  Search deep and return true if only one occurrence found;
      //  otherwise, return false
 
+/** @brief Like xmlread_deep() but returns @c false instead of throwing if @p tagname is absent or non-unique. */
 template <typename T>
 bool xmlreadif_deep(XMLHandler& xmlh, const std::string& tagname, T& val,
                     const std::string& callingClass)
@@ -1026,9 +1127,10 @@ bool xmlreadif_deep(XMLHandler& xmlh, const std::string& tagname, T& val)
  return false;
 }
 
-     //  Search shallow (current root and children) and return true 
+     //  Search shallow (current root and children) and return true
      //  if only one occurrence found; otherwise, return false
 
+/** @brief Like xmlread() but returns @c false instead of throwing if @p tagname is absent or non-unique. */
 template <typename T>
 bool xmlreadif(XMLHandler& xmlh, const std::string& tagname, T& val)
 {
@@ -1050,6 +1152,7 @@ bool xmlreadif(XMLHandler& xmlh, const std::string& tagname, T& val,
 
 // *********************************************************
 
+/** @brief Calls @c obj1.checkEqual(obj2); prints error and exits if they differ. */
 template <typename T>
 void assertEqual(const T& obj1, const T& obj2, const std::string& callingClass)
 {
@@ -1065,6 +1168,7 @@ void assertEqual(const T& obj1, const T& obj2, const std::string& callingClass)
    // outputs the current context for a failed xml read
    // (typically in an Info constructor)
 
+/** @brief Throws @c std::invalid_argument containing the current XML context, @p infoname, and @p message. */
 void xmlreadfail(XMLHandler& xmlh, const std::string& infoname,
                  const std::string& message="");
 
@@ -1082,12 +1186,16 @@ void xmlreadfail(XMLHandler& xmlh, const std::string& infoname,
   // "float_rel_tol", they are considered the same.
 
 
+/** @brief Parses both strings and returns @c true if their XML content is semantically equal;
+ *  sibling order is irrelevant and numeric tokens are compared within @p float_rel_tol.
+ */
 bool xmlContentIsEqual(const std::string& doc1, const std::string& doc2,
                        float float_rel_tol = 1e-6);
 
 
   // Same as above, but applied to XMLHandlers "xmlh1" and "xmlh2".
 
+/** @brief Returns @c true if the content of @p xmlh1 and @p xmlh2 is semantically equal. */
 bool xmlContentIsEqual(XMLHandler& xmlh1, XMLHandler& xmlh2,
                        float float_rel_tol = 1e-6);
 
@@ -1095,6 +1203,7 @@ bool xmlContentIsEqual(XMLHandler& xmlh1, XMLHandler& xmlh2,
   // If strings are the same, returns true; otherwise, an
   // XML content comparison is made.
 
+/** @brief Fast comparison: exact string equality first; falls back to semantic XML comparison. */
 bool headerMatch(const std::string& doc1, const std::string& doc2,
                  float float_rel_tol = 1e-6);
 

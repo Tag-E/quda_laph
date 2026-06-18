@@ -679,7 +679,12 @@ bool XMLDoc::remove_reference(XMLHandler* ref)
 
 
 
-XMLHandler::XMLHandler(const string& roottagname, 
+
+
+
+   
+// Construct handler with a root element and optional text content.
+XMLHandler::XMLHandler(const string& roottagname,
                        const string& rootcontent)
       : content(0), root(0), current(0), exceptions(false)
 {
@@ -820,6 +825,7 @@ XMLHandler& XMLHandler::set_root(const char* roottagname)
 }
 
 
+// Clear current content and parse xmlin as an XML string.
 XMLHandler& XMLHandler::set_from_string(const std::string& xmlin)
 {
  clear();
@@ -828,6 +834,7 @@ XMLHandler& XMLHandler::set_from_string(const std::string& xmlin)
 }
 
 
+// Read XML from filename on rank 0, broadcast to all ranks, then parse.
 XMLHandler& XMLHandler::set_from_file(const std::string& filename)
 {
  clear();
@@ -977,6 +984,7 @@ void XMLHandler::seek_root()
     throw(std::invalid_argument("Seek root failed: no document loaded"));
 }
 
+// Advance cursor to next sibling; set to null if at root or no further sibling.
 void XMLHandler::seek_next_sibling()
 {
  if (current==root) current=0;
@@ -985,6 +993,7 @@ void XMLHandler::seek_next_sibling()
     throw(std::invalid_argument("Seek next sibling failed"));
 }
 
+// Move cursor to first child; set to null if no children.
 void XMLHandler::seek_first_child()
 {
  if (current) current=current->firstchild;
@@ -992,6 +1001,7 @@ void XMLHandler::seek_first_child()
     throw(std::invalid_argument("Seek first child failed"));
 }
 
+// Move cursor to the unique direct child named tagname; fail if absent or plural.
 void XMLHandler::seek_child(const string& tagname)
 {
  int ncount=0;
@@ -1011,6 +1021,7 @@ void XMLHandler::seek_child(const string& tagname)
                  +string(" failed: none or plural")));}
 }
 
+// Move cursor to parent; set to null if already at root.
 void XMLHandler::seek_parent()
 {
  if (current==root) current=0;
@@ -1019,6 +1030,7 @@ void XMLHandler::seek_parent()
     throw(std::invalid_argument("Seek parent failed"));
 }
 
+// Advance cursor one step in depth-first order (children before siblings).
 void XMLHandler::seek_next_node()
 {
  if (current){
@@ -1033,6 +1045,7 @@ void XMLHandler::seek_next_node()
     throw(std::invalid_argument("Seek next node failed"));
 }
 
+// Internal helper: move to next sibling if available, else backtrack to parent.
 bool XMLHandler::seek_next_sib_or_parent()
 {
  if (!current) return false;
@@ -1048,6 +1061,7 @@ bool XMLHandler::seek_next_sib_or_parent()
 }
 
 
+// Advance depth-first to the next element named tagname; fail if none found.
 void XMLHandler::seek_next(const std::string& tagname)
 {
  seek_next_node();
@@ -1059,6 +1073,7 @@ void XMLHandler::seek_next(const std::string& tagname)
 }
 
 
+// Seek the unique element named tagname in the full subtree; fail if none or plural.
 void XMLHandler::seek_unique(const string& tagname)
 {
  int ncount=0;
@@ -1077,6 +1092,7 @@ void XMLHandler::seek_unique(const string& tagname)
              +string(" failed: none or plural")));}
 }
 
+// Seek unique tagname in root and its direct children; fail if none or plural.
 void XMLHandler::seek_unique_to_child(const string& tagname)
 {
  int ncount=0;
@@ -1097,6 +1113,7 @@ void XMLHandler::seek_unique_to_child(const string& tagname)
              +string(" failed: none or plural")));}
 }
 
+// Seek unique tagname strictly among direct children (not the root itself); fail if none or plural.
 void XMLHandler::seek_unique_child(const string& tagname)
 {
  int ncount=0;
@@ -1116,6 +1133,7 @@ void XMLHandler::seek_unique_child(const string& tagname)
             +string(" failed: none or plural")));}
 }
 
+// Collect all elements named tagname in a depth-first traversal from the root.
 list<XMLHandler> XMLHandler::find(const string& tagname) const
 {
  list<XMLHandler> found;
@@ -1130,6 +1148,7 @@ list<XMLHandler> XMLHandler::find(const string& tagname) const
  return found;
 }
 
+// Collect all elements matching any name in tagnames in a depth-first traversal.
 list<XMLHandler> XMLHandler::find(const list<string>& tagnames) const
 {
  list<XMLHandler> found;
@@ -1147,6 +1166,7 @@ list<XMLHandler> XMLHandler::find(const list<string>& tagnames) const
 }
 
 
+// Count all elements named tagname in the full subtree.
 int XMLHandler::count(const string& tagname) const
 {
  int ncount=0;
@@ -1161,6 +1181,7 @@ int XMLHandler::count(const string& tagname) const
 }
 
 
+// Collect direct children named tagname.
 list<XMLHandler> XMLHandler::find_among_children(const string& tagname) const
 {
  list<XMLHandler> found;
@@ -1176,6 +1197,7 @@ list<XMLHandler> XMLHandler::find_among_children(const string& tagname) const
 }
 
 
+// Collect direct children whose tag name matches any entry in tagnames.
 list<XMLHandler> XMLHandler::find_among_children(const list<string>& tagnames) const
 {
  list<XMLHandler> found;
@@ -1193,6 +1215,7 @@ list<XMLHandler> XMLHandler::find_among_children(const list<string>& tagnames) c
 }
 
 
+// Count direct children named tagname.
 int XMLHandler::count_among_children(const string& tagname) const
 {
  int ncount=0;
@@ -1206,6 +1229,7 @@ int XMLHandler::count_among_children(const string& tagname) const
  return ncount;
 }
 
+// Count tagname in root and its direct children.
 int XMLHandler::count_to_among_children(const string& tagname) const
 {
  int ncount=0;
@@ -1221,6 +1245,7 @@ int XMLHandler::count_to_among_children(const string& tagname) const
  return ncount;
 }
 
+// Return count of tagname in root+children; throw if more than one found.
 bool XMLHandler::query_unique_to_among_children(const string& tagname) const
 {
  int ncount=0;
@@ -1239,6 +1264,7 @@ bool XMLHandler::query_unique_to_among_children(const string& tagname) const
  return ncount;
 }
 
+// Count all direct children of the current node.
 int XMLHandler::count_children() const
 {
  int ncount=0;
@@ -1252,6 +1278,7 @@ int XMLHandler::count_children() const
 }
 
 
+// Return node name: tag name for element nodes, "#text" for text nodes.
 std::string XMLHandler::get_node_name() const
 {
  return (current) ? ((current->text) ? string("#text"): current->name)
@@ -1259,30 +1286,35 @@ std::string XMLHandler::get_node_name() const
 }
 
 
+// Return text content if current node is a text node; empty string otherwise.
 std::string XMLHandler::get_node_value() const
 {
  return is_text_valued() ? current->name : empty_string();
 }
 
 
+// Return true if current node is a text node (not an element).
 bool XMLHandler::is_text_valued() const
 {
  return (current) ? current->text : false;
 }
 
 
+// Return tag name for element nodes; empty string for text nodes or null cursor.
 string XMLHandler::get_tag_name() const     // returns empty string if invalid
 {
  return ((current)&&(!(current->text))) ? current->name : empty_string();
 }
 
  
+// Return text of a simple element (single text-node child); empty string otherwise.
 string XMLHandler::get_text_content() const // returns empty string if invalid
 {
  return is_simple_element() ? current->firstchild->name : empty_string();
 }
 
 
+// Return true if current element has exactly one text-node child.
 bool XMLHandler::is_simple_element() const
 {
  return (current)&&(!(current->text))&&(current->firstchild)
@@ -1291,6 +1323,7 @@ bool XMLHandler::is_simple_element() const
 }
 
 
+// Return true if current element has no children (empty element tag).
 bool XMLHandler::is_empty_tag() const
 {
  return (current)&&(!(current->text))&&(current->firstchild==0);
@@ -1478,6 +1511,7 @@ void XMLHandler::erase_text_node()
 }
 
 
+// Delegate content comparison to XMLContentComparer::IsEqual.
 bool XMLHandler::IsEqualContent(XMLHandler& xmlh_cmp, float float_rel_tol)
 {
  XMLContentComparer temp(float_rel_tol);
@@ -1762,16 +1796,19 @@ int xml_tag_count_deep(XMLHandler& xmlh, const string& tagname)
  return xmlh.count(tagname);
 }
 
+// Count tagname among direct children.
 int xml_tag_count_among_children(XMLHandler& xmlh, const string& tagname)
 {
  return xmlh.count_among_children(tagname);
 }
 
+// Count tagname in root and its direct children.
 int xml_tag_count_to_among_children(XMLHandler& xmlh, const string& tagname)
 {
  return xmlh.count_to_among_children(tagname);
 }
 
+// Alias for xml_tag_count_to_among_children.
 int xml_tag_count(XMLHandler& xmlh, const string& tagname)
 {
  return xmlh.count_to_among_children(tagname);
@@ -1806,6 +1843,7 @@ void xml_either_tag_assert(XMLHandler& xmlh, const std::string& tagname1,
 }
 
 
+// Assert tagname exists uniquely; throw with infoname context on failure.
 void xml_tag_assert(XMLHandler& xmlh, const std::string& tagname,
                     const std::string& infoname)
 {
@@ -1817,6 +1855,7 @@ void xml_tag_assert(XMLHandler& xmlh, const std::string& tagname,
 }
 
 
+// Assert unique child tagname exists in xmlh and seek cursor to it.
 void xml_child_assert(XMLHandler& xmlh, const std::string& tagname,
                       const std::string& infoname)
 {
@@ -1828,6 +1867,7 @@ void xml_child_assert(XMLHandler& xmlh, const std::string& tagname,
     xmlreadfail(xmlh,infoname,initmsg);}
 }
 
+// Assert root tag equals tagname; throw with infoname context on failure.
 void xml_root_assert(XMLHandler& xmlh, const std::string& tagname,
                      const std::string& infoname)
 {
@@ -1841,6 +1881,7 @@ void xml_root_assert(XMLHandler& xmlh, const std::string& tagname,
 }
 
 
+// Assert root tag equals tagname; throw on failure.
 void xml_root_assert(XMLHandler& xmlh, const std::string& tagname)
 {
  try{
@@ -1868,7 +1909,10 @@ void xmlreadfail(XMLHandler& xmlh, const std::string& infoname, const string& me
 // *************************************************************
 
 
-bool xmlContentIsEqual(const string& doc1, const string& doc2, 
+
+
+// Parse both strings into XMLHandlers and compare semantically.
+bool xmlContentIsEqual(const string& doc1, const string& doc2,
                        float float_rel_tol)
 {
  XMLHandler xmlh1,xmlh2;
@@ -1878,14 +1922,20 @@ bool xmlContentIsEqual(const string& doc1, const string& doc2,
 }
 
 
-bool xmlContentIsEqual(XMLHandler& xmlh1, XMLHandler& xmlh2, 
+
+
+// Delegate semantic comparison to IsEqualContent.
+bool xmlContentIsEqual(XMLHandler& xmlh1, XMLHandler& xmlh2,
                        float float_rel_tol)
 {
  return xmlh1.IsEqualContent(xmlh2,float_rel_tol);
 }
 
 
-bool headerMatch(const string& doc1, const string& doc2, 
+
+
+// Exact string match first; fall back to semantic XML comparison.
+bool headerMatch(const string& doc1, const string& doc2,
                  float float_rel_tol)
 {
  if (doc1==doc2) return true;
