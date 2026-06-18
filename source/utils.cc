@@ -1,16 +1,20 @@
-#include "utils.h"
-#include "util_quda.h"
-#include "laph_stdio.h"
-#include "quda_info.h"
-#include <unistd.h>
+//include local, quda and standard cpp headers
+#include "utils.h"         //local
+#include "util_quda.h"     //quda
+#include "laph_stdio.h"    //local
+#include "quda_info.h"     //local
+#include <unistd.h>        //std
 
+//if the architecture is parallel include mpi
 #ifdef ARCH_PARALLEL
 #include <mpi.h>
 #endif
 
+//quda and std namespaces
 using namespace quda;
 using namespace std;
 
+// general namespace for Laph library
 namespace LaphEnv {
 
 
@@ -19,19 +23,28 @@ namespace LaphEnv {
     //  Tests if file having name "file_name" exists on disk: works
     //  in global or local mode. 
     
+//checks if "file_name" exists on disk: works in global or local mode.
 bool doesFileExist(const std::string& file_name, bool global_mode)
 {
+
+ //if rank==0 or if local mode, checks if the file exists
  bool result;
  if ((isPrimaryRank())||(!global_mode)){
     result = (access(file_name.c_str(),F_OK) == 0) ? true : false;}
+
+ //if the architecture is parallel and if global mode, rank 0 broadcast the answer
 #ifdef ARCH_PARALLEL
  if (global_mode) comm_broadcast(&result, sizeof(bool), 0);
 #endif
+
+ //true or false is returned
  return result;
+
 }
 
     //  Alternative name for above routine.
  
+//checks if "file_name" exists on disk: works in global or local mode.
 bool fileExists(const std::string& file_name, bool global_mode)
 {
  return doesFileExist(file_name, global_mode);
@@ -42,13 +55,23 @@ bool fileExists(const std::string& file_name, bool global_mode)
   // string starts with "_NOM", the string is cleared.
   // (Compatibility with previous versions)
 
+//return inputs string in a more tidy version
 std::string tidyNameOfFile(const std::string& filename)
 {
+ 
+ //first tidyString from xml_handler is applied
  string result(tidyString(filename));
+
+ //the if the string starts with "NOM_", the string is cleared
  if (result.find("NOM_")==0) result.clear();
+
 // if (result.empty()) result="LAPH_NO_SAVE_TO_FILE";
+
+//the "more tidy" string is returned
 return result;
+
 }
+
 
 
 // *********************************************************
@@ -56,6 +79,7 @@ return result;
    // Returns true if this rank is the primary one (rank 0), false otherwise;
    // always returns true if serial (non-parallel)
 
+//returns true if the rank is 0 or architecture is serial, false otherwise
 bool isPrimaryRank()
 {
 #ifdef ARCH_PARALLEL
@@ -65,10 +89,13 @@ bool isPrimaryRank()
 #endif
 }
 
+
+
 // *********************************************************
 
    // Sends a string from rank "send_rank" to all other ranks
 
+// Sends the string "stringData" from rank "send_rank" to all other ranks
 void broadcastString(std::string& stringData, int send_rank)
 {
 #ifdef ARCH_PARALLEL
@@ -102,11 +129,14 @@ void broadcastString(std::string& stringData, int send_rank)
 #endif
 }
 
+
+
 // **************************************************************************
 
     //  This does a logical "and" of all of the boolean variables "flag"
     //  on each rank, and broadcasts the results to all ranks.
     
+//returns the logical and of all the flag boolean variables on each rank
 bool globalAnd(const bool& flag)
 {
 #ifdef ARCH_SERIAL
@@ -120,11 +150,14 @@ bool globalAnd(const bool& flag)
 #endif
 }
 
+
+
 // **************************************************************************
 
     //  This returns the maximum value of "ival" on all ranks,
     //  and returns the result to the primary rank.
     
+//returns the max of all the uint variables on each rank
 uint globalMax(const uint& uival)
 {
 #ifdef ARCH_SERIAL
@@ -138,6 +171,7 @@ uint globalMax(const uint& uival)
 #endif
 }
 
+//returns the max of all the float variables on each rank
 float globalMax(const float& rval)
 {
 #ifdef ARCH_SERIAL
@@ -151,6 +185,7 @@ float globalMax(const float& rval)
 #endif
 }
 
+//returns the max of all the double variables on each rank
 double globalMax(const double& rval)
 {
 #ifdef ARCH_SERIAL
@@ -164,11 +199,14 @@ double globalMax(const double& rval)
 #endif
 }
 
+
+
 // **************************************************************************
 
     //  This returns the minimum value of "ival" on all ranks,
     //  and returns the result to the primary rank.
     
+//returns the min of all the uint variables on each rank
 uint globalMin(const uint& uival)
 {
 #ifdef ARCH_SERIAL
@@ -182,10 +220,13 @@ uint globalMin(const uint& uival)
 #endif
 }
 
+
+
 // *************************************************************************
 
      // Returns true if integer "ival" has the same value on all ranks; false otherwise.
 
+//Returns true if "ival" has the same value on all ranks; false otherwise.
 bool isIntegerSameAllRanks(const int& ival) 
 {
 #ifdef ARCH_SERIAL
@@ -201,10 +242,13 @@ bool isIntegerSameAllRanks(const int& ival)
 #endif
 }
 
+
+
 // **************************************************************************
 
      // Returns true if boolean "bval" has the same value on all ranks; false otherwise.
 
+//Returns true if boolean "bval" has the same value on all ranks; false otherwise.
 bool isBooleanSameAllRanks(bool bval) 
 {
 #ifdef ARCH_SERIAL
@@ -225,14 +269,17 @@ bool isBooleanSameAllRanks(bool bval)
 }
 
 
+
 // **************************************************************************
 
      // convert a vector of int to a vector of unsigned int
 
+//convert a vector of int to a vector of unsigned int
 std::vector<uint> unsign(const std::vector<int>& ivector)
 {
  return vector<uint>(ivector.begin(),ivector.end());
 }
+
 
 
 // *********************************************************
@@ -241,6 +288,7 @@ std::vector<uint> unsign(const std::vector<int>& ivector)
 
     // Send from one mpi rank to another (blocking)
 
+//Send from one mpi rank to another (blocking)
 void commSendRecv(void *buffer, size_t nbytes, int send_rank, int recv_rank)
 {
  if (send_rank==recv_rank) return;
@@ -258,31 +306,31 @@ void commSendRecv(void *buffer, size_t nbytes, int send_rank, int recv_rank)
  comm_barrier();
 }
 
-
+//return number of MPI ranks
 size_t comm_size()  // number of MPI ranks
 {
  return quda::comm_size();
 }
 
-
+//broadcast data from one process to the others
 void comm_broadcast(void *data, size_t nbytes, int root)
 {
  quda::comm_broadcast(data,nbytes,root);
 }
 
-
+//Multi-process barrier that applies to the present communicator
 void comm_barrier()
 {
  quda::comm_barrier();
 }
 
-
+//get the rank of the current process
 int comm_rank()
 {
  return quda::comm_rank();
 }
 
-
+//returns the coordinates of the current MPI rank
 int commCoords(int rank)
 {
  return quda::commCoords(rank);
@@ -290,11 +338,14 @@ int commCoords(int rank)
 
 #endif  
 
+//deallocates memory and aborts the programs
 void laph_abort()
 {
  QudaInfo::clearDevice();
  errorQuda("aborting");
 }
+
+
 
 // ************************************************************************
 
@@ -305,6 +356,7 @@ void laph_abort()
    //  found.  If not optional and the child tag cannot be found,
    //  an exception is thrown.
 
+//reads an integer value from a tag in an xml file
 void xmlsetQLInt(XMLHandler& xmlin, const std::string& tagname, 
                  vector<int>& ivalues, int& index,
                  bool optional, int default_value)
@@ -331,6 +383,7 @@ void xmlsetQLInt(XMLHandler& xmlin, const std::string& tagname,
    //  Same as the above routine, except the value is of type bool.
    //  Will be stored as int though.
 
+//reads a boolean value from a tag in an xml file
 void xmlsetQLBool(XMLHandler& xmlin, const std::string& tagname, 
                   vector<int>& ivalues, int& index,
                   bool optional, bool default_value)
@@ -361,6 +414,7 @@ void xmlsetQLBool(XMLHandler& xmlin, const std::string& tagname,
 
    //  Same as the above routine, except the value is of type double.
 
+//reads an double value from a tag in an xml file
 void xmlsetQLReal(XMLHandler& xmlin, const std::string& tagname, 
                   vector<double>& rvalues, int& index,
                   bool optional, double default_value)
@@ -384,6 +438,7 @@ void xmlsetQLReal(XMLHandler& xmlin, const std::string& tagname,
  ++index;
 }
 
+//reads n integer values from a tag in an xml file
 void xmlsetQLIntVector(XMLHandler& xmlin, const std::string& tagname, 
                        vector<int>& ivalues, int& index, int nvalues,
                        bool optional, const vector<int>& default_value)
@@ -421,6 +476,7 @@ void xmlsetQLIntVector(XMLHandler& xmlin, const std::string& tagname,
    //  the **index** in xmlchoices is saved, not the string itself.
    //  If optional and no tag found, the default index is saved.
 
+//reads an enum value from a tag in an xml file; checks that the value is allowed
 void xmlsetQLEnum(XMLHandler& xmlin, const std::string& tagname,
                   const vector<string>& xmlchoices,
                   vector<int>& ivalues, int& index,
@@ -429,7 +485,7 @@ void xmlsetQLEnum(XMLHandler& xmlin, const std::string& tagname,
  if (index>=int(ivalues.size())){
     throw(std::runtime_error("ivalues vector not large enough for QL enum set"));}
  XMLHandler xmlh(xmlin);
- bool invalid=false;
+ bool invalid=false;  //becomes true once the tag is found; distinguishes "tag absent" from "tag found but value unrecognised" in the catch block
  try{
     bool state=xmlh.get_exceptions();
     xmlh.set_exceptions_on();
@@ -455,6 +511,7 @@ void xmlsetQLEnum(XMLHandler& xmlin, const std::string& tagname,
    //  Outputs the integer value into "xmlout" using value stored in
    //  "ivalues[index]".  "index" is incremented afterwards.
 
+//serializes an int to xml file
 XMLHandler xmloutputQLInt(const std::string& tagname, const vector<int>& ivalues, int& index)
 {
  if (index>=int(ivalues.size())){
@@ -465,6 +522,7 @@ XMLHandler xmloutputQLInt(const std::string& tagname, const vector<int>& ivalues
 
    //  Same as the above routine, except the value is of type bool.
 
+//serializes a bool (converted to int) to xml file
 XMLHandler xmloutputQLBool(const std::string& tagname, const vector<int>& ivalues, int& index)
 {
  if (index>=int(ivalues.size())){
@@ -476,6 +534,7 @@ XMLHandler xmloutputQLBool(const std::string& tagname, const vector<int>& ivalue
 
    //  Same as the above routine, except the value is of type double.
 
+//serializes a double to xml file
 XMLHandler xmloutputQLReal(const std::string& tagname, const vector<double>& rvalues, int& index)
 {
  if (index>=int(rvalues.size())){
@@ -484,6 +543,7 @@ XMLHandler xmloutputQLReal(const std::string& tagname, const vector<double>& rva
  return XMLHandler(tagname,val);
 }
 
+//serializes nvalues integers to xml file
 XMLHandler xmloutputQLIntVector(const std::string& tagname, const vector<int>& ivalues, 
                                 int& index, int nvalues)
 {
@@ -498,6 +558,7 @@ XMLHandler xmloutputQLIntVector(const std::string& tagname, const vector<int>& i
 
    //  Same as above, except the enum string is output.
 
+//serializes an enum to xml file
 XMLHandler xmloutputQLEnum(const std::string& tagname, const vector<string>& xmlchoices,
                            const vector<int>& ivalues, int& index)
 {
@@ -512,6 +573,7 @@ XMLHandler xmloutputQLEnum(const std::string& tagname, const vector<string>& xml
    //  "ivalues[index]".  "index" is incremented afterwards.
    //  The "tagname" is not used but is informational.
 
+//outputs the int ivalues[index], updates the index
 int xmlputQLInt(const std::string& tagname, const vector<int>& ivalues, int& index)
 {
  if (index>=int(ivalues.size())){
@@ -523,6 +585,7 @@ int xmlputQLInt(const std::string& tagname, const vector<int>& ivalues, int& ind
 
    //  Same as the above routine, except the value is of type bool.
 
+//outputs the bool ivalues[index], updates the index
 bool xmlputQLBool(const std::string& tagname, const vector<int>& ivalues, int& index)
 {
  if (index>=int(ivalues.size())){
@@ -534,6 +597,7 @@ bool xmlputQLBool(const std::string& tagname, const vector<int>& ivalues, int& i
 
    //  Same as the above routine, except the value is of type double.
 
+//outputs the double rvalues[index], updates the index
 double xmlputQLReal(const std::string& tagname, const vector<double>& rvalues, int& index)
 {
  if (index>=int(rvalues.size())){
@@ -543,6 +607,7 @@ double xmlputQLReal(const std::string& tagname, const vector<double>& rvalues, i
  return result;
 }
 
+//outputs nvalues consecutive ints starting from ivalues[index], updates the index
 vector<int> xmlputQLIntVector(const std::string& tagname, const vector<int>& ivalues, int& index,
                               int nvalues)
 {
@@ -556,6 +621,7 @@ vector<int> xmlputQLIntVector(const std::string& tagname, const vector<int>& iva
 
    //  Same as above, except the enum integer is output.
 
+//outputs a quda_enums at ivalues[index], updates the index
 int xmlputQLEnum(const std::string& tagname, const std::vector<int>& quda_enums, 
                  const vector<int>& ivalues, int& index)
 {
@@ -566,6 +632,8 @@ int xmlputQLEnum(const std::string& tagname, const std::vector<int>& quda_enums,
  return result;
 }
 
+
+
 // *********************************************************
 
    //  This routine looks for the tag "tagname" in the current children elements
@@ -573,6 +641,7 @@ int xmlputQLEnum(const std::string& tagname, const std::vector<int>& quda_enums,
    //  as the root; if "tagname" is not found, then an XMLHandler is returned
    //  with just the root tag of "tagname". 
 
+//return the xml handler rooted at tagname
 XMLHandler getXML_nofail(XMLHandler xmlin, const std::string& tagname)
 {
  XMLHandler xmlh(xmlin);
