@@ -1,8 +1,11 @@
 #ifndef STOP_WATCH_H
 #define STOP_WATCH_H
 
+//include quda header files
 #include "timer.h"
 
+
+// general namespace for Laph library
 namespace LaphEnv {
 
 // ***********************************************************************
@@ -26,31 +29,51 @@ namespace LaphEnv {
 // ***********************************************************************
 
 
+/**
+ * @brief Host-side stopwatch wrapping QUDA's @c Timer<false>.
+ *
+ * Accumulates wall-clock time across successive @c start() / @c stop() pairs.
+ * The total is retrieved with @c getTimeInSeconds(); call @c reset() to clear it.
+ * Copy construction and assignment are disabled because the underlying timer
+ * owns unique host-side state.
+ */
 class StopWatch
 {
 
+    //Quda Timer object on the host side (device=false means host)
     quda::Timer<false> m_timer;
     
+    //copy constructor not allowed
     StopWatch(const StopWatch &intimer) = delete;    // no copy constructor
     
+    //assignment operator not allowed
     StopWatch& operator=(const StopWatch &in) = delete;
 
+ //public methods and attributes
  public:
  
+    //default constructor
     StopWatch() {}
     
+    //destructor
     ~StopWatch() {}
  
-    void start();  // warning if running
-    
-    void stop();   // warning if stopped
-    
-    void reset();  // error if running (must be stopped)
-    
-    double getTimeInSeconds() const;   // error if running (must be stopped)
-    
-    double getLastIntervalInSeconds() const; // ok if running
-    
+    /** @brief Starts timing; prints a non-fatal warning if the timer is already running. */
+    void start();
+
+    /** @brief Stops timing and accumulates the elapsed interval; prints a non-fatal warning if the timer is already stopped. */
+    void stop();
+
+    /** @brief Resets the accumulated time to zero.  The timer should be stopped before calling this. */
+    void reset();
+
+    /** @brief Returns the total accumulated time in seconds. @throws Fatal error (via @c errorLaph) if called while the timer is running. */
+    double getTimeInSeconds() const;
+
+    /** @brief Returns the duration of the most recent start/stop interval in seconds.  Safe to call while the timer is running. */
+    double getLastIntervalInSeconds() const;
+
+    /** @brief Returns @c true if the timer is currently running (between a @c start() and @c stop() call). */
     bool isRunning() const;
 
 };
