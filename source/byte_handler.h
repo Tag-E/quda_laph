@@ -16,6 +16,13 @@ namespace LaphEnv {
 // *                                                *
 // **************************************************
 
+/**
+ * @brief Utilities for endian byte-swapping and CRC-32 checksum computation.
+ *
+ * Used when reading binary gauge files that may have been written on a machine
+ * with a different byte order (1 = little-endian, 2 = big-endian).
+ * Copy construction and assignment are disabled.
+ */
 class ByteHandler
 {
        // disable copying
@@ -44,6 +51,7 @@ class ByteHandler
 
  private:
  
+    //precomputed CRC-32 lookup table (256 entries, one per possible byte value)
     std::vector<n_uint32_t> crc_table;
 
 };

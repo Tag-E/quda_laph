@@ -295,6 +295,7 @@ ByteHandler::n_uint32_t ByteHandler::get_checksum(n_uint32_t crc,
 
 
 
+// delegates to the unsigned char overload after a cast
 ByteHandler::n_uint32_t ByteHandler::get_checksum(n_uint32_t crc, const char *buf, size_t len)
 {
  return get_checksum(crc, (const unsigned char*)(buf), len);
