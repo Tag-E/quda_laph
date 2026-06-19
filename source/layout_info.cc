@@ -1,15 +1,18 @@
+//include local and std headers
 #include "layout_info.h"
 #include "utils.h"
 #include "laph_stdio.h"
 #include <algorithm>
 #include <cstring>
 
+//include mpi if parallel architecture
 #ifdef ARCH_PARALLEL
 #include <mpi.h>
 #endif
 
 #define QUDA_RESTRICT
 
+//std namespace
 using namespace std;
 
 // Lexicographic ordering of sites:   (all variables local to the MPI rank)
@@ -113,6 +116,7 @@ using namespace std;
 // that the number of sites on each MPI rank must be even.
 
 
+//general namespace for Laph library
 namespace LaphEnv {
 
 
@@ -213,6 +217,7 @@ void LayoutInfo::init(const XMLHandler& xmlin, const std::vector<int> npartition
 
 
 
+//obtain comm-grid and rank-local coordinates from global lattice coordinates
 void LayoutInfo::get_comm_ranksite_coords(const std::vector<int>& latt_coords,
                                           std::vector<int>& comm_coords, 
                                           std::vector<int>& rank_site_coords)
@@ -225,6 +230,7 @@ void LayoutInfo::get_comm_ranksite_coords(const std::vector<int>& latt_coords,
 }
 
 
+//get communication coordinates from lattice coordinates
 std::vector<int> LayoutInfo::getCommCoordsFromLatticeCoords(const std::vector<int>& latt_coords)
 {
  vector<int> comm_coords, rank_site_coords;
@@ -233,6 +239,7 @@ std::vector<int> LayoutInfo::getCommCoordsFromLatticeCoords(const std::vector<in
 }
 
 
+//get rank of process from lattice coordinates
 int LayoutInfo::getRankFromLatticeCoords(const std::vector<int>& latt_coords)
 {
  vector<int> comm_coords=getCommCoordsFromLatticeCoords(latt_coords);
@@ -285,6 +292,7 @@ int LayoutInfo::get_linear_index(int start_parity, int x, int y, int z, int t,
 }
 
 
+//get rank from lexicographic index
 int LayoutInfo::getRankFromLexicoLinearIndex(int lexico_lin_index)
 {
  int index=lexico_lin_index;
@@ -296,6 +304,7 @@ int LayoutInfo::getRankFromLexicoLinearIndex(int lexico_lin_index)
 }
 
 
+//get rank number from communication coordinates
 int LayoutInfo::getRankFromCommCoords(const std::vector<int>& comm_coords)
 {
  return get_rank_from_comm_coords(comm_coords);
@@ -350,12 +359,14 @@ void LayoutInfo::print_comm_map()
 #endif
 }
 
+//get the rank from the communication coordinates
 int LayoutInfo::get_rank_from_comm_coords(const std::vector<int>& comm_coords)
 {
  return comm_map[rank_encode(comm_coords)];
 }
 
 
+//encode comm_coords to a linear integer key used as the comm_map key
 int LayoutInfo::rank_encode(const std::vector<int>& comm_coords)
 {
  return comm_coords[0]+num_partitions[0]*(comm_coords[1]+num_partitions[1]*(comm_coords[2]
@@ -412,6 +423,7 @@ void LayoutInfo::evenodd_to_lexico(char* dest, const char* src, int sitebytes)
 }
 
 
+//get index in lexicographic order
 int LayoutInfo::linearSiteIndex_lexico(const vector<int>& loc_coords, const vector<int>& loc_extents)
 {
  return loc_coords[0]+loc_extents[0]*(loc_coords[1]+loc_extents[1]*(loc_coords[2]
@@ -478,7 +490,7 @@ char LayoutInfo::getMPIRankDistributionOnNodes()
 
   //  This routine looks at the strings in the vector "names" which must
   //  have size "nblocks"*"blocksize".  It partitions "names" into "nblock" blocks,
-  //  each of size "blocksize" as ordered in the vector.  The first "blockdize"
+  //  each of size "blocksize" as ordered in the vector.  The first "blocksize"
   //  elements of "names" are put into block 1, the next "blocksize" elements
   //  are put into block 2, and so on.  The routine then checks to
   //  see if each block has "ndistinctinblock" distinct strings.  Lastly,
@@ -524,6 +536,7 @@ bool LayoutInfo::check_pattern(const std::vector<std::string>& names,
 //  The subroutines below are used for these purposes.  One of these will be
 //  passed to quda's initCommsGridQuda.
 
+//get the rank from coordinates in the case the t component varies fastest
 int LayoutInfo::lex_rank_from_commcoord_t_fastest(const int *comm_coord, void *partitions)
 {
  int *dims = reinterpret_cast<int *>(partitions);
@@ -532,6 +545,7 @@ int LayoutInfo::lex_rank_from_commcoord_t_fastest(const int *comm_coord, void *p
  return rank;
 }
 
+//get the rank from coordinates in the case the x component varies fastest
 int LayoutInfo::lex_rank_from_commcoord_x_fastest(const int *comm_coord, void *partitions)
 {
  int *dims = reinterpret_cast<int *>(partitions);
