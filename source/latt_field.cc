@@ -1,12 +1,17 @@
+//include local headers
 #include "latt_field.h"
 #include "layout_info.h"
 #include "utils.h"
 #include "laph_stdio.h"
+
+//include std libraries
 #include <cstring>
 #include <complex>
 
+//std namespace
 using namespace std;
 
+//general namespace for Laph library
 namespace LaphEnv {
 
 
@@ -19,6 +24,7 @@ LattField::LattField(FieldSiteType sitetype) : m_sitetype(sitetype)
 }
 
 
+//resize the vector with the data
 LattField& LattField::reset(FieldSiteType sitetype)
 {
  m_sitetype=sitetype;
@@ -27,6 +33,7 @@ LattField& LattField::reset(FieldSiteType sitetype)
 }
 
 
+//resize the vector with the data and sets the field type to unknown
 LattField& LattField::clear()
 {
  m_sitetype=FieldSiteType::Unknown;
@@ -35,6 +42,7 @@ LattField& LattField::clear()
 }
 
 
+//resize the vector with the data
 void LattField::do_resize()
 {
  calc_site_elems();
@@ -46,6 +54,7 @@ void LattField::do_resize()
 }
 
 
+//computes number of syte elements and stores it in m_site_elems
 void LattField::calc_site_elems()
 {
  if (m_sitetype==Complex) m_site_elems=1;
@@ -61,6 +70,7 @@ void LattField::calc_site_elems()
     //  have the same precision as that requested in QudaInfo.
     //  "prec" should be 'S' or 'D' for single or double precision.
 
+//resets the precision (prec should be either 'S' or 'D')
 LattField& LattField::reset_by_precision(FieldSiteType sitetype, char prec)
 {
  m_sitetype=sitetype;
@@ -83,6 +93,7 @@ LattField& LattField::reset_by_precision(FieldSiteType sitetype, char prec)
      //  may or may not match the current quda precision.  The IOHandlerFM
      //  read must then convert the precision as needed.
 
+//resets the storage space (used by IOHandlerFM)
 LattField& LattField::reset_by_bytes_per_site(int bytes_per_site)
 {
  m_site_bytes=bytes_per_site;
@@ -104,6 +115,7 @@ LattField& LattField::reset_by_bytes_per_site(int bytes_per_site)
 }
 
 
+//get data from the field given the coordinate
 std::vector<char> LattField::getSiteData(const std::vector<int>& latt_coords) const
 {
  std::vector<char> buffer(m_site_bytes);
@@ -119,6 +131,7 @@ std::vector<char> LattField::getSiteData(const std::vector<int>& latt_coords) co
 }
 
 
+//put data into the field at the given coordinate
 void LattField::putSiteData(const std::vector<int>& latt_coords, 
                             const std::vector<char>& siteData)
 {
@@ -135,6 +148,7 @@ void LattField::putSiteData(const std::vector<int>& latt_coords,
     // when reading field that was stored in a different
     // precision).
 
+//converts to the precision requested by cuda
 LattField& LattField::to_quda_precision()
 {
  size_t cmplx_bytes=m_site_bytes/m_site_elems;
@@ -154,6 +168,7 @@ LattField& LattField::to_quda_precision()
 }
 
 
+//converts from double to single precision
 void LattField::to_single_precision(vector<char>& buffer)
 {
  buffer.resize(m_data.size()/2);
@@ -164,6 +179,7 @@ void LattField::to_single_precision(vector<char>& buffer)
     *dest=*src;}
 }  
 
+//converts from single to double precision
 void LattField::to_double_precision(vector<char>& buffer)
 {
  printLaph("WARNING: converting lattice field from single to double precision");
@@ -176,6 +192,7 @@ void LattField::to_double_precision(vector<char>& buffer)
 }
 
 
+//apply boundary conditions to the field
 void LattField::applyFermionTemporalAntiPeriodic()
 {
  const int Tdir=LayoutInfo::Ndim-1;
