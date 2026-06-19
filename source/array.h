@@ -1,5 +1,7 @@
 #ifndef ARRAY_H
 #define ARRAY_H
+
+//include std libraries
 #include <vector>
 #include <map>
 #include <complex>
@@ -13,6 +15,7 @@
 // ************************************************************
 
 
+//general namespace for Laph library
 namespace LaphEnv {
 
 // **************************************************************************
@@ -32,13 +35,23 @@ namespace LaphEnv {
 
 
 
+/** @brief N-dimensional array container with column-major storage and rank-agnostic design.
+ *
+ *  Stores an N-dimensional array (N ≤ 8) as a single flat std::vector<T> with separate
+ *  shape metadata. Column-major layout: leftmost indices vary fastest. Supports indexing
+ *  via operator()(int, int, ...) for multidimensional access and operator[] for flat indexing.
+ *  Optional bounds checking with SAFETY_FLAG macro. Zero-based indexing.
+ */
 template <typename T>
 class Array {
 
-   std::vector<unsigned int> m_sizes;
-   std::vector<T> m_store;
+   std::vector<unsigned int> m_sizes; //vector with the dimensions of the axes
+   std::vector<T> m_store;            //vector storing array data flattened
 
+ //public methods and attributes
  public:
+
+   // Constructors //
 
    Array();
    Array(int size1);
@@ -59,8 +72,12 @@ class Array {
    Array(const std::vector<int>& sizevals, const T& initial_value);
    Array(const Array<T>& incoming);
 
+   // Destructors //
+
    ~Array();
    Array<T>& clear(); 
+
+   // Operators overloads //
 
    Array<T>& operator=(const T& val);
    Array<T>& operator+=(const T& val);
@@ -72,6 +89,8 @@ class Array {
    Array<T>& operator-=(const Array<T>& incoming);
    Array<T>& operator*=(const Array<T>& incoming);
    Array<T>& operator/=(const Array<T>& incoming);
+
+   // Accessors //
 
    T& operator()(int i);             
    const T& operator()(int i) const; 
@@ -104,11 +123,24 @@ class Array {
    T& operator()(const std::vector<unsigned int>& ind);
    const T& operator()(const std::vector<unsigned int>& ind) const;
 
+   // getters for size and dimensions //
+
+   /** @brief Returns the total number of elements in the array (product of all dimensions). */
    uint size() const {return m_store.size();}
+
+   /** @brief Returns the extent (number of elements) along axis @p i. */
    uint size(int i) const;     
+
+   /** @brief Returns the number of dimensions (rank) of the array. */
    uint numDimensions() const {return m_sizes.size();}
+
+   /** @brief Returns a const reference to the shape vector m_sizes. */
    const std::vector<uint>& sizes() const {return m_sizes;}
+
+   /** @brief Returns the extent of the rightmost (last) dimension. */
    uint rightmostSize() const {return m_sizes.back();}
+
+   // resize methods //
 
    Array<T>& resize();
    Array<T>& resize(int size1);
@@ -126,22 +158,36 @@ class Array {
    Array<T>& resize(const std::vector<int>& sizevals);
    Array<T>& resize(const std::vector<unsigned int>& sizevals);
 
+   //getter for values stored in the array
+   /** @brief Returns a const pointer to the raw contiguous flat storage. */
    const T* data() const { return m_store.data(); }
 
+   //conjugation of array data
+   /** @brief Applies std::conj() to every element in-place; identity for non-complex types. */
    Array<T>& conj();
+
+   //return first element in array
+   /** @brief Returns a reference to the first element (flat index 0); undefined behavior if array is empty. */
    T& getFront();
 
+ //private methods and attributes
  private:
 
+   //returns the products of all the elements in the input array
    unsigned int prod(const std::vector<uint>& ivec) const;
    int prod(const std::vector<int>& ivec) const;
 
+   //return the serial index corresponding to the vector of indices given in input
    unsigned int serialindex(const std::vector<int>& ind, int istart) const;
    unsigned int serialindex(const std::vector<unsigned int>& ind, unsigned int istart) const;
+   
+   //get the element corresponding to the serial index in input
    const T& get(unsigned int serind) const; 
 
+   //get the pointer to the element corresponding to the serial index in input
    const T* dp(uint k) const { return &(m_store[k]); }
 
+   //IO class handler
    friend class IOFMHandler;
    
 };
@@ -998,6 +1044,14 @@ inline Array<T>& Array<T>::conj()
    //  convenient routine for inserting into a map.  Throws exception
    //  if key already in map.  Returns a pointer to the inserted value.
  
+//insert key and value into a map
+/** @brief Inserts a key-value pair into a map; throws if key already exists.
+ *  @param the_map Map to insert into.
+ *  @param key Key to insert; must not already be in the map.
+ *  @param value Value to associate with @p key.
+ *  @return Pointer to the inserted value in the map.
+ *  @throws std::invalid_argument if @p key is already present.
+ */
 template <typename K, typename V>
 V* map_insert_new(std::map<K,V>& the_map, const K& key, const V& value)
 {
