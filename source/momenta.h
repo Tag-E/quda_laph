@@ -1,10 +1,12 @@
 #ifndef MOMENTA_H
 #define MOMENTA_H
 
+//local and std library include
 #include "multi_compare.h"
 #include <vector>
 
 
+//general namespace for LaphEnv
 namespace LaphEnv {
 
 
@@ -17,9 +19,18 @@ namespace LaphEnv {
 // *******************************************************************
 
 
+/** @brief Three-momentum on a toroidal lattice, represented as three integers (px, py, pz).
+ *
+ *  On a periodic (toroidal) lattice, spatial momenta are quantized in units of
+ *  2π/L, so each component is an integer.  This struct stores those integers and
+ *  provides comparison operators (via multi_compare.h) so that Momentum objects
+ *  can be used as keys in ordered containers.
+ */
 struct Momentum
 {
- int x,y,z;
+ int x,y,z; //spatial coordinates x,y,z
+
+ // Constructors and operator overloads//
 
  Momentum(){}
  Momentum(int px, int py, int pz) : x(px), y(py), z(pz) {}
@@ -33,6 +44,7 @@ struct Momentum
  bool operator!=(const Momentum& rhs) const
   {return multiNotEqual(x,rhs.x,  y,rhs.y,  z,rhs.z);}
 
+ //getter for the momentum vector
  std::vector<int> getMomentumVec() const;
 };
 

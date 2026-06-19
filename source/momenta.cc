@@ -1,9 +1,13 @@
+//include local headers
 #include "momenta.h"
 
+//std namespace
 using namespace std;
 
+//general namespace for LaphEnv
 namespace LaphEnv {
 
+//getter for the momentum vector
 vector<int> Momentum::getMomentumVec() const
 {
   vector<int> res(3);
