@@ -1,13 +1,17 @@
+//include local library headers
 #include "filelist_info.h"
 #include "laph_stdio.h"
 #include "utils.h"
 
+//std namespace
 using namespace std;
 
+//general namespace for Laph library
 namespace LaphEnv {
 
  // *************************************************************
 
+// FileListInfo constructors //
 
 FileListInfo::FileListInfo(const XMLHandler& xml_in)
 {
@@ -32,7 +36,9 @@ FileListInfo::FileListInfo(const std::string& stub, int min_suffix,
     errorLaph(make_strf("invalid FileListInfo construction\n %s",msg.what()));}
 }
 
+// FileListInfo other methods //
 
+//set file list info from xml file
 void FileListInfo::set_info(const XMLHandler& xmlin)
 {
  XMLHandler xmlr(xmlin);
@@ -56,6 +62,7 @@ void FileListInfo::set_info(const XMLHandler& xmlin)
 }
 
 
+//set file list info
 void FileListInfo::set_info(const std::string& stub, int min_suffix, 
                             int max_suffix, bool over_write)
 {
@@ -87,6 +94,7 @@ FileListInfo& FileListInfo::operator=(const FileListInfo& fin)
 }
 
 
+//get file name as stub.suffix
 std::string FileListInfo::getFileName(int suffix) const
 {
  stringstream fs;
@@ -94,6 +102,7 @@ std::string FileListInfo::getFileName(int suffix) const
  return fs.str();
 }
 
+//get lowest suffix not yet used
 int FileListInfo::getFirstAvailableSuffix(bool global_mode) const
 {
  for (int suffix=m_min_file_number;suffix<=m_max_file_number;suffix++){
@@ -112,6 +121,7 @@ bool FileListInfo::operator==(const FileListInfo& in) const
 }
 
 
+//output file list info to xml file
 void FileListInfo::output(XMLHandler& xmlout) const
 {
  xmlout.set_root("FileListInfo");
@@ -122,6 +132,7 @@ void FileListInfo::output(XMLHandler& xmlout) const
  else xmlout.put_child("FileMode","protect");
 }
 
+//output file list info to string
 string FileListInfo::str() const
 {
  XMLHandler xmlout;
@@ -129,6 +140,7 @@ string FileListInfo::str() const
  return xmlout.str();
 }
 
+//output file list info to string from xml output with indentation
 string FileListInfo::output(int indent) const
 {
  XMLHandler xmlout;
