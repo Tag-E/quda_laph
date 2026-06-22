@@ -8,7 +8,7 @@
    //  the less than operation on objects constructed from 
    //  several other objects.  The equality and inequality operations
    //  are also given.
-   
+
    //  Basically, two vector quantities u and v are compared,
    //  component by component.  u[0] and v[0] are compared first,
    //  then u[1] and v[1], and so on.   Many of the routines below
@@ -20,6 +20,7 @@ namespace LaphEnv {
 // ******************************************************************
 
 
+/** @brief component by component less-than; arguments interleaved as u1,v1, u2,v2, .. */
 template <typename T1, typename T2>
 bool multiLessThan(const T1& u1, const T1& v1, 
                    const T2& u2, const T2& v2)
@@ -28,6 +29,7 @@ bool multiLessThan(const T1& u1, const T1& v1,
         && (u2<v2) ));
 }
 
+/** @brief component by component equality; arguments interleaved as u1,v1, u2,v2, .. */
 template <typename T1, typename T2>
 bool multiEqual(const T1& u1, const T1& v1, 
                 const T2& u2, const T2& v2)
@@ -35,6 +37,7 @@ bool multiEqual(const T1& u1, const T1& v1,
  return (u1==v1)&&(u2==v2);
 }
  
+/** @brief component by component inequality; arguments interleaved as u1,v1, u2,v2, .. */
 template <typename T1, typename T2>
 bool multiNotEqual(const T1& u1, const T1& v1, 
                    const T2& u2, const T2& v2)
@@ -46,6 +49,7 @@ bool multiNotEqual(const T1& u1, const T1& v1,
 // ******************************************************************
 
 
+/** @brief component by component less-than; arguments interleaved as u1,v1, u2,v2, .. */
 template <typename T1, typename T2, typename T3>
 bool multiLessThan(const T1& u1, const T1& v1, 
                    const T2& u2, const T2& v2,
@@ -56,6 +60,7 @@ bool multiLessThan(const T1& u1, const T1& v1,
        &&  (u3<v3) ))));
 }
 
+/** @brief component by component equality; arguments interleaved as u1,v1, u2,v2, .. */
 template <typename T1, typename T2, typename T3>
 bool multiEqual(const T1& u1, const T1& v1, 
                 const T2& u2, const T2& v2,
@@ -64,6 +69,7 @@ bool multiEqual(const T1& u1, const T1& v1,
  return (u1==v1)&&(u2==v2)&&(u3==v3);
 }
  
+/** @brief component by component inequality; arguments interleaved as u1,v1, u2,v2, .. */
 template <typename T1, typename T2, typename T3>
 bool multiNotEqual(const T1& u1, const T1& v1, 
                    const T2& u2, const T2& v2,
@@ -75,6 +81,7 @@ bool multiNotEqual(const T1& u1, const T1& v1,
 // ******************************************************************
 
 
+/** @brief component by component less-than; arguments interleaved as u1,v1, u2,v2, .. */
 template <typename T1, typename T2, typename T3, typename T4>
 bool multiLessThan(const T1& u1, const T1& v1, 
                    const T2& u2, const T2& v2,
@@ -88,6 +95,7 @@ bool multiLessThan(const T1& u1, const T1& v1,
 }
 
 
+/** @brief component by component equality; arguments interleaved as u1,v1, u2,v2, .. */
 template <typename T1, typename T2, typename T3, typename T4>
 bool multiEqual(const T1& u1, const T1& v1, 
                 const T2& u2, const T2& v2,
@@ -98,6 +106,7 @@ bool multiEqual(const T1& u1, const T1& v1,
 }
 
  
+/** @brief component by component inequality; arguments interleaved as u1,v1, u2,v2, .. */
 template <typename T1, typename T2, typename T3, typename T4>
 bool multiNotEqual(const T1& u1, const T1& v1, 
                    const T2& u2, const T2& v2,
@@ -111,6 +120,7 @@ bool multiNotEqual(const T1& u1, const T1& v1,
 // ******************************************************************
 
 
+/** @brief component by component less-than; arguments interleaved as u1,v1, u2,v2, .. */
 template <typename T1, typename T2, typename T3, typename T4, typename T5>
 bool multiLessThan(const T1& u1, const T1& v1, 
                    const T2& u2, const T2& v2,
@@ -126,6 +136,7 @@ bool multiLessThan(const T1& u1, const T1& v1,
 }
 
 
+/** @brief component by component equality; arguments interleaved as u1,v1, u2,v2, .. */
 template <typename T1, typename T2, typename T3, typename T4, typename T5>
 bool multiEqual(const T1& u1, const T1& v1, 
                 const T2& u2, const T2& v2,
@@ -137,6 +148,7 @@ bool multiEqual(const T1& u1, const T1& v1,
 }
 
  
+/** @brief component by component inequality; arguments interleaved as u1,v1, u2,v2, .. */
 template <typename T1, typename T2, typename T3, typename T4, typename T5>
 bool multiNotEqual(const T1& u1, const T1& v1, 
                    const T2& u2, const T2& v2,
@@ -151,6 +163,7 @@ bool multiNotEqual(const T1& u1, const T1& v1,
 // ******************************************************************
 
 
+/** @brief component by component less-than; arguments interleaved as u1,v1, u2,v2, .. */
 template <typename T1, typename T2, typename T3, typename T4, 
           typename T5, typename T6>
 bool multiLessThan(const T1& u1, const T1& v1, 
@@ -169,6 +182,7 @@ bool multiLessThan(const T1& u1, const T1& v1,
 }
 
 
+/** @brief component by component equality; arguments interleaved as u1,v1, u2,v2, .. */
 template <typename T1, typename T2, typename T3, typename T4, 
           typename T5, typename T6>
 bool multiEqual(const T1& u1, const T1& v1, 
@@ -182,6 +196,7 @@ bool multiEqual(const T1& u1, const T1& v1,
 }
 
  
+/** @brief component by component inequality; arguments interleaved as u1,v1, u2,v2, .. */
 template <typename T1, typename T2, typename T3, typename T4, 
           typename T5, typename T6>
 bool multiNotEqual(const T1& u1, const T1& v1, 
@@ -198,6 +213,7 @@ bool multiNotEqual(const T1& u1, const T1& v1,
 // ******************************************************************
 
 
+/** @brief component by component less-than; arguments interleaved as u1,v1, u2,v2, .. */
 template <typename T1, typename T2, typename T3, typename T4, 
           typename T5, typename T6, typename T7>
 bool multiLessThan(const T1& u1, const T1& v1, 
@@ -218,6 +234,7 @@ bool multiLessThan(const T1& u1, const T1& v1,
 }
 
 
+/** @brief component by component equality; arguments interleaved as u1,v1, u2,v2, .. */
 template <typename T1, typename T2, typename T3, typename T4, 
           typename T5, typename T6, typename T7>
 bool multiEqual(const T1& u1, const T1& v1, 
@@ -232,6 +249,7 @@ bool multiEqual(const T1& u1, const T1& v1,
 }
 
  
+/** @brief component by component inequality; arguments interleaved as u1,v1, u2,v2, .. */
 template <typename T1, typename T2, typename T3, typename T4, 
           typename T5, typename T6, typename T7>
 bool multiNotEqual(const T1& u1, const T1& v1, 
@@ -249,6 +267,7 @@ bool multiNotEqual(const T1& u1, const T1& v1,
 // ******************************************************************
 
 
+/** @brief component by component less-than; arguments interleaved as u1,v1, u2,v2, .. */
 template <typename T1, typename T2, typename T3, typename T4, 
           typename T5, typename T6, typename T7, typename T8>
 bool multiLessThan(const T1& u1, const T1& v1, 
@@ -271,6 +290,7 @@ bool multiLessThan(const T1& u1, const T1& v1,
 }
 
 
+/** @brief component by component equality; arguments interleaved as u1,v1, u2,v2, .. */
 template <typename T1, typename T2, typename T3, typename T4, 
           typename T5, typename T6, typename T7, typename T8>
 bool multiEqual(const T1& u1, const T1& v1, 
@@ -286,6 +306,7 @@ bool multiEqual(const T1& u1, const T1& v1,
 }
 
  
+/** @brief component by component inequality; arguments interleaved as u1,v1, u2,v2, .. */
 template <typename T1, typename T2, typename T3, typename T4, 
           typename T5, typename T6, typename T7, typename T8>
 bool multiNotEqual(const T1& u1, const T1& v1, 
@@ -304,6 +325,7 @@ bool multiNotEqual(const T1& u1, const T1& v1,
 // ******************************************************************
 
 
+/** @brief component by component less-than; arguments interleaved as u1,v1, u2,v2, .. */
 template <typename T1, typename T2, typename T3, typename T4, 
           typename T5, typename T6, typename T7, typename T8,
           typename T9>
@@ -329,6 +351,7 @@ bool multiLessThan(const T1& u1, const T1& v1,
 }
 
 
+/** @brief component by component equality; arguments interleaved as u1,v1, u2,v2, .. */
 template <typename T1, typename T2, typename T3, typename T4, 
           typename T5, typename T6, typename T7, typename T8,
           typename T9>
@@ -346,6 +369,7 @@ bool multiEqual(const T1& u1, const T1& v1,
 }
 
  
+/** @brief component by component inequality; arguments interleaved as u1,v1, u2,v2, .. */
 template <typename T1, typename T2, typename T3, typename T4, 
           typename T5, typename T6, typename T7, typename T8,
           typename T9>
@@ -366,6 +390,7 @@ bool multiNotEqual(const T1& u1, const T1& v1,
 // ******************************************************************
 
 
+/** @brief Lexicographic less-than on two same-type vectors; shorter vector is less, then element-wise. */
 template <typename T>
 bool multiLessThan(const std::vector<T>& u, const std::vector<T>& v)
 {
@@ -377,6 +402,7 @@ bool multiLessThan(const std::vector<T>& u, const std::vector<T>& v)
  return false;
 }
 
+/** @brief Element-wise equality of two same-type vectors. */
 template <typename T>
 bool multiEqual(const std::vector<T>& u, const std::vector<T>& v)
 {
@@ -386,6 +412,7 @@ bool multiEqual(const std::vector<T>& u, const std::vector<T>& v)
  return true;
 }
  
+/** @brief Element-wise inequality of two same-type vectors. */
 template <typename T>
 bool multiNotEqual(const std::vector<T>& u, const std::vector<T>& v)
 {
@@ -399,6 +426,7 @@ bool multiNotEqual(const std::vector<T>& u, const std::vector<T>& v)
 // ******************************************************************
 
 
+/** @brief Lexicographic less-than on two sorted sets; shorter set is less, then element-wise. */
 template <typename T>
 bool multiLessThan(const std::set<T>& u, const std::set<T>& v)
 {
@@ -411,6 +439,7 @@ bool multiLessThan(const std::set<T>& u, const std::set<T>& v)
  return false;
 }
 
+/** @brief Element-wise equality of two sorted sets. */
 template <typename T>
 bool multiEqual(const std::set<T>& u, const std::set<T>& v)
 {
@@ -421,6 +450,7 @@ bool multiEqual(const std::set<T>& u, const std::set<T>& v)
  return true;
 }
  
+/** @brief Element-wise inequality of two sorted sets. */
 template <typename T>
 bool multiNotEqual(const std::set<T>& u, const std::set<T>& v)
 {
@@ -434,42 +464,49 @@ bool multiNotEqual(const std::set<T>& u, const std::set<T>& v)
 
 // ******************************************************************
 
+/** @brief True iff all arguments are equal. */
 template <typename T>
 bool allEqual(const T& u1, const T& u2, const T& u3)
 {
  return (u1==u2)&&(u2==u3);
 }
 
+/** @brief True iff all arguments are equal. */
 template <typename T>
 bool allEqual(const T& u1, const T& u2, const T& u3, const T& u4)
 {
  return (u1==u2)&&(u2==u3)&&(u3==u4);
 }
 
+/** @brief True iff all arguments are equal. */
 template <typename T>
 bool allEqual(const T& u1, const T& u2, const T& u3, const T& u4, const T& u5)
 {
  return (u1==u2)&&(u2==u3)&&(u3==u4)&&(u4==u5);
 }
 
+/** @brief True iff all arguments are equal. */
 template <typename T>
 bool allEqual(const T& u1, const T& u2, const T& u3, const T& u4, const T& u5, const T& u6)
 {
  return (u1==u2)&&(u2==u3)&&(u3==u4)&&(u4==u5)&&(u5==u6);
 }
 
+/** @brief True iff all arguments are pairwise distinct. */
 template <typename T>
 bool allNotEqual(const T& u1, const T& u2, const T& u3)
 {
  return (u1!=u2)&&(u1!=u3)&&(u2!=u3);
 }
 
+/** @brief True iff all arguments are pairwise distinct. */
 template <typename T>
 bool allNotEqual(const T& u1, const T& u2, const T& u3, const T& u4)
 {
  return (u1!=u2)&&(u1!=u3)&&(u1!=u4)&&(u2!=u3)&&(u2!=u4)&&(u3!=u4);
 }
 
+/** @brief True iff all arguments are pairwise distinct. */
 template <typename T>
 bool allNotEqual(const T& u1, const T& u2, const T& u3, const T& u4, const T& u5)
 {
@@ -477,6 +514,7 @@ bool allNotEqual(const T& u1, const T& u2, const T& u3, const T& u4, const T& u5
         &&(u3!=u4)&&(u3!=u5)&&(u4!=u5);
 }
 
+/** @brief True iff all arguments are pairwise distinct. */
 template <typename T>
 bool allNotEqual(const T& u1, const T& u2, const T& u3, const T& u4, const T& u5, const T& u6)
 {
