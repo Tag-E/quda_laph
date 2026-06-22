@@ -1,20 +1,39 @@
 #ifndef DIR_PATH_H
 #define DIR_PATH_H
 
+//include local headers
 #include "xml_handler.h"
 #include "laph_stdio.h"
 
+//general namespace for Laph library
 namespace LaphEnv {
 
 
 // *********************************************************
 
+/**
+ * @brief Compact, ordered sequence of signed lattice directions representing a gauge path.
+ *
+ * Directions are integers in {-3,-2,-1,+1,+2,+3}, representing hops along the signed
+ * lattice axes (e.g. ±x, ±y, ±z in 3D smearing staples).  The sequence is bit-packed
+ * into a single @c unsigned @c long: 3 bits per hop with the newest hop in the
+ * least-significant bits; each direction @c d is encoded as @c d+4, mapping the
+ * range [-3,3]∖{0} to the unsigned values {1,2,3,5,6,7}.
+ *
+ * Consecutive opposite hops cancel automatically: appending direction @c d when the
+ * current last hop is @c -d pops that hop rather than extending the path.
+ * Maximum path length is 10 hops.
+ */
 class DirPath
 {
+   //variable storing the directions of the gauge link
    unsigned long store;   // every 3 bits is a direction starting from right
                           // maximum of 10 directions (since 32 bits)
 
+ //public methods and attributes
  public:
+
+   // Constructors //
 
    DirPath() : store(0) {}
 
@@ -60,6 +79,14 @@ class DirPath
    DirPath(const std::vector<int>& dirs) : store(0)
     {for (int k=0;k<int(dirs.size());++k) add_dir(dirs[k]);}
 
+   /**
+    * @brief Construct from XML input.
+    *
+    * Expected format:
+    * @code{.xml}
+    * <DirPath><Directions> 1 2 -1 </Directions></DirPath>
+    * @endcode
+    */
    DirPath(const XMLHandler& xml_in) : store(0)
     {XMLHandler xmlr(xml_in,"DirPath");
      std::vector<int> dirs;
@@ -68,11 +95,15 @@ class DirPath
      for (int k=0;k<int(dirs.size());++k) add_dir(dirs[k]);}
 
 
+   //function to add a direction to the gauge links
    DirPath& addDir(int dir) {add_dir(dir); return *this;}
 
+   //return the total length of the gauge link chain
    int Length() const 
     {int count=0; unsigned long temp=store; 
      while (temp!=0){ temp>>=3; ++count;} return count;}
+
+   // Operator overloads //
 
    bool operator<(const DirPath& rhs) const {return (store<rhs.store);}
 
@@ -80,6 +111,9 @@ class DirPath
 
    bool operator!=(const DirPath& rhs) const {return (store!=rhs.store);}
 
+   // Functions to iterate on gauge links //
+
+   /** @brief Forward iterator; constructor reverses the internal bit-order so hops are yielded first-to-last. */
    class const_iterator
    {
       static const unsigned long rightmask=0x7ul;
@@ -102,6 +136,7 @@ class DirPath
    };
 
 
+   /** @brief Reverse iterator; reads the raw bit-packed store directly, yielding hops last-to-first. */
    class const_reverse_iterator
    {
       static const unsigned long rightmask=0x7ul;
@@ -129,6 +164,9 @@ class DirPath
 
    const_reverse_iterator rend() const {return const_reverse_iterator(0);}
 
+   // output methods //
+
+   //output the gauge link directions to string
    std::string output() const
     {std::ostringstream oss; oss << "[";
      for (DirPath::const_iterator it=begin();it!=end();it++){
@@ -136,6 +174,7 @@ class DirPath
      oss << "]"; 
      return oss.str();}
 
+   //output the gauge link directions to xml file
    void output(XMLHandler& xmlout) const
     {xmlout.set_root("DirPath");
      std::string dirs;
@@ -144,8 +183,18 @@ class DirPath
      xmlout.put_child("Directions",dirs);
     }
 
+ //private methods and attributes
  private:
 
+   /**
+    * @brief Core implementation for appending a hop to the path.
+    *
+    * Encodes @p dir as @c dir+4 into 3 bits and shifts it into the least-significant end
+    * of @c store.  If the new hop is the exact opposite of the current last hop
+    * (detected by @c (last_encoded + new_encoded) == 8), the last hop is popped instead
+    * (path self-simplification).  Aborts if @p dir is out of range [-3,3] or if the
+    * path is already at maximum capacity (10 hops).
+    */
    void add_dir(int dir)
     {
      static const unsigned long rightmask=0x7ul;
@@ -179,6 +228,13 @@ class DirPath
    //  an object of this type!!
 
 
+/**
+ * @brief Integer-indexed read-only view of a @c std::set<T>.
+ *
+ * Stores iterators into the (sorted) set so that elements can be accessed by position
+ * via @c operator[].  Copy and default construction are disabled.
+ * The underlying set must not be modified after construction.
+ */
 template <typename T>
 class SetIndexer
 {
