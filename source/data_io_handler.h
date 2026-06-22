@@ -252,6 +252,31 @@ class DataPutHandlerBaseSF
    // "clearData" wipes the data from memory and closes all files.
 
 
+/** @brief Multi-file read handler: lazily loads and caches typed records from a
+ *         collection of IOMap binary files, indexed by a file key F and a record key R.
+ *
+ *  @tparam H  Handler class that validates file headers; must provide
+ *             `bool checkHeader(XMLHandler&, int suffix)`.  The file key F must
+ *             be extractable from the header XML via `F(XMLHandler)`.
+ *  @tparam F  File key: selects which physical file to open.  Must support `<`, `==`,
+ *             and `output(XMLHandler&)`.
+ *  @tparam R  Record key within a file (must satisfy the IOMap key protocol).
+ *  @tparam D  Data type stored per record.
+ *
+ *  On construction, every file in the FileListInfo suffix range is peeked (header
+ *  only), validated against H, and its file key F is entered in the internal fileMap.
+ *  No file is left open after construction.  Files are opened lazily on first access
+ *  and kept open thereafter.  Fetched records are heap-allocated and cached in
+ *  m_storage; a repeated call for the same (fkey, rkey) is served from memory
+ *  without disk I/O.
+ *
+ *  @code
+ *    DataGetHandlerMF<H,F,R,D> reader(h, files, "type_id", "FileKeyTag");
+ *    const D& d   = reader.getData(fkey, rkey);
+ *    bool exists  = reader.queryData(fkey, rkey);
+ *    bool hasFile = reader.queryFile(fkey);
+ *  @endcode
+ */
 template <typename H, typename F, typename R, typename D>
 class DataGetHandlerMF : public DataGetHandlerBaseMF<H,F,R,D>
 {
@@ -290,6 +315,11 @@ class DataGetHandlerMF : public DataGetHandlerBaseMF<H,F,R,D>
 
  public:
 
+    /** @brief Scans existing files, validates headers against H, and builds the fileMap.
+     *  @param filetype_id  IOHandler file-type string baked into each file (must match on open).
+     *  @param header_tag   XML tag under which the file key F is nested in the header.
+     *  @param global_mode  true = all MPI ranks participate; false = only the calling rank.
+     *  Aborts if any header fails validation or if two files share the same file key. */
     DataGetHandlerMF(H& in_handler, const FileListInfo& in_filelist,
                      const std::string& filetype_id, 
                      const std::string& header_tag, 
@@ -304,17 +334,25 @@ class DataGetHandlerMF : public DataGetHandlerBaseMF<H,F,R,D>
     bool isLocal() const {return !gmode;}
 
 
+    /** @brief Returns true if a record for (fkey, rkey) exists on disk or in cache.
+     *  Opens the file for fkey if not already open; file remains open after this call. */
     bool queryData(const F& fkey, const R& rkey);
 
+    /** @brief Returns true if fkey is registered in the fileMap (i.e., its file exists on disk). */
     bool queryFile(const F& fkey);
 
 
+    /** @brief Returns a const reference to the cached record at (fkey, rkey).
+     *  Opens the file for fkey if not already open; reads and caches D on first access.
+     *  Aborts if the file key or record key is not found. */
     const D& getData(const F& fkey, const R& rkey);
 
     void removeData(const F& fkey, const R& rkey);
 
     void removeData(const F& fkey);
 
+    /** @brief Frees all cached D objects from memory and closes all open files.
+     *  The fileMap is retained, so getData() can reopen files and re-read records later. */
     void clearData();
 
 
@@ -328,6 +366,8 @@ class DataGetHandlerMF : public DataGetHandlerBaseMF<H,F,R,D>
 
     void outputKeys(XMLHandler& xmlout);
 
+    /** @brief Closes all open files while retaining all cached D objects in memory.
+     *  Releases file descriptors without discarding data already loaded into m_storage. */
     void closeAll();  // files closed, but data retained
 
 
@@ -666,6 +706,34 @@ void DataGetHandlerMF<H,F,R,D>::outputKeys(XMLHandler& xmlout)
    // its IOMap must maintain the map of record keys in memory.
 
 
+/** @brief Multi-file write handler: appends typed records into a collection of IOMap
+ *         binary files, creating new files as new file keys are encountered.
+ *
+ *  @tparam H  Handler that writes and validates file headers; must provide
+ *             `void writeHeader(XMLHandler&, const F&, int suffix)` for new files and
+ *             `bool checkHeader(XMLHandler&, int suffix)` for existing files.
+ *  @tparam F  File key: one distinct physical file is created per unique value of F.
+ *  @tparam R  Record key (IOMap key protocol).
+ *  @tparam D  Data type stored per record.
+ *
+ *  Construction scans existing files and populates the fileMap exactly as
+ *  DataGetHandlerMF does.  A new file key causes a new physical file to be created
+ *  with a fresh suffix from FileListInfo.  Existing files are never erased; a record
+ *  is only overwritten when the overwrite flag is set and the replacement is no larger.
+ *
+ *  Workflow: call open(fkey) to select (or create) the current file, then call the
+ *  no-arg putData(rkey, data) to insert records.  Call flush() to persist the record
+ *  index to disk without closing; an unflushed IOMap is corrupted if the process
+ *  crashes.  Use close() or closeAll() to release file descriptors when done.
+ *
+ *  @code
+ *    DataPutHandlerMF<H,F,R,D> writer(h, files, "type_id", "FileKeyTag");
+ *    writer.open(fkey);
+ *    writer.putData(rkey, data);
+ *    writer.flush();   // make record index safe on disk
+ *    writer.close();   // release file descriptor
+ *  @endcode
+ */
 template <typename H, typename F, typename R, typename D>
 class DataPutHandlerMF : public DataPutHandlerBaseMF<H,F,R,D>
 {
@@ -693,6 +761,10 @@ class DataPutHandlerMF : public DataPutHandlerBaseMF<H,F,R,D>
 
  public:
 
+    /** @brief Scans existing files to build the fileMap; no file is left open.
+     *  @param striping_factor  Lustre stripe count for new files (1 = no striping).
+     *  @param striping_unit    Lustre stripe unit in bytes for new files (0 = system default).
+     *  Aborts if any header is inconsistent or if two files share the same file key. */
     DataPutHandlerMF(H& in_handler, const FileListInfo& in_filelist,
                      const std::string& filetype_id,  
                      const std::string& header_tag, 
@@ -712,12 +784,19 @@ class DataPutHandlerMF : public DataPutHandlerBaseMF<H,F,R,D>
     bool isLocal() const {return !gmode;}
 
 
+    /** @brief Selects @p fkey as the current file for subsequent no-arg putData() calls.
+     *  Opens the file in update mode if it exists, or creates a new file if this file
+     *  key has not been seen before.  The previously current file is left open. */
     void open(const F& fkey);
 
+    /** @brief Appends record (@p rkey, @p data) into the current file (selected by open()). */
     void putData(const R& rkey, const D& data);  // insert into current file
 
+    /** @brief Writes the in-memory record index to disk for the current file; file stays open.
+     *  An unflushed file is corrupted on crash; a flushed one is safe for subsequent readers. */
     void flush();   // flush current file
 
+    /** @brief Closes the current file, releasing its file descriptor and in-memory record index. */
     void close();   // close current file
 
              // calls openFile(fkey) first, then inserts
@@ -734,10 +813,14 @@ class DataPutHandlerMF : public DataPutHandlerBaseMF<H,F,R,D>
 
 
 
+    /** @brief Returns true if a record for (fkey, rkey) exists in the corresponding file.
+     *  Opens the file if not already open; file remains open after this call. */
     bool queryData(const F& fkey, const R& rkey);
 
+    /** @brief Returns true if @p rkey exists in the current file (selected by open()). */
     bool queryData(const R& rkey);  // query in current open file
 
+    /** @brief Returns true if fkey is registered in the fileMap (i.e., its file exists). */
     bool queryFile(const F& fkey);
 
 
@@ -746,6 +829,8 @@ class DataPutHandlerMF : public DataPutHandlerBaseMF<H,F,R,D>
                const std::string& header_tag);     // into this file list
                                                    // use in serial code ONLY
                                               
+    /** @brief Variant of merge() that processes one input suffix at a time to reduce
+     *  parallel-filesystem directory lock contention (Lustre workaround for Ranger). */
     void merge(const std::vector<FileListInfo>& infiles,  
                const std::string& header_tag);     
 
@@ -1137,6 +1222,24 @@ void DataPutHandlerMF<H,F,R,D>::merge(const std::vector<FileListInfo>& infiles,
    // **************************************************************
 
 
+/** @brief Single-file read handler: loads and caches typed records from one IOMap file.
+ *
+ *  Simplified counterpart of DataGetHandlerMF for the case where all records reside
+ *  in a single file.  No file key F is needed.  The file is opened read-only in the
+ *  constructor and kept open for the lifetime of the object.  Records are cached in
+ *  memory on first access exactly as in DataGetHandlerMF.
+ *
+ *  @tparam H  Handler validating the file header; must provide `bool checkHeader(XMLHandler&)`
+ *             (no suffix argument, unlike the MF variant).
+ *  @tparam R  Record key (IOMap key protocol).
+ *  @tparam D  Data type stored per record.
+ *
+ *  @code
+ *    DataGetHandlerSF<H,R,D> reader(h, "myfile.bin", "type_id");
+ *    const D& d  = reader.getData(rkey);
+ *    bool exists = reader.queryData(rkey);
+ *  @endcode
+ */
 template <typename H, typename R, typename D>
 class DataGetHandlerSF : public DataGetHandlerBaseSF<H,R,D>
 {
@@ -1147,6 +1250,8 @@ class DataGetHandlerSF : public DataGetHandlerBaseSF<H,R,D>
 
  public:
 
+    /** @brief Opens @p file_name in read-only mode and validates its header against H.
+     *  Aborts if the file cannot be opened or if the header is inconsistent. */
     DataGetHandlerSF(H& in_handler, const std::string& file_name, 
                      const std::string& filetype_id, bool global_mode=true,
                      bool use_checksums=false);
@@ -1160,12 +1265,17 @@ class DataGetHandlerSF : public DataGetHandlerBaseSF<H,R,D>
     bool isLocal() const {return iomptr->isLocal();}
 
 
+    /** @brief Returns true if a record for @p rkey exists in the file. */
     bool queryData(const R& rkey);
 
+    /** @brief Returns a const reference to the cached record for @p rkey.
+     *  Reads from disk and caches on first access; subsequent calls are served from memory.
+     *  Aborts if the record is not found. */
     const D& getData(const R& rkey);
 
     void removeData(const R& rkey);
 
+    /** @brief Frees all cached D objects from memory; the file remains open. */
     void clearData();
 
 
@@ -1312,6 +1422,23 @@ void DataGetHandlerSF<H,R,D>::fail(const std::string& msg)
    // **************************************************************
 
 
+/** @brief Single-file write handler: inserts typed records into one IOMap binary file.
+ *
+ *  Simplified counterpart of DataPutHandlerMF for the case of a single output file.
+ *  The file is opened (or created) in the constructor; no open() call is needed.
+ *  If the file already exists its header is validated against H before any writes.
+ *
+ *  @tparam H  Handler writing and validating the file header; must provide
+ *             `void writeHeader(XMLHandler&)` and `bool checkHeader(XMLHandler&)`.
+ *  @tparam R  Record key (IOMap key protocol).
+ *  @tparam D  Data type stored per record.
+ *
+ *  @code
+ *    DataPutHandlerSF<H,R,D> writer(h, "myfile.bin", "type_id", false);  // overwrite=false
+ *    writer.putData(rkey, data);
+ *    writer.flush();   // persist record index before any crash risk
+ *  @endcode
+ */
 template <typename H, typename R, typename D>
 class DataPutHandlerSF : public DataPutHandlerBaseSF<H,R,D>
 {
@@ -1322,6 +1449,12 @@ class DataPutHandlerSF : public DataPutHandlerBaseSF<H,R,D>
 
  public:
 
+    /** @brief Opens or creates @p file_name and writes (or verifies) the header.
+     *  @param overwrite If true, existing records may be replaced provided the replacement
+     *                   is no larger than the stored data.
+     *  @param striping_factor  Lustre stripe count for new files (1 = no striping).
+     *  @param striping_unit    Lustre stripe unit in bytes (0 = system default).
+     *  Aborts if the file cannot be opened or an existing header is inconsistent. */
     DataPutHandlerSF(H& inptr, const std::string& file_name, 
                      const std::string& filetype_id,
                      bool overwrite=false, bool global_mode=true,
@@ -1337,10 +1470,15 @@ class DataPutHandlerSF : public DataPutHandlerBaseSF<H,R,D>
     bool isLocal() const {return iomptr->isLocal();}
 
 
+    /** @brief Appends record (@p rkey, @p data) to the file. */
     void putData(const R& rkey, const D& data);
 
+    /** @brief Persists the record index to disk; the file stays open for further writes.
+     *  An unflushed IOMap is corrupted if the process crashes; call this periodically
+     *  to guard against data loss during long-running computations. */
     void flush();
 
+    /** @brief Returns true if a record for @p rkey exists in the file. */
     bool queryData(const R& rkey);
 
 
