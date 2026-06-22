@@ -211,6 +211,8 @@ inline std::string  TwoSpin::output() const
          //      size_t numbytes() const; <- number of bytes of each key
 
 
+/** @brief Bulk-write a vector of keys: flattens each key into @c unsigned @c int fields via
+ *  @c T::copyTo, then writes the whole buffer through @p ioh (with byte-swapping if needed). */
 template <typename T>
 void multi_write(IOFMHandler& ioh, const std::vector<T>& output)
 {
@@ -224,6 +226,8 @@ void multi_write(IOFMHandler& ioh, const std::vector<T>& output)
  ioh.multi_write(&buf[0],n*nint);   // int write handles byte swapping if needed
 }
 
+/** @brief Bulk-read @p n keys from @p ioh: reads raw @c unsigned @c int fields then
+ *  reconstructs each key via its @c T(const unsigned int*) constructor. */
 template <typename T>
 void multi_read(IOFMHandler& ioh, std::vector<T>& input, int n)
 {
@@ -242,6 +246,7 @@ void multi_read(IOFMHandler& ioh, std::vector<T>& input, int n)
 
      //  A simple integer key class that you can use right out of the box.
 
+//Integer key class
 class UIntKey
 {
    unsigned int value;
@@ -286,6 +291,15 @@ inline size_t numbytes(IOFMHandler& ioh, const UIntKey& uikey)
  // ********************************************************
 
 
+/**
+ * @brief Disk-backed key→value store: a @c std::map whose records live in a binary file.
+ *
+ * Uses @c IOFMHandler for low-level I/O.  The file holds a header string, sequential data
+ * records, and a compact index table (key→byte-offset) appended at @c close() or @c flush().
+ * Key type @p K must supply @c operator<, @c numbytes, @c numints, and @c copyTo;
+ * value type @p V must supply free @c read, @c write, and @c numbytes overloads taking
+ * an @c IOFMHandler.  Errors during @c get/@c put throw a string rather than aborting.
+ */
 template<typename K, typename V>
 class IOMap
 {

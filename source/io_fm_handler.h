@@ -203,6 +203,13 @@ namespace LaphEnv {
 #ifdef ARCH_PARALLEL
                      //   parallel version
 
+/**
+ * @brief MPI-IO file-view descriptor for a regularly distributed multi-dimensional array.
+ *
+ * Wraps the @c MPI_Datatype filetype built via @c MPI_Type_create_subarray, describing how
+ * this rank's local subarray maps into the global column-major file layout.
+ * Used internally by @c IOFMHandler; end users do not interact with this class directly.
+ */
 class DistArrayViewInfo
 {
 
@@ -214,6 +221,8 @@ class DistArrayViewInfo
     MPI_Datatype etype;
     
   public:
+  
+   // Constructors //
   
     DistArrayViewInfo(IOH_int bytes_per_site);   // assumes a full lattice
     
@@ -237,6 +246,7 @@ class DistArrayViewInfo
     ~DistArrayViewInfo();
 
    
+    // Getters //
 
     int getArrayDimensions() const
      { return ndim; }
@@ -302,6 +312,12 @@ class DistArrayViewInfo
 #else
                      //   serial version
  
+/**
+ * @brief Serial stub of DistArrayViewInfo; describes a local array layout for file I/O.
+ *
+ * Under @c ARCH_SERIAL the full lattice lives on one rank, so no MPI filetype is needed.
+ * Interface mirrors the parallel version so @c IOFMHandler code compiles unchanged.
+ */
 class DistArrayViewInfo
 {
 
@@ -393,6 +409,17 @@ class DistArrayViewInfo
  // ***********************************************************
 
 
+/**
+ * @brief Unified serial/parallel random-access file handler (FM = fstream or MPI-IO).
+ *
+ * Uses @c std::fstream under @c ARCH_SERIAL and MPI-IO under @c ARCH_PARALLEL.
+ * Objects operate in either @b global mode (all ranks share one file; lattice data uses
+ * collective I/O; common reads are broadcast to all ranks) or @b local mode (each rank
+ * operates on its own file; no broadcast).  Handles endianness conversion, optional
+ * checksums, seek/tell, and I/O for basic types, @c std::vector, @c Array,
+ * @c LattField, and @c std::vector<LattField>.
+ * Files begin with a 1-byte endian tag and a 32-byte ID string; these are verified on open.
+ */
 class IOFMHandler
 {
 
@@ -433,6 +460,8 @@ class IOFMHandler
    enum OpenMode { ReadOnly, ReadWriteFailIfExists, ReadWriteEraseIfExists, 
                    ReadWriteUpdateIfExists };
 
+   /** @brief Construct with no file open. @p global=true (default): all ranks share one file
+    *  with collective I/O and broadcast; @p global=false: each rank operates independently. */
    explicit IOFMHandler(bool global=true);
 
    IOFMHandler(const std::string& filename, OpenMode mode=ReadOnly,
@@ -552,6 +581,9 @@ class IOFMHandler
      // "stringvalue".  This routine is used by objects in data_io_handler.h 
      // when the multi-file handlers build up their maps of file keys.
            
+   /** @brief Open @p filename, verify its file-type ID, read one string from @p position bytes
+    *  past the ID header, then close — without affecting the current handler's state.
+    *  Returns false if the file is missing, unreadable, or its ID does not match @p filetype_id. */
    bool peekString(std::string& stringvalue, size_t position, 
                    const std::string& filename,
                    const std::string& filetype_id="");
