@@ -22,6 +22,7 @@ LaphEigenSolverInfo::LaphEigenSolverInfo(const XMLHandler& xmlin)
 }
 
 
+//initialize the class attributes from input xml file
 void LaphEigenSolverInfo::extract_info_from_reader(XMLHandler& xmlr)
 {
  xmlread(xmlr,"ResidualTolerance", tolerance, "LaphEigenSolverInfo");
@@ -106,6 +107,7 @@ LaphEigenSolverInfo& LaphEigenSolverInfo::operator=(
 }
 
 
+//returns a string with the details of the laph eigensolver
 string LaphEigenSolverInfo::output(int indent) const
 {
  XMLHandler xmlout;
@@ -113,6 +115,7 @@ string LaphEigenSolverInfo::output(int indent) const
  return xmlout.output(indent);
 }
 
+//function to output the detail of the laph eigensolver to xml
 void LaphEigenSolverInfo::output(XMLHandler& xmlout) const
 {
  xmlout.set_root("LaphEigenSolverInfo");
@@ -131,6 +134,7 @@ void LaphEigenSolverInfo::output(XMLHandler& xmlout) const
 }
 
 
+//function to set all the quda parameters related to the eigenvector inverter
 void LaphEigenSolverInfo::setQudaParam(QudaInvertParam& eig_inv_param, 
                                        QudaEigParam& eig_param,
                                        const QuarkSmearingInfo& qsmear) const

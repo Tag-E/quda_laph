@@ -1,10 +1,12 @@
 #ifndef LAPH_EIGEN_INFO_H
 #define LAPH_EIGEN_INFO_H
 
+//include local headers
 #include "xml_handler.h"
 #include "field_smearing_info.h"
 #include "verbosity_info.h"
 
+//general namespace for Laph library
 namespace LaphEnv {
 
 
@@ -83,20 +85,38 @@ namespace LaphEnv {
 // *******************************************************************
 
 
+/**
+ * @brief Configuration for the restarted Lanczos solver that computes the low
+ *        eigenmodes of A = −Δ_cov on smeared links.
+ *
+ * Constructed from a `<LaphEigenSolverInfo>` XML block. The number of eigenvectors
+ * to solve for is not stored here; it lives in `QuarkSmearingInfo`.
+ *
+ * When `ChebyshevOrder > 1`, polynomial spectral filtering maps the unwanted
+ * spectrum [C, L] to [−1, 1] and amplifies the wanted part; `MaxEigenvalue` (L)
+ * and `CutoffEigenvalue` (C) must then be supplied explicitly.
+ *
+ * `setQudaParam()` populates `QudaInvertParam` and `QudaEigParam` for QUDA's
+ * `QUDA_EIG_TR_LANCZOS_3D` solver, with eigenvalues and cutoffs rescaled by 1/6
+ * to match QUDA's internal operator normalisation.
+ */
 class LaphEigenSolverInfo
 {
 
-  int maxIterations;
-  int dimKrylov;
-  double tolerance;
-  int chebyshevOrder;
-  double maxEigenvalue;
-  double cutoffEigenvalue;
-  std::string startVector;
-  bool check_solution;
+  int maxIterations;        //max number of iterations
+  int dimKrylov;            //dimension of Krylov space
+  double tolerance;         //tolerance
+  int chebyshevOrder;       //Chebyshev order (can be omitted)
+  double maxEigenvalue;     //max eigenvalue (can be omitted)
+  double cutoffEigenvalue;  //cutoff eigenvalue (optional)
+  std::string startVector;  //either "equal_components" or "random"
+  bool check_solution;      //whether to verify eigenvector residuals after solving
 
 
+ //public methods and attributes
  public:  
+
+  // Constructors, destructors, operator overloads //
 
   LaphEigenSolverInfo(const XMLHandler& xml_in);
 
@@ -110,31 +130,44 @@ class LaphEigenSolverInfo
 
     // output functions
 
+  //return max number of iterations
   int getMaximumIterations() const { return maxIterations; }
 
+  //return dimension of Krylov space
   int getKrylovDimension() const {return dimKrylov;}
   
+  //return tolerance
   double getResidualTolerance() const { return tolerance; }
 
+  //return Chebyshev order
   int getChebyshevOrder() const { return chebyshevOrder; }
 
+  //return the upper bound L on the spectrum of A = -Delta
   double getMaximumEigenvalue() const { return maxEigenvalue; }
 
+  //return cutoff eigenvalue
   double getCutoffEigenvalue() const { return cutoffEigenvalue; }
 
+  //return starting vector type, either "equal_components" or "random"
   std::string getStartingVectorType() const { return startVector; }
 
+  //true if eigenvector residuals need to be verified after solving
   bool doCheckSolution() const { return check_solution;}
 
+  //returns a string with the details of the laph eigensolver
   std::string output(int indent = 0) const;
 
+  //function to output the detail of the laph eigensolver to xml
   void output(XMLHandler& xmlout) const;
 
+  //function to set all the quda parameters related to the eigenvector inverter
   void setQudaParam(QudaInvertParam& invParam, QudaEigParam& eigParam,
                     const QuarkSmearingInfo& qsmear) const;
 
+ //private methods and attributes
  private:
 
+  //initialize the class attributes from input xml file
   void extract_info_from_reader(XMLHandler& xmlr);
 
 
