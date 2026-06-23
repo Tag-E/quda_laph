@@ -45,6 +45,7 @@ QuarkActionInfo& QuarkActionInfo::operator=(const QuarkActionInfo& rhs)
 }
 
 
+//throws an error if the two classes do not match
 void QuarkActionInfo::checkEqual(const QuarkActionInfo& rhs) const
 {
  if (!((*this)==rhs)){
@@ -67,6 +68,7 @@ bool QuarkActionInfo::operator==(const QuarkActionInfo& rhs) const
 }
 
 
+//returns a string with the details of the quark action
 string QuarkActionInfo::output(int indent) const
 {
  XMLHandler xmlh;
@@ -75,6 +77,7 @@ string QuarkActionInfo::output(int indent) const
 }
 
 
+//function to output the detail of the quark action to xml
 void QuarkActionInfo::output(XMLHandler& xmlout) const
 {
  if (svalues[0]=="WILSON_CLOVER"){
@@ -82,6 +85,7 @@ void QuarkActionInfo::output(XMLHandler& xmlout) const
 }
 
 
+//set the QUDA inverter params
 void QuarkActionInfo::setQudaInvertParam(QudaInvertParam& invParam) const
 {
  if (svalues[0]=="WILSON_CLOVER"){
@@ -105,6 +109,7 @@ void QuarkActionInfo::setQudaInvertParam(QudaInvertParam& invParam) const
 //    ivalues[1]= 0 or 1   temporal boundary conditions
 //                   0 =antiperiodic   1 = periodic
 
+//initialize the class attributes from the xml input, in the WILSON_CLOVER case
 void QuarkActionInfo::set_info_wilson_clover(XMLHandler& xmlr)
 {
  svalues.resize(1);
@@ -159,6 +164,7 @@ void QuarkActionInfo::set_info_wilson_clover(XMLHandler& xmlr)
 }
 
 
+//output the class attributes to xml file, in the WILSON_CLOVER case
 void QuarkActionInfo::output_wilson_clover(XMLHandler& xmlout) const
 {
  xmlout.set_root("QuarkActionInfo");
@@ -181,6 +187,7 @@ void QuarkActionInfo::output_wilson_clover(XMLHandler& xmlout) const
 
     // Use Dirac-Pauli spin basis
 
+//set the QUDA inverter params in the WILSON_CLOVER case
 void QuarkActionInfo::setQudaInvertParam_wilson_clover(QudaInvertParam& invParam) const
 {
  invParam.gamma_basis = QUDA_DIRAC_PAULI_GAMMA_BASIS;

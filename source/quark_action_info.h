@@ -1,9 +1,11 @@
 #ifndef LAPH_QUARK_ACTION_INFO_H
 #define LAPH_QUARK_ACTION_INFO_H
 
+//library includes
 #include "xml_handler.h"
 #include "quda.h"
 
+//general namespace for LaphEnv
 namespace LaphEnv {
 
 // ********************************************************************
@@ -33,17 +35,35 @@ namespace LaphEnv {
 
 
 
+/**
+ * @brief Parameters describing a valence quark action, parsed from XML.
+ *
+ * Reads a @c \<QuarkActionInfo\> XML block and stores all action parameters
+ * in three typed arrays: @c svalues (strings), @c ivalues (integers), and
+ * @c rvalues (doubles).  The array layout is action-specific; for the only
+ * currently supported action @c WILSON_CLOVER it encodes the flavor, temporal
+ * boundary condition, mass/kappa, anisotropy, clover coefficients, and tadpole
+ * factor.
+ *
+ * One object is typically created per quark flavor (light @c ud and strange
+ * @c s).  The primary downstream use is @c setQudaInvertParam, which
+ * translates the stored parameters into a @c QudaInvertParam struct before
+ * invoking the QUDA inverter.
+ */
 class QuarkActionInfo
 {
 
-    std::vector<std::string> svalues;
+    std::vector<std::string> svalues; //string data values of the class
     
-    std::vector<int> ivalues;
+    std::vector<int> ivalues;         //integer data values of the class
     
-    std::vector<double> rvalues;
+    std::vector<double> rvalues;      //double data values of the class
     
 
+  //public methods and attributes
   public:
+
+    // Constructors, destructors, operator overloads //
   
     QuarkActionInfo(const XMLHandler& xmlin);
 
@@ -53,31 +73,45 @@ class QuarkActionInfo
 
     ~QuarkActionInfo() {}
     
+    // Getters and other methods //
+    
+    //returns the action name (e.g., "WILSON_CLOVER")
     std::string getName() const {return svalues[0];}
     
+    //true if the BC are antiperiodic
     bool isFermionTimeBCAntiPeriodic() const {return ivalues[1]==0;}
     
+    //get solution rescale factor
     double getSolutionRescaleFactor() const {return rvalues[0];}
 
+    //throws an error if the two classes do not match
     void checkEqual(const QuarkActionInfo& rhs) const;
 
     bool operator==(const QuarkActionInfo& rhs) const;
 
+    //returns a string with the details of the quark action
     std::string output(int indent = 0) const;
 
+    //function to output the detail of the quark action to xml
     void output(XMLHandler& xmlout) const;
 
+    //set the QUDA inverter params
     void setQudaInvertParam(QudaInvertParam& invParam) const;
     
+    //return the double values stored in the class
     const std::vector<double>& getRValues() const {return rvalues;}
 
 
+  //private methods and attributes
   private:
 
+    //initialize the class attributes from the xml input, in the WILSON_CLOVER case
     void set_info_wilson_clover(XMLHandler& xmlr);
 
+    //output the class attributes to xml file, in the WILSON_CLOVER case
     void output_wilson_clover(XMLHandler& xmlout) const;
  
+    //set the QUDA inverter params in the WILSON_CLOVER case
     void setQudaInvertParam_wilson_clover(QudaInvertParam& invParam) const;
 
 };
