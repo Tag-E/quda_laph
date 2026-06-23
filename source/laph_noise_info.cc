@@ -26,6 +26,7 @@ LaphNoiseInfo::LaphNoiseInfo(int znGroup, int seed)
    throw(std::runtime_error("Invalid LaphNoiseInfo construction"));}
 }
 
+//initialize the class attributes from input xml file
 void LaphNoiseInfo::extract_info_from_reader(XMLHandler& xml_in)
 {
  int znGroup, seed;
@@ -38,6 +39,7 @@ void LaphNoiseInfo::extract_info_from_reader(XMLHandler& xml_in)
    xmlreadfail(xml_in,"LaphNoiseInfo");}
 }
 
+//checks that N=4,8 or 32 and that 0<=seed<=65535
 void LaphNoiseInfo::check_assignment(int znGroup, int seed)
 {
  if ((znGroup!=4)&&(znGroup!=8)&&(znGroup!=32)&&(znGroup!=1)){
@@ -52,6 +54,7 @@ void LaphNoiseInfo::check_assignment(int znGroup, int seed)
     throw(std::runtime_error("error"));}
 }
 
+//encode group and seed into the class attribute store
 void LaphNoiseInfo::encode(int znGroup, int seed)
 {
  store=(unsigned int)seed;
@@ -98,6 +101,7 @@ bool LaphNoiseInfo::operator<(const LaphNoiseInfo& in) const
 // **********************************************************
 
 
+//get the seed of the noise generation from gauge configuration
 uint32_t LaphNoiseInfo::getSeed(const GaugeConfigurationInfo& G) const
 {
  int traj_num=G.getConfigNumber();
@@ -115,6 +119,7 @@ uint32_t LaphNoiseInfo::getSeed(const GaugeConfigurationInfo& G) const
 }
 
 
+//returns a string with the details of the quark source noise
 string LaphNoiseInfo::output(int indent) const
 {
  XMLHandler xmlh;
@@ -122,6 +127,7 @@ string LaphNoiseInfo::output(int indent) const
  return xmlh.output(indent);
 }
 
+//returns a string with the details of the quark source noise
 string LaphNoiseInfo::str() const
 {
  XMLHandler xmlh;
@@ -129,6 +135,7 @@ string LaphNoiseInfo::str() const
  return xmlh.str();
 }
 
+//function to output the detail of the quark source noise to xml
 void LaphNoiseInfo::output(XMLHandler& xmlout) const
 {
  xmlout.set_root("LaphNoiseInfo");

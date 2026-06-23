@@ -1,9 +1,11 @@
 #ifndef LAPH_NOISE_INFO_H
 #define LAPH_NOISE_INFO_H
 
+//include headers
 #include "gauge_configuration_info.h"
 #include <cstdint>
 
+//general namespace for Laph library
 namespace LaphEnv {
 
 
@@ -60,12 +62,29 @@ namespace LaphEnv {
    // internal representation: right 6 bits are ZN group, other bits
    // are the seed
 
+/**
+ * @brief Identifies a Z(N) quark-source noise vector in the LapH subspace.
+ *
+ * Two values are packed into a single `uint32_t`: the Z(N) group order N
+ * (4, 8, or 32) in the 6 LSBs, and a user-chosen seed (0–65535) in the
+ * remaining bits.
+ *
+ * The full 32-bit MT seed used at generation time is trajectory-dependent:
+ * `getSeed(G)` bit-interleaves the stored seed with the HMC trajectory number
+ * from `G`, so different configurations in the same ensemble automatically
+ * receive independent noise (see the block comment above for the bit layout).
+ *
+ * Provides `operator<` so noise objects can serve as keys in ordered containers.
+ */
 class LaphNoiseInfo
 {
 
-  uint32_t store;
+  uint32_t store; //right 6 bits are ZN group, other bits are the seed
 
+ //public methods and attributes
  public:  
+
+  // Constructors, destructors, operator overloads //
 
   LaphNoiseInfo(); 
 
@@ -90,29 +109,41 @@ class LaphNoiseInfo
 
     // output functions
 
+  //get the seed of the noise generation from gauge configuration
   uint32_t getSeed(const GaugeConfigurationInfo& G) const;
 
+  //get N, where Z(N) is the group used (N=4,8 or 32)
   unsigned int getZNGroup() const 
    { const unsigned int GP=0x3Fu; return (store & GP); }
 
+  //get the seed of the noise generation
   uint32_t getSeed() const { return (store>>6); }
 
+  //returns a string with the details of the quark source noise
   std::string output(int indent = 0) const;
 
+  //returns a string with the details of the quark source noise
   std::string str() const;
 
+  //function to output the detail of the quark source noise to xml
   void output(XMLHandler& xmlout) const;
 
+  //returns the compact XML string identifying this noise, used as a data-file header
   std::string getHeader() const { return str();}
 
+  //fills xmlout with the noise parameters as a canonical data-file header block
   void getHeader(XMLHandler& xmlout) const { output(xmlout);}
 
+ //private methods and attributes
  private:
 
+  //initialize the class attributes from input xml file
   void extract_info_from_reader(XMLHandler& xml_in);
 
+  //encode group and seed into the class attribute store
   void encode(int znGroup, int seed);
 
+  //checks that N=4,8 or 32 and that 0<=seed<=65535
   void check_assignment(int znGroup, int seed);
 
   friend class MesonHandler;
