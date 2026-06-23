@@ -17,6 +17,7 @@ GaugeConfigurationInfo::GaugeConfigurationInfo(const XMLHandler& xmlin)
 }
 
 
+//initialize the class attributes from input xml file
 void GaugeConfigurationInfo::set_info(XMLHandler& xml_in)
 {
  xml_tag_assert(xml_in,"GaugeConfigurationInfo");
@@ -80,6 +81,7 @@ GaugeConfigurationInfo& GaugeConfigurationInfo::operator=(
 }
 
 
+//throws an error if the two configurations don't have the same attributes
 void GaugeConfigurationInfo::checkEqual(const GaugeConfigurationInfo& rhs) const
 {
  if (!((*this)==rhs)){
@@ -98,6 +100,7 @@ bool GaugeConfigurationInfo::operator==(const GaugeConfigurationInfo& rhs) const
 }
 
 
+//returns a string with the details of the gauge configurations
 string GaugeConfigurationInfo::output(int indent) const
 {
  XMLHandler xmlout;
@@ -106,6 +109,7 @@ string GaugeConfigurationInfo::output(int indent) const
 }
 
 
+//function to output the detail of the gauge configuration to xml
 void GaugeConfigurationInfo::output(XMLHandler& xmlout) const
 {
  xmlout.set_root("GaugeConfigurationInfo");
@@ -126,6 +130,7 @@ void GaugeConfigurationInfo::output(XMLHandler& xmlout) const
     //  YYY is the Markov Chain number and ZZZ is the trajectory number.
     //  XXXX is the ensemble name and usually is 4 characters.
 
+//checks that the file name convention matches the other class attributes
 void GaugeConfigurationInfo::check_CLS()
 {
  string cfgfile(tidyFileName(file_name));  // remove leading subdirectory path
@@ -144,6 +149,7 @@ void GaugeConfigurationInfo::check_CLS()
 
 // *********************************************************
 
+//function to set all the quda parameters related to the gauge configuration
 void GaugeConfigurationInfo::setQudaGaugeParam(QudaGaugeParam &gauge_param) const
 {
 // gauge_param.location = QUDA_CPU_FIELD_LOCATION; /**< The location of the gauge field */
