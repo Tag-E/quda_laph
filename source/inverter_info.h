@@ -1,10 +1,12 @@
 #ifndef LAPH_INVERTER_INFO_H
 #define LAPH_INVERTER_INFO_H
 
+//include headers
 #include "xml_handler.h"
 #include "quark_action_info.h"
 #include <memory>
 
+//general namespace for Laph library
 namespace LaphEnv {
 
 
@@ -267,17 +269,36 @@ namespace LaphEnv {
 // *******************************************************************************
 
 
+/**
+ * @brief Parameters for a Krylov-space linear solver M*x=y, parsed from XML.
+ *
+ * Supports four solver types: @c CGNE (CG on the normal equations),
+ * @c BICGSTAB, @c GCR (restarted generalized conjugate residual), and
+ * @c GCR_MULTIGRID (GCR preconditioned by adaptive algebraic multigrid).
+ * Solver parameters are stored in the same three typed arrays as
+ * @c QuarkActionInfo (@c svalues, @c ivalues, @c rvalues).
+ *
+ * The primary interface is @c setQudaInvertParam, which merges inverter
+ * settings with those from a @c QuarkActionInfo to produce the
+ * @c QudaInvertParam struct that QUDA requires.  For @c GCR_MULTIGRID, a
+ * private @c QudaMGInfo struct additionally holds the multigrid auxiliary
+ * data: the inner @c QudaInvertParam, the @c QudaMultigridParam, and the
+ * @c QudaEigParam for optional coarsest-level deflation.
+ */
 class InverterInfo
 {
 
-    std::vector<std::string> svalues;
+    std::vector<std::string> svalues; //string data values of the class
     
-    std::vector<int> ivalues;
+    std::vector<int> ivalues;         //integer data values of the class
     
-    std::vector<double> rvalues;
+    std::vector<double> rvalues;      //double data values of the class
 
 
+  //public methods and attributes
   public:
+
+   // Constructors, destructors, operator overloads //
   
     InverterInfo(const XMLHandler& xmlin);
 
@@ -287,49 +308,69 @@ class InverterInfo
 
     ~InverterInfo();
     
+    //return inverter name
     std::string getName() const {return svalues[0];}
     
+    //return inverter max number of iterations
     uint getMaxIterations() const {return ivalues[0];}
 
+    //throws an error if the two classes are different
     void checkEqual(const InverterInfo& rhs) const;
 
     bool operator==(const InverterInfo& rhs) const;
 
+    //returns a string with the details of the inverter
     std::string output(int indent = 0) const;
 
+    //function to output the detail of inverter to xml
     void output(XMLHandler& xmlout) const;
 
+    //set the QUDA inverter params
     void setQudaInvertParam(QudaInvertParam& invParam, 
                             const QuarkActionInfo& qactioninfo) const;
 
 
+  //private methods and attributes
   private:
 
+    //initialize the class attributes from the xml input, for a cgne inverter
     void set_info_cgne(XMLHandler& xmlr);
 
+    //output the class attributes to xml file, for a cgne inverter
     void output_cgne(XMLHandler& xmlout) const;
  
+    //set the QUDA inverter params, for a cgne inverter
     void setQudaInvertParam_cgne(QudaInvertParam& invParam) const;
 
+    //initialize the class attributes from the xml input, for a bicgstab inverter
     void set_info_bicgstab(XMLHandler& xmlr);
 
+    //output the class attributes to xml file, for a bicgstab inverter
     void output_bicgstab(XMLHandler& xmlout) const;
  
+    //set the QUDA inverter params, for a bicgstab inverter
     void setQudaInvertParam_bicgstab(QudaInvertParam& invParam) const;
 
+    //initialize the class attributes from the xml input, for a gcr inverter
     void set_info_gcr(XMLHandler& xmlr);
 
+    //output the class attributes to xml file, for a gcr inverter
     void output_gcr(XMLHandler& xmlout) const;
  
+    //set the QUDA inverter params, for a gcr inverter
     void setQudaInvertParam_gcr(QudaInvertParam& invParam) const;
 
+    //initialize the class attributes from the xml input, for a gcr_multigrid inverter
     void set_info_gcr_multigrid(XMLHandler& xmlr);
 
+    //output the class attributes to xml file, for a gcr_multigrid inverter
     void output_gcr_multigrid(XMLHandler& xmlout) const;
  
+    //set the QUDA inverter params, for a gcr_multigrid inverter
     void setQudaInvertParam_gcr_multigrid(QudaInvertParam& invParam,
                                           const QuarkActionInfo& qactioninfo) const;
 
+    //initialize the QudaEigParam for coarsest-level deflation
     void initDeflationParam_gcr_multigrid() const;
 
        // auxiliary structures needed as part of an invParam

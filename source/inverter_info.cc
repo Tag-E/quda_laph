@@ -45,6 +45,7 @@ InverterInfo& InverterInfo::operator=(const InverterInfo& rhs)
 
 InverterInfo::~InverterInfo() {}
 
+//throws an error if the two classes are different
 void InverterInfo::checkEqual(const InverterInfo& rhs) const
 {
  if (!((*this)==rhs)){
@@ -67,6 +68,7 @@ bool InverterInfo::operator==(const InverterInfo& rhs) const
 }
 
 
+//returns a string with the details of the inverter
 string InverterInfo::output(int indent) const
 {
  XMLHandler xmlh;
@@ -75,6 +77,7 @@ string InverterInfo::output(int indent) const
 }
 
 
+//function to output the detail of inverter to xml
 void InverterInfo::output(XMLHandler& xmlout) const
 {
  if (svalues[0]=="CGNE"){
@@ -88,6 +91,7 @@ void InverterInfo::output(XMLHandler& xmlout) const
 }
 
 
+//set the QUDA inverter params
 void InverterInfo::setQudaInvertParam(QudaInvertParam& invParam,
                                       const QuarkActionInfo& qactioninfo) const
 {
@@ -184,6 +188,7 @@ void InverterInfo::setQudaInvertParam(QudaInvertParam& invParam,
 // *                                                                    *
 // **********************************************************************
 
+//initialize the class attributes from the xml input, for a cgne inverter
 void InverterInfo::set_info_cgne(XMLHandler& xmlr)
 {
  svalues.resize(1);
@@ -198,6 +203,7 @@ void InverterInfo::set_info_cgne(XMLHandler& xmlr)
 }
 
 
+//output the class attributes to xml file, for a cgne inverter
 void InverterInfo::output_cgne(XMLHandler& xmlout) const
 {
  xmlout.set_root("InverterInfo");
