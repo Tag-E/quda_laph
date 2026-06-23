@@ -19,6 +19,7 @@ DilutionSchemeInfo::DilutionSchemeInfo(const XMLHandler& xmlin)
  assign_from_reader(xmlr);
 }
 
+//initialize class attributes from xml file, after checking they take allowed values
 void DilutionSchemeInfo::assign_from_reader(XMLHandler& xmlr)
 {
  int time_dil_type=0, spin_dil_type=0, eigvec_dil_type=0;
@@ -68,6 +69,7 @@ DilutionSchemeInfo& DilutionSchemeInfo::operator=(const DilutionSchemeInfo& in)
 // ***************************************************************
 
 
+//initialize class attributes, after checking they take allowed values
 void DilutionSchemeInfo::assign(int spin_dil_type, int eigvec_dil_type, 
                                 int time_dil_type)
 {
@@ -88,6 +90,7 @@ void DilutionSchemeInfo::assign(int spin_dil_type, int eigvec_dil_type,
 }
 
 
+//throws an error if the two dilution schemes are different
 void DilutionSchemeInfo::checkEqual(const DilutionSchemeInfo& in) const
 {
  if ((spinDilutionType!=in.spinDilutionType)
@@ -120,6 +123,7 @@ bool DilutionSchemeInfo::operator<(const DilutionSchemeInfo& in) const
 }
 
 
+//returns a string with the details of the dilution scheme
 string DilutionSchemeInfo::output(int indent) const
 {
  XMLHandler xmlh;
@@ -127,6 +131,7 @@ string DilutionSchemeInfo::output(int indent) const
  return xmlh.output(indent);
 }
 
+//function to output the detail of the dilution scheme to xml
 void DilutionSchemeInfo::output(XMLHandler& xmlout) const
 {
  xmlout.set_root("LaphDilutionScheme");
@@ -146,6 +151,7 @@ void DilutionSchemeInfo::output(XMLHandler& xmlout) const
     //  return true if current dilution scheme can be changed
     //  (undiluted) to scheme "newscheme"
    
+//return true if current dilution scheme can be changed
 bool DilutionSchemeInfo::canUndilute(const DilutionSchemeInfo& newscheme) const
 {
  return  ((can_undilute(spinDilutionType,newscheme.spinDilutionType))
@@ -155,6 +161,7 @@ bool DilutionSchemeInfo::canUndilute(const DilutionSchemeInfo& newscheme) const
 
 
 
+//read dilution type (and number of projectors) from xml input
 void DilutionSchemeInfo::dil_in(XMLHandler& xml_in, const string& tagname, 
                                 int& DilType)
 {
@@ -195,6 +202,7 @@ void DilutionSchemeInfo::dil_in(XMLHandler& xml_in, const string& tagname,
 }
 
 
+//write dilution type (and number of projectors) to xml output
 void DilutionSchemeInfo::dil_out(XMLHandler& xmlout,
                                  int DilType, bool out_nproj) const
 {
@@ -215,6 +223,7 @@ void DilutionSchemeInfo::dil_out(XMLHandler& xmlout,
 }
 
 
+//return true dilution is possible given the input schemes
 bool DilutionSchemeInfo::can_undilute(int dilorig, int dilnew) const
 {
  if (dilorig==1) return true;

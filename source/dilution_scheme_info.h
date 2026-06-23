@@ -88,6 +88,21 @@ namespace LaphEnv {
 
 
 
+/**
+ * @brief Identifies the factorized LapH dilution scheme applied to a noise vector.
+ *
+ * A noise vector @c rho[t,s,l] spans time (@c t), Dirac spin (@c s), and LapH
+ * eigenvector (@c l) indices.  The dilution projectors factorize over these
+ * three subspaces; each factor is one of four types: none, full, block-K, or
+ * interlace-K.  The type is encoded as a single integer per axis:
+ * 0 = none, 1 = full, K >= 2 = block with K projectors, -K <= -2 = interlace
+ * with K projectors.
+ *
+ * Constructed from a @c \<LaphDilutionScheme\> XML block.  Supports equality
+ * comparison, lexicographic ordering (so schemes can serve as map keys), and
+ * @c canUndilute, which tests whether the current scheme can be coarsened to
+ * a target scheme without re-inverting the Dirac operator.
+ */
 class DilutionSchemeInfo
 {
 
@@ -95,7 +110,10 @@ class DilutionSchemeInfo
    int eigvecDilutionType;   //  x  (x>=2) = block with no. projectors x
    int timeDilutionType;     // -y  (y>=2) = interlace with no. projectors y
     
+ //public methods and attributes
  public:  
+
+   // Constructors, destructors, operator overloads //
 
    DilutionSchemeInfo(const XMLHandler& xml_in);
 
@@ -107,8 +125,12 @@ class DilutionSchemeInfo
 
    ~DilutionSchemeInfo(){}
 
+   // Other methods //
+
+   //true if full dilution is used in time
    bool isFullTimeDilution() const {return (timeDilutionType==1);}
 
+   //throws an error if the two dilution schemes are different
    void checkEqual(const DilutionSchemeInfo& in) const;
 
    bool operator==(const DilutionSchemeInfo& in) const;
@@ -129,16 +151,23 @@ class DilutionSchemeInfo
     //  return true if current dilution scheme can be changed
     //  (undiluted) to scheme "newscheme"
    
+   //return true if current dilution scheme can be changed
    bool canUndilute(const DilutionSchemeInfo& newscheme) const;
 
+  //private methods and attributes
   private:
 
+   //initialize class attributes, after checking they take allowed values
    void assign(int spin_dil_type, int eigvec_dil_type, int time_dil_type = 1);
+   //initialize class attributes from xml file, after checking they take allowed values
    void assign_from_reader(XMLHandler& xml_in);
+   //read dilution type (and number of projectors) from xml input
    void dil_in(XMLHandler& xml_in, const std::string& path, int& DilType);
-   std::string dil_out(int indent, int DilType, bool out_nproj = false) const;
+   std::string dil_out(int indent, int DilType, bool out_nproj = false) const; //declared but never defined
+   //write dilution type (and number of projectors) to xml output
    void dil_out(XMLHandler& xmlout, int DilType, 
                 bool out_nproj = false) const;
+   //return true dilution is possible given the input schemes
    bool can_undilute(int dilorig, int dilnew) const;
 
    friend class DilutionHandler;
