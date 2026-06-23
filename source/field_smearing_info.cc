@@ -18,6 +18,7 @@ GluonSmearingInfo::GluonSmearingInfo(const XMLHandler& xmlin)
 }
 
 
+//initialize the class attributes from input xml file
 void GluonSmearingInfo::extract_info_from_reader(XMLHandler& xml_in)
 {
  xmlread(xml_in,"LinkIterations", linkIterations, "GluonSmearingInfo");
@@ -43,6 +44,7 @@ GluonSmearingInfo& GluonSmearingInfo::operator=(const GluonSmearingInfo& in)
  return *this;
 }
 
+//throws an error if the two classes don't have the same attributes
 void GluonSmearingInfo::checkEqual(const GluonSmearingInfo& in) const
 {
  if  ((linkIterations!=in.linkIterations)
@@ -59,6 +61,7 @@ bool GluonSmearingInfo::operator==(const GluonSmearingInfo& in) const
 }
 
 
+//returns a string with the details of the gluon smearing
 string GluonSmearingInfo::output(int indent) const
 {
  XMLHandler xmlout;
@@ -67,6 +70,7 @@ string GluonSmearingInfo::output(int indent) const
 }
 
 
+//function to output the detail of the gluon smearing to xml
 void GluonSmearingInfo::output(XMLHandler& xmlout) const
 {
  xmlout.set_root("GluonStoutSmearingInfo");
@@ -75,6 +79,7 @@ void GluonSmearingInfo::output(XMLHandler& xmlout) const
 }
 
 
+//function to set all the quda parameters related to the gauge smearing
 void GluonSmearingInfo::setQudaGaugeSmearParam(QudaGaugeSmearParam &gauge_smear_param) const
 {
  gauge_smear_param.smear_type = QUDA_GAUGE_SMEAR_STOUT;
@@ -99,6 +104,7 @@ QuarkSmearingInfo::QuarkSmearingInfo(const XMLHandler& xmlin)
 }
 
 
+//initialize the class attributes from input xml file
 void QuarkSmearingInfo::extract_info_from_reader(XMLHandler& xml_in)
 {
  xmlread(xml_in,"LaphSigmaCutoff", laphSigma, "QuarkSmearingInfo");
@@ -123,6 +129,7 @@ QuarkSmearingInfo& QuarkSmearingInfo::operator=(const QuarkSmearingInfo& in)
  return *this;
 }
   
+//updates this object with in's values only if in has more eigenvectors
 void QuarkSmearingInfo::increaseUpdate(const QuarkSmearingInfo& in)
 {
  if (in.laphNumEigvecs>laphNumEigvecs){
@@ -131,6 +138,7 @@ void QuarkSmearingInfo::increaseUpdate(const QuarkSmearingInfo& in)
 }
 
 
+//throws an error if the two classes don't have the same attributes
 void QuarkSmearingInfo::checkEqual(const QuarkSmearingInfo& in) const
 {
  if  ((abs(laphSigma-in.laphSigma)>1e-12)
@@ -147,6 +155,7 @@ bool QuarkSmearingInfo::operator==(const QuarkSmearingInfo& in) const
 }
 
 
+//throws an error if the input class has a smaller number of eigenvectors
 void QuarkSmearingInfo::checkOK(const QuarkSmearingInfo& in) const
 {
  if  (laphNumEigvecs>in.laphNumEigvecs){
@@ -155,6 +164,7 @@ void QuarkSmearingInfo::checkOK(const QuarkSmearingInfo& in) const
     throw(std::invalid_argument("QuarkSmearingInfo checkOK failed..."));}
 }
 
+//returns a string with the details of the quark smearing
 string QuarkSmearingInfo::output(int indent) const
 {
  XMLHandler xmlout;
@@ -162,6 +172,7 @@ string QuarkSmearingInfo::output(int indent) const
  return xmlout.output(indent);
 }
 
+//function to output the detail of the quark smearing to xml
 void QuarkSmearingInfo::output(XMLHandler& xmlout) const
 {
  xmlout.set_root("QuarkLaphSmearingInfo");
