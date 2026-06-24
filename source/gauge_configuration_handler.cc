@@ -21,12 +21,14 @@ GaugeConfigurationHandler::GaugeConfigurationHandler(
 }
 
 
+//clear this handler, then allocate GaugeConfigurationInfo class instance
 void GaugeConfigurationHandler::setInfo(const GaugeConfigurationInfo& gaugeinfo)
 {
  clear();
  set_info(gaugeinfo);
 }
 
+//allocate GaugeConfigurationInfo class instance
 void GaugeConfigurationHandler::set_info(const GaugeConfigurationInfo& gaugeinfo)
 {
  try{
@@ -35,6 +37,7 @@ void GaugeConfigurationHandler::set_info(const GaugeConfigurationInfo& gaugeinfo
     errorLaph("problem allocating GaugeConfigurationInfo");}    
 }
 
+//initialize the gauge configuration if uninitialized
 void GaugeConfigurationHandler::setData()
 {
  check_info_set("setData");
@@ -71,6 +74,7 @@ void GaugeConfigurationHandler::eraseDataOnHost()
 }
  
 
+//get a reference to the gauge field
 const std::vector<LattField>& GaugeConfigurationHandler::getData() 
 {
  check_info_set("getData");
@@ -79,6 +83,7 @@ const std::vector<LattField>& GaugeConfigurationHandler::getData()
 }
 
 
+//get a reference to the class with info about the gauge config
 const GaugeConfigurationInfo& GaugeConfigurationHandler::getGaugeConfigurationInfo() const
 {
  check_info_set("getGaugeConfigurationInfo");
@@ -86,6 +91,7 @@ const GaugeConfigurationInfo& GaugeConfigurationHandler::getGaugeConfigurationIn
 }
 
 
+//throws an error if the GaugeConfigurationInfo attribute of the class has NOT been set
 void GaugeConfigurationHandler::check_info_set(const string& name) const
 {
  if (!isInfoSet()){
@@ -94,6 +100,7 @@ void GaugeConfigurationHandler::check_info_set(const string& name) const
 }
 
 
+//output the detail of the gauge configuration to xml
 void GaugeConfigurationHandler::getXMLInfo(XMLHandler& gauge_xmlinfo) const
 {
  check_info_set("getXMLInfo");
@@ -101,6 +108,7 @@ void GaugeConfigurationHandler::getXMLInfo(XMLHandler& gauge_xmlinfo) const
 }
 
 
+//initialize gauge configuration
 void GaugeConfigurationHandler::initialize_config()
 {
  try{
@@ -121,6 +129,7 @@ void GaugeConfigurationHandler::initialize_config()
       // multiplies host temporal links on time Nt-1 by -1 to help with fermion 
       // antiperiodic temporal boundary condition
 
+//multiplies host temporal links on time Nt-1 by -1
 void GaugeConfigurationHandler::applyFermionTemporalAntiPeriodic()
 {
  const int Tdir=LayoutInfo::Ndim-1;
@@ -137,6 +146,7 @@ void GaugeConfigurationHandler::applyFermionTemporalAntiPeriodic()
 
     // load the configuration onto the gpu device
 
+//load the configuration onto the gpu device
 void GaugeConfigurationHandler::copyDataToDevice(bool removeFromHost)
 {
  check_info_set("copyDataToDevice");
@@ -171,6 +181,7 @@ void GaugeConfigurationHandler::copyDataToDevice(bool removeFromHost)
 
 
 
+//remove the gauge config from the device memory
 void GaugeConfigurationHandler::eraseDataOnDevice()
 {
  if (QudaInfo::gauge_config_on_device){
