@@ -15,6 +15,7 @@ namespace LaphEnv {
 //    </QudaInfo>
 
 
+//initialize the class from xml input file; if echo is true, info is printed to stdout
 void QudaInfo::init(const XMLHandler& xml_in, bool echo)
 {
  XMLHandler xmlr(xml_in,"QudaInfo");
@@ -83,6 +84,7 @@ bool QudaInfo::clover_on_device = false;
 
     // remove all quantities from memory on the device
 
+//remove all quantities from memory on the device
 void QudaInfo::clearDevice()
 {
  if (gauge_config_on_device){
@@ -96,6 +98,7 @@ void QudaInfo::clearDevice()
     clover_on_device=false;}
 }
 
+//remove gauge configuration from memory on the device
 void QudaInfo::clearDeviceGaugeConfiguration()
 {
  if (gauge_config_on_device){
@@ -103,6 +106,7 @@ void QudaInfo::clearDeviceGaugeConfiguration()
     gauge_config_on_device=false;}
 }
    
+//remove smeared gauge configuration from memory on the device
 void QudaInfo::clearDeviceSmearedGaugeConfiguration()
 {
  if (smeared_gauge_on_device){
@@ -110,6 +114,7 @@ void QudaInfo::clearDeviceSmearedGaugeConfiguration()
     smeared_gauge_on_device=false;}
 }
 
+//remove clover field from memory on the device
 void QudaInfo::clearDeviceCloverField()
 {
  if (clover_on_device){
