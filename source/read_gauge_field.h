@@ -1,6 +1,7 @@
 #ifndef READ_GAUGE_H
 #define READ_GAUGE_H
 
+//include local and std library
 #include "latt_field.h"
 #include "gauge_configuration_info.h"
 #include "byte_handler.h"
@@ -8,6 +9,7 @@
 #include <cstdint>
 
 
+//general namespace for Laph library
 namespace LaphEnv {
 
 
@@ -23,10 +25,25 @@ namespace LaphEnv {
 
 
 
+/**
+ * @brief Dispatcher that reads a 4D SU(3) gauge configuration from file
+ *        into a vector of @c LattField objects.
+ *
+ * @details The file format is determined from the @c GaugeConfigurationInfo
+ *          argument: CERN or CLS format is handled by @c GaugeCERNConfigReader;
+ *          SCIDAC, SZINQIO, or USQCD format is handled by
+ *          @c GaugeSCIDACConfigReader.  On success, @c gauge_xmlinfo is
+ *          populated with the gauge configuration metadata.
+ *
+ *          Copy construction and assignment are deleted.
+ */
 class GaugeConfigReader
 {
 
+ //public methods and attributes
  public:
+
+  // Constructors, destructors, operator overloads //
  
    GaugeConfigReader(){}
    
@@ -36,6 +53,7 @@ class GaugeConfigReader
    
    ~GaugeConfigReader(){}
    
+   //reads from file, assigns to "U", and extracts the gauge XML into "gauge_xmlinfo"
    bool read(std::vector<LattField>& U, XMLHandler& gauge_xmlinfo,
              const GaugeConfigurationInfo& ginfo);
 
@@ -79,14 +97,42 @@ class GaugeConfigReader
 // ********************************************************************************
 
 
+/**
+ * @brief Reads a 4D SU(3) gauge configuration in CERN/CLS format from file
+ *        into a vector of @c LattField objects.
+ *
+ * @details The CERN format stores links in little-endian double precision.
+ *          The file layout is: 4 ints (NT, NX, NY, NZ), 1 double (average
+ *          plaquette), then link matrices ordered as (z fastest, y, x, t)
+ *          over odd sites only, with 8 links per site covering both forward
+ *          and backward directions.
+ *
+ *          After reading, the links are reordered from CERN site ordering
+ *          into QDP lexicographic order (x fastest) and then into the
+ *          even-odd checkerboard layout required by QUDA, at the precision
+ *          set in @c QudaInfo.  The four directions are returned in
+ *          @c u[0..3] for x, y, z, t respectively.
+ *
+ *          Two code paths are compiled conditionally: a serial path
+ *          (@c ARCH_SERIAL) using @c std::ifstream, and a parallel path
+ *          using MPI-IO with an indexed file view so each rank reads its
+ *          own sublattice block directly.  Edge links belonging to a
+ *          neighbouring rank are exchanged via @c MPI_Sendrecv before the
+ *          final reordering step.
+ *
+ *          Copy construction and assignment are deleted.
+ */
 class GaugeCERNConfigReader
 {
 
-   ByteHandler BH;
+   ByteHandler BH;      //byte handler
    
-   bool endian_convert;
+   bool endian_convert; //true if we need to convert to little endian
 
+ //public methods and attributes
  public:
+
+   // Constructors, destructors, operator overloads //
  
    GaugeCERNConfigReader();
    
@@ -96,35 +142,43 @@ class GaugeCERNConfigReader
    
    ~GaugeCERNConfigReader(){}
    
+   //read a configuration in CERN format from "cfg_file" and puts it into "u"
    bool read(std::vector<LattField>& u, const std::string& cfg_file);
 
 
+ //private methods and attributes
  private:
 
+   //memcpy src into dest
    void su3_copy(double *dest, const double *src, int su3dble);
 
+   //convert from lexicographic site order to even-odd checkerboard as needed by quda
    void lexico_to_evenodd(std::vector<LattField>& u);
 
 
 #ifdef ARCH_SERIAL
 
+   //from CERN format (z(fastest),y,x,t) odd to QDP lexicographic order (x(fastest),y,z,t)
    void cern_to_qdp_lexico(const double* cern, double* xl, double* yl, 
                            double* zl, double* tl, int NX, int NY, 
                            int NZ, int NT, int su3dble);
 #else
 
 
+   //from CERN format (z(fastest),y,x,t) odd to QDP lexicographic order (x(fastest),y,z,t)
    void local_cern_to_qdp_lexico(const double* cernlinks, 
                                  double* xl, double* yl, double* zl, double* tl,
                                  double* xsend, double* ysend, double* zsend, double* tsend,
                                  int locNX, int locNY, int locNZ, int locNT,                            
                                  bool start_parity, int su3dble);
 
+   //from CERN format to QDP lexicographic order for the edge links
    void local_cern_to_qdp_lexico_edge(const double* xedge, const double* yedge, const double* zedge,
                                       const double* tedge, double* xl, double* yl, double* zl, double* tl,
                                       int locNX, int locNY, int locNZ, int locNT,                            
                                       bool start_parity, int su3dble);
 
+   //initialize MPI-IO file view of a CERN config file
    void get_file_view(const std::vector<int>& global_sizes, const std::vector<int>& local_sizes,
                       const std::vector<int>& rank_coords, std::vector<int>& displacements,
                       std::vector<int>& lengths, int& start_parity);
@@ -136,6 +190,7 @@ class GaugeCERNConfigReader
 
 
 
+//memcpy src into dest
 inline void GaugeCERNConfigReader::su3_copy(double *dest, const double *src, int su3dble)
 {
  std::memcpy(dest,src,su3dble*sizeof(double));
@@ -186,14 +241,42 @@ inline void GaugeCERNConfigReader::su3_copy(double *dest, const double *src, int
 // ********************************************************************************
 
 
+/**
+ * @brief Reads a 4D SU(3) gauge configuration in SCIDAC/SZINQIO/USQCD
+ *        (ILDG/LIME) format from file into a vector of @c LattField objects.
+ *
+ * @details The SCIDAC format wraps the binary gauge data inside a sequence
+ *          of seven LIME records.  Each record has a 144-byte header (32-bit
+ *          magic number, 16-bit version, 64-bit data length, 128-byte label)
+ *          followed by the data padded to a multiple of 8 bytes.  The gauge
+ *          data resides in the @c ildg-binary-data record; the preceding
+ *          @c ildg-format record carries XML metadata (lattice sizes and
+ *          precision in bits) that is verified before reading the data.
+ *
+ *          Links are stored in big-endian order, indexed as
+ *          (color_row, color_col, dir, x, y, z, t) with the leftmost index
+ *          varying fastest, in either 32-bit or 64-bit floating point.
+ *          After reading, links are reordered into even-odd checkerboard
+ *          layout and converted to the QUDA precision via
+ *          @c GaugeCERNConfigReader::lexico_to_evenodd.
+ *
+ *          As with @c GaugeCERNConfigReader, two code paths are compiled
+ *          conditionally: a serial path using @c std::ifstream and a parallel
+ *          path using MPI-IO with a subarray file view (@c MPI_Type_create_subarray).
+ *
+ *          Copy construction and assignment are deleted.
+ */
 class GaugeSCIDACConfigReader
 {
 
-   ByteHandler BH;
+   ByteHandler BH;       //byte handler
    
-   bool endian_convert;
+   bool endian_convert;  //true if we need to convert to big endian
 
+ //public methods and attributes
  public:
+ 
+   // Constructors, destructors, operator overloads //
  
    GaugeSCIDACConfigReader();
    
@@ -203,14 +286,18 @@ class GaugeSCIDACConfigReader
    
    ~GaugeSCIDACConfigReader(){}
    
+   //read a configuration in SCIDAC format from "cfg_file" and puts it into "u"
    bool read(std::vector<LattField>& u, const std::string& cfg_file);
 
+ //private methods and attributes
  private:
 
+   //extract the magic number, version number, record data length, and lime type from the 144 byte header
    void get_lime_record_header(const std::vector<char>& lime_record_header, 
                                uint32_t& lime_magic_number, uint16_t& lime_version, 
                                uint64_t& lime_record_data_length, 
                                std::string& lime_type);
+   //put lime record info into xml
    void get_lime_record_xml(std::vector<char>& lime_record_info, 
                             XMLHandler& record_xml);
 

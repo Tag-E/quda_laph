@@ -19,6 +19,7 @@ namespace LaphEnv {
               // The general reader: reads from file, assigns to "U',
               // and extracts the gauge XML into "gauge_xmlinfo"
 
+//reads from file, assigns to "U", and extracts the gauge XML into "gauge_xmlinfo"
 bool GaugeConfigReader::read(std::vector<LattField>& U,
                              XMLHandler& gauge_xmlinfo,
                              const GaugeConfigurationInfo& ginfo)
@@ -67,6 +68,7 @@ GaugeCERNConfigReader::GaugeCERNConfigReader()
   //  into the array at "tl", and so on. "NX","NY","NZ","NT" are the sizes of the 
   //  lattice.  Each of the NX, NY, NZ, NT is assumed to be EVEN.
 
+//from CERN format (z(fastest),y,x,t) odd to QDP lexicographic order (x(fastest),y,z,t)
 void GaugeCERNConfigReader::cern_to_qdp_lexico(const double* cern, double* xl, double* yl, 
                                                double* zl, double* tl, int NX, int NY, 
                                                int NZ, int NT, int su3dble)
@@ -106,6 +108,7 @@ void GaugeCERNConfigReader::cern_to_qdp_lexico(const double* cern, double* xl, d
 
              // serial version
 
+//read a configuration in CERN format from "in_cfg_file" and puts it into "u"
 bool GaugeCERNConfigReader::read(vector<LattField>& u, const std::string& in_cfg_file)
 {
  string cfg_file=tidyString(in_cfg_file);
@@ -205,6 +208,7 @@ bool GaugeCERNConfigReader::read(vector<LattField>& u, const std::string& in_cfg
   //  input; similar for other directions. "start_parity" is the parity of the local (0,0,0,0) 
   //  site on the global lattice. "su3dble" is the number of doubles in an SU3 matrix.
 
+//from CERN format (z(fastest),y,x,t) odd to QDP lexicographic order (x(fastest),y,z,t)
 void GaugeCERNConfigReader::local_cern_to_qdp_lexico(const double* cernlinks, 
                               double* xl, double* yl, double* zl, double* tl,
                               double* xsend, double* ysend, double* zsend, double* tsend,
@@ -286,6 +290,7 @@ void GaugeCERNConfigReader::local_cern_to_qdp_lexico(const double* cernlinks,
   //  the number of doubles in an SU3 matrix.
 
 
+//from CERN format to QDP lexicographic order for the edge links
 void GaugeCERNConfigReader::local_cern_to_qdp_lexico_edge(
                                    const double* xedge, const double* yedge, const double* zedge,
                                    const double* tedge, double* xl, double* yl, double* zl, double* tl,
@@ -357,6 +362,7 @@ void GaugeCERNConfigReader::local_cern_to_qdp_lexico_edge(
   //  these two arrays are all in terms of CERN sites.  A CERN site is a
   //  quantity having 8 su3 matrices in double precision complex.
 
+//initialize MPI-IO file view of a CERN config file
 void GaugeCERNConfigReader::get_file_view(
                    const vector<int>& global_sizes, const vector<int>& local_sizes,
                    const vector<int>& rank_coords, vector<int>& displacements,
@@ -413,6 +419,7 @@ void GaugeCERNConfigReader::get_file_view(
 
              //  Parallel version
 
+//read a configuration in CERN format from "in_cfg_file" and puts it into "u"
 bool GaugeCERNConfigReader::read(vector<LattField>& u, const std::string& in_cfg_file)
 {
  string cfg_file=tidyString(in_cfg_file);
@@ -676,6 +683,7 @@ bool GaugeCERNConfigReader::read(vector<LattField>& u, const std::string& in_cfg
 
        // convert from lexicographic site order to even-odd checkerboard as needed by quda
 
+//convert from lexicographic site order to even-odd checkerboard as needed by quda
 void GaugeCERNConfigReader::lexico_to_evenodd(vector<LattField>& u)
 {
  int su3bytes=u[0].bytesPerSite();
@@ -747,6 +755,7 @@ GaugeSCIDACConfigReader::GaugeSCIDACConfigReader()
 
             // serial version
 
+//read a configuration in SCIDAC format from "in_cfg_file" and puts it into "u"
 bool GaugeSCIDACConfigReader::read(vector<LattField>& u, const std::string& in_cfg_file)
 {
  string cfg_file=tidyString(in_cfg_file);
@@ -893,6 +902,7 @@ bool GaugeSCIDACConfigReader::read(vector<LattField>& u, const std::string& in_c
 
             // parallel version
 
+//read a configuration in SCIDAC format from "in_cfg_file" and puts it into "u"
 bool GaugeSCIDACConfigReader::read(vector<LattField>& u, const std::string& in_cfg_file)
 {
  string cfg_file=tidyString(in_cfg_file);
@@ -1093,6 +1103,7 @@ bool GaugeSCIDACConfigReader::read(vector<LattField>& u, const std::string& in_c
     // extract the magic number, version number, record data length, and lime type
     // from the 144 byte header
 
+//extract the magic number, version number, record data length, and lime type from the 144 byte header
 void GaugeSCIDACConfigReader::get_lime_record_header(const std::vector<char>& lime_record_header, 
                                                      uint32_t& lime_magic_number, uint16_t& lime_version, 
                                                      uint64_t& lime_record_data_length, 
@@ -1115,6 +1126,7 @@ void GaugeSCIDACConfigReader::get_lime_record_header(const std::vector<char>& li
 }
 
 
+//put lime record info into xml
 void GaugeSCIDACConfigReader::get_lime_record_xml(std::vector<char>& lime_record_info, 
                                                   XMLHandler& record_xml)
 {
