@@ -1,10 +1,12 @@
 #ifndef QUARK_SMEARING_HANDLER_H
 #define QUARK_SMEARING_HANDLER_H
 
+//include local headers
 #include "gauge_configuration_info.h"
 #include "data_io_handler.h"
 #include "laph_eigen_info.h"
 
+//general namespace for Laph library
 namespace LaphEnv {
 
 
@@ -46,9 +48,41 @@ namespace LaphEnv {
 // *****************************************************************
 
 
+/**
+ * @brief Manages the LapH eigenvectors used in the LapH distillation workflow.
+ *
+ * Computes and stores the low eigenvectors \f$|v_k(t)\rangle\f$ of minus the
+ * 3D gauge-covariant Laplacian \f$-\Delta_3\f$, evaluated on each time slice of the
+ * stout-smeared gauge background.  These eigenvectors define the LapH subspace.
+ *
+ * In **compute mode** (@p read_mode = @c false) the handler:
+ *   - loads the smeared gauge field via `GluonSmearingHandler` and copies it to the GPU,
+ *   - calls QUDA's blocked Lanczos eigensolver (`eigensolveQuda`) on all time slices
+ *     simultaneously according to `LaphEigenSolverInfo` and `QuarkSmearingInfo`,
+ *   - applies the phase convention (see note below) to each eigenvector,
+ *   - stores the results in HostGlobal, keyed by
+ *     (`QuarkSmearingInfo`, `GluonSmearingInfo`, `GaugeConfigurationInfo`),
+ *   - optionally writes one file per eigenvector level: `<smearedQuarkFileStub>_level.k`.
+ *
+ * In **read mode** (@p read_mode = @c true, the default) the handler:
+ *   - loads eigenvectors from the per-level files into HostGlobal on demand.
+ *
+ * **Phase convention:** each eigenvector is rephased so that its 0-th color component
+ * at spatial site (0,0,0) is real and positive on every time slice.  This ensures
+ * reproducibility if the eigenvectors must be recomputed (changing the phase would
+ * alter the effective LapH noise).
+ *
+ * The class is non-copyable because it may proxy a large set of 4D color-vector fields.
+ */
 class QuarkSmearingHandler
 {
 
+   /** @brief IOMap key wrapping a time-slice index.
+    *
+    * Satisfies the key contract of the LaphEnv I/O framework: ordered comparison,
+    * XML serialisation, and fixed-width binary serialisation via `copyTo`/`numints`.
+    * Was used as the outer key in the (now commented-out) per-time-slice file layout.
+    */
    struct TimeKey
    {
     int value;
@@ -76,6 +110,13 @@ class QuarkSmearingHandler
 
    };
 
+   /** @brief IOMap key wrapping an eigenvector level index.
+    *
+    * Satisfies the key contract of the LaphEnv I/O framework: ordered comparison,
+    * XML serialisation, and fixed-width binary serialisation via `copyTo`/`numints`.
+    * Used as the key in the active per-level file layout: eigenvector level @p k is
+    * stored in the file `<smearedQuarkFileStub>_level.k`.
+    */
    struct LevelKey
    {
     int value;
@@ -139,11 +180,11 @@ class QuarkSmearingHandler
        // pointers to internal infos (managed by this handler
        // with new and delete)
 
-   const GaugeConfigurationInfo *uPtr;
-   const GluonSmearingInfo *gSmearPtr;
-   QuarkSmearingInfo *qSmearPtr;
-   std::string smearedQuarkFileStub; 
-   bool m_read_mode;
+   const GaugeConfigurationInfo *uPtr; //pointer to the gauge config. info class
+   const GluonSmearingInfo *gSmearPtr; //pointer to the gluon smearing info class
+   QuarkSmearingInfo *qSmearPtr;       //pointer to the quark smearing info class
+   std::string smearedQuarkFileStub;   //file name stub (prefix) for output eigenvector files; actual filenames: <stub>_level.k
+   bool m_read_mode;                   //if true, no writing or computation can be done
 
        // storage and/or references to internal data, and other handlers
 /*
@@ -168,7 +209,10 @@ class QuarkSmearingHandler
    QuarkSmearingHandler& operator=(const QuarkSmearingHandler&);
 
 
+ //public methods and attributes
  public:
+
+   // Constructors, destructors //
 
 
    QuarkSmearingHandler();
@@ -179,6 +223,7 @@ class QuarkSmearingHandler
                         const std::string& smeared_quark_file_stub,
                         bool read_mode=true); 
 
+   //clears the class, then initializes it
    void setInfo(const GluonSmearingInfo& gluon_smearing,
                 const GaugeConfigurationInfo& gauge,
                 const QuarkSmearingInfo& quark_smearing,
@@ -195,16 +240,22 @@ class QuarkSmearingHandler
 
            // access to the info
 
+   //returns true if all three class attributes (pointers to data) are set
    bool isInfoSet() const;
 
+   //return a reference to the gluon smearing info object; throws an error if the data is not initialized
    const GluonSmearingInfo& getGluonSmearingInfo() const;
 
+   //return a reference to the quark smearing info object; throws an error if the data is not initialized
    const QuarkSmearingInfo& getQuarkSmearingInfo() const;
 
+   //return a reference to the gauge config. info object; throws an error if the data is not initialized
    const GaugeConfigurationInfo& getGaugeConfigurationInfo() const;
 
+   //return the file name stub for the output eigenvector files; throws an error if the data is not initialized
    const std::string& getSmearedQuarkFieldFileStub() const;
 
+   //return the number of laph eigenvectors
    uint getNumberOfLaplacianEigenvectors() const
     {return qSmearPtr->getNumberOfLaplacianEigenvectors();}
 
@@ -216,6 +267,12 @@ class QuarkSmearingHandler
            // Compute the Laph Eigenvectors, store in HostGlobal, 
            // optionally output to file
 
+   /*Compute the Laph Eigenvectors simultaneously on all time slices and put the result into HostGlobal;
+    *if `print_eigvals` is `true` prints the eigenvalues to `stdout`.
+    *@note No-op (returns after logging) if any output file `<stub>_level.v` already
+    *      exists — the entire computation is skipped even if only one file is present.
+    *      Throws if called in read mode.
+    */
    void computeLaphEigenvectors(const LaphEigenSolverInfo& solver_info,
                                 const std::string& smeared_gauge_file,
                                 bool print_eigvals);
@@ -238,6 +295,7 @@ class QuarkSmearingHandler
 
    void removeLaphEigenvector(int time, int eigpair_num);*/
 
+   //not implemented
    void clearLaphEigenvectors();
 
 /*   const LattField& getDisplacedLaphEigenvector(int time, int eigpair_num, 
@@ -265,8 +323,15 @@ class QuarkSmearingHandler
            // if not, reads the eigenvectors from file(s) and places them in
            // the HostGlobal
 
+   /* if eigenvectors are in the HostGlobal, returns a reference to them;
+    * if not, reads the eigenvectors from file(s) and places them in
+    * the HostGlobal; throws an error if the reading fails
+    */
    const std::vector<LattField>& getLaphEigenvectors();
 
+   /* if the eigenvectors are not already in the HostGlobal, reads them from file(s) 
+    * and places them in the HostGlobal; returns `false` if the reading fails
+    */
    bool queryLaphEigenvectors();
 /*
    const LattField& getLaphEigenvector(int eigpair_num);
@@ -287,28 +352,43 @@ class QuarkSmearingHandler
 
 #endif
 */
+ //private methods and attributes
  private:
 
+   //initialize the class
    void set_info(const GluonSmearingInfo& gluon_smearing,
                  const GaugeConfigurationInfo& gauge,
                  const QuarkSmearingInfo& quark_smearing,
                  const std::string& smearedQuarkFileStub,
                  bool read_mode);
 
+   /*raises an error if the data attributes are not initialized
+    *@param check_mode default is 0, if 1 throws an error if `m_read_mode` is `false`,
+    *                  if 2 throws an error if `m_read_mode` is `true`
+    */
    void check_info_set(const std::string& name,
                        int check_mode=0) const;
 
+   //reads the eigenvectors from file and puts them in HostGlobal, returns `true` if successful
    bool loadLaphEigenvectors();
 
+   //throws an error with the specified message
    void failure(const std::string& message);
 
+   //returns true if the stored info matches the file header, false otherwise
    bool checkHeader(XMLHandler& xmlr, int suffix);
    
+   //sets the phase of the input eigenvectors `laph_eigvecs` such that for each the 0-th color component
+   // at site (0,0,0) is real and positive; throws an error if one of this components has
+   // a very small magnitude (pray this does not happen!)
    void applyLaphPhaseConvention(std::vector<LattField>& laph_eigvecs);
 
+   //checks the result of the eigenvector computation
+   //@note This is slow CPU code.  Use it only for debugging purposes
    void checkLaphEigvecComputation(const std::vector<LattField>& laphEigvecs,
                           const std::vector<LattField>& smeared_gauge_field);
 
+   //writes the class info to xml output, throws an error if level suffix does not match file key
    void writeHeader(XMLHandler& xmlw, const LevelKey& fkey, int suffix);
 
    friend class DataGetHandlerMF<QuarkSmearingHandler,LevelKey,LevelKey,LattField>;

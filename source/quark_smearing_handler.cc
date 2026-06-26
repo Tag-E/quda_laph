@@ -41,6 +41,7 @@ QuarkSmearingHandler::QuarkSmearingHandler(const GluonSmearingInfo& gluon_smeari
  set_info(gluon_smearing,gauge,quark_smearing,smeared_quark_file_stub,read_mode);
 }
 
+//clears the class, then initializes it
 void QuarkSmearingHandler::setInfo(const GluonSmearingInfo& gluon_smearing,
                                    const GaugeConfigurationInfo& gauge,
                                    const QuarkSmearingInfo& quark_smearing,
@@ -53,6 +54,7 @@ void QuarkSmearingHandler::setInfo(const GluonSmearingInfo& gluon_smearing,
 
 
 
+//initialize the class
 void QuarkSmearingHandler::set_info(const GluonSmearingInfo& gluon_smearing,
                                     const GaugeConfigurationInfo& gauge,
                                     const QuarkSmearingInfo& quark_smearing,
@@ -122,6 +124,7 @@ QuarkSmearingHandler::~QuarkSmearingHandler()
 }
 
 
+// clears everything in the handler
 void QuarkSmearingHandler::clear()
 {
  try{
@@ -138,6 +141,7 @@ void QuarkSmearingHandler::clear()
 
            // access to the info
 
+//returns true if all three data class attributes are set
 bool QuarkSmearingHandler::isInfoSet() const
 {
  return ((gSmearPtr!=0)&&(uPtr!=0)&&(qSmearPtr!=0));
@@ -147,6 +151,10 @@ bool QuarkSmearingHandler::isInfoSet() const
    // check_mode = 0 means no check, 1 means check for read mode,
    // 2 means check for write mode
 
+/*raises an error if the data attributes are not initialized
+*@param check_mode default is 0, if 1 throws an error if `m_read_mode` is `false`,
+*                  if 2 throws an error if `m_read_mode` is `true`
+*/
 void QuarkSmearingHandler::check_info_set(const string& name, int check_mode) const
 {
  if (!isInfoSet()){
@@ -159,30 +167,35 @@ void QuarkSmearingHandler::check_info_set(const string& name, int check_mode) co
        errorLaph(make_strf("error in QuarkSmearingHandler: must not be in read mode when calling %s",name));}}
 }
 
+//return a reference to the gluon smearing info object; throws an error if the data is not initialized
 const GluonSmearingInfo& QuarkSmearingHandler::getGluonSmearingInfo() const
 {
  check_info_set("getGluonSmearingInfo");
  return *gSmearPtr;
 }
 
+//return a reference to the quark smearing info object; throws an error if the data is not initialized
 const QuarkSmearingInfo& QuarkSmearingHandler::getQuarkSmearingInfo() const
 {
  check_info_set("getQuarkSmearingInfo");
  return *qSmearPtr;
 }
 
+//return a reference to the gauge config. info object; throws an error if the data is not initialized
 const GaugeConfigurationInfo& QuarkSmearingHandler::getGaugeConfigurationInfo() const
 {
  check_info_set("getGaugeConfigurationInfo");
  return *uPtr;
 }
 
+//return the file name stub for the output eigenvector files; throws an error if the data is not initialized
 const string& QuarkSmearingHandler::getSmearedQuarkFieldFileStub() const
 {
  check_info_set("getSmearedQuarkFieldFileStub");
  return smearedQuarkFileStub;
 }
 
+//throws an error with the specified message
 void QuarkSmearingHandler::failure(const string& message)
 {
  errorLaph(make_strf("%s in QuarkSmearingHandler",message));
@@ -196,6 +209,12 @@ void QuarkSmearingHandler::failure(const string& message)
            // time slices. Put results into HostGlobal and, if
            // requested, output to level files.
 
+/*Compute the Laph Eigenvectors simultaneously on all time slices and put the result into HostGlobal;
+*if `print_eigvals` is `true` prints the eigenvalues to `stdout`.
+*@note No-op (returns after logging) if any output file `<stub>_level.v` already
+*      exists — the entire computation is skipped even if only one file is present.
+*      Throws if called in read mode.
+*/
 void QuarkSmearingHandler::computeLaphEigenvectors(
                              const LaphEigenSolverInfo& solver_info,
                              const string& smeared_gauge_file,
@@ -360,6 +379,7 @@ void QuarkSmearingHandler::computeLaphEigenvectors(
 
     //  This is temporary; should be done on the device
 
+//sets the phase of the input eigenvectors (0-th color component at site (0,0,0) real and positive, per time slice)
 void QuarkSmearingHandler::applyLaphPhaseConvention(vector<LattField>& laph_evecs)
 {
  int nev=laph_evecs.size();
@@ -482,6 +502,7 @@ void QuarkSmearingHandler::applyLaphPhaseConvention(vector<LattField>& laph_evec
    // This is slow CPU code.  Use it only for debugging purposes, or as a one-time
    // run to ensure correct results, then do not use for subsequent runs.
 
+//checks the result of the eigenvector computation
 void QuarkSmearingHandler::checkLaphEigvecComputation(const vector<LattField>& laphEigvecs,
                                                       const vector<LattField>& smeared_gauge_field)
 {
@@ -523,6 +544,7 @@ void QuarkSmearingHandler::checkLaphEigvecComputation(const vector<LattField>& l
      // if not, reads the eigenvectors from file(s) and places them in
      // the HostGlobal
 
+//returns the laph eigenvectors
 const std::vector<LattField>& QuarkSmearingHandler::getLaphEigenvectors()
 {
  if (!GB::theLaphEigvecsAreSet(*qSmearPtr,*gSmearPtr,*uPtr)){
@@ -532,6 +554,7 @@ const std::vector<LattField>& QuarkSmearingHandler::getLaphEigenvectors()
 }
 
 
+//checks for the laph eigenvectors, returns false if they cannot be read
 bool QuarkSmearingHandler::queryLaphEigenvectors()
 {
  if (!GB::theLaphEigvecsAreSet(*qSmearPtr,*gSmearPtr,*uPtr)){
@@ -540,6 +563,7 @@ bool QuarkSmearingHandler::queryLaphEigenvectors()
 }
 
 
+//reads the eigenvectors from file and puts them in HostGlobal, returns `true` if successful
 bool QuarkSmearingHandler::loadLaphEigenvectors()
 {
  check_info_set("getLaphEigenvector",1);
@@ -567,6 +591,7 @@ bool QuarkSmearingHandler::loadLaphEigenvectors()
 }
 
 
+//writes the class info to xml output, throws an error if level suffix does not match file key
 void QuarkSmearingHandler::writeHeader(XMLHandler& xmlw, const LevelKey& fkey, 
                                        int suffix)
 {
@@ -580,6 +605,7 @@ void QuarkSmearingHandler::writeHeader(XMLHandler& xmlw, const LevelKey& fkey,
  fkey.output(xmltmp); xmlw.put_child(xmltmp);
 }
 
+//returns true if the stored info matches the file header, false otherwise
 bool QuarkSmearingHandler::checkHeader(XMLHandler& xml_in, int suffix)
 {
  if (xml_tag_count(xml_in,"LaphEigenvectors")!=1) return false;
