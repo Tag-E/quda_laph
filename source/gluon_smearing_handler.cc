@@ -32,6 +32,7 @@ GluonSmearingHandler::GluonSmearingHandler(const GluonSmearingInfo& gluon_smeari
 }
 
 
+//clears the class, then initializes it
 void GluonSmearingHandler::setInfo(const GluonSmearingInfo& gluon_smearing,
                                    const GaugeConfigurationInfo& gauge,
                                    const string& smearedFieldFileName,
@@ -42,6 +43,7 @@ void GluonSmearingHandler::setInfo(const GluonSmearingInfo& gluon_smearing,
 }
 
 
+//initialize the class
 void GluonSmearingHandler::set_info(const GluonSmearingInfo& gluon_smearing,
                                     const GaugeConfigurationInfo& gauge,
                                     const string& smearedFieldFileName,
@@ -65,6 +67,7 @@ GluonSmearingHandler::~GluonSmearingHandler()
 }
 
 
+//clears everything in the handler
 void GluonSmearingHandler::clear()
 {
  try{
@@ -81,11 +84,13 @@ void GluonSmearingHandler::clear()
 
  // **********************************************************
 
+//return true if both class attributes are set
 bool GluonSmearingHandler::isInfoSet() const
 {
  return ((smearPtr!=0)&&(uPtr!=0));
 }
 
+//throws an error if the class is not initialised
 void GluonSmearingHandler::check_info_set(const string& name) const
 {
  if (!isInfoSet()){
@@ -94,18 +99,21 @@ void GluonSmearingHandler::check_info_set(const string& name) const
     errorLaph(mesg);}
 }
 
+//return a reference to the gluon smearing info object in the class
 const GluonSmearingInfo& GluonSmearingHandler::getGluonSmearingInfo() const
 {
  check_info_set("getGluonSmearingInfo");
  return *smearPtr;
 }
 
+//return a reference to the gauge config. info object in the class
 const GaugeConfigurationInfo& GluonSmearingHandler::getGaugeConfigurationInfo() const
 {
  check_info_set("getGaugeConfigurationInfo");
  return *uPtr;
 }
 
+//clear the class and raise an error
 void GluonSmearingHandler::filefail(const string& message)
 {
  clear();
@@ -119,6 +127,7 @@ void GluonSmearingHandler::filefail(const string& message)
            // the file whose name is stored in "h_filename" unless the
            // file name is empty
 
+//compute the smeared gauge field, stores in host global and "h_filename"
 void GluonSmearingHandler::computeSmearedGaugeField()
 {
  check_info_set("computeSmearedGaugeField");
@@ -197,6 +206,7 @@ void GluonSmearingHandler::computeSmearedGaugeField()
 }
 
 
+//returns a ref to the smeared gauge field
 const vector<LattField>& GluonSmearingHandler::getSmearedGaugeField()
 {
  if (!GB::theSmearedGaugeConfigIsSet(*smearPtr,*uPtr)){
@@ -205,6 +215,7 @@ const vector<LattField>& GluonSmearingHandler::getSmearedGaugeField()
  return GB::getSmearedGaugeConfig(*smearPtr,*uPtr);
 }
 
+//loads the smeared gauge field from file into HostGlobal, returns true if successful
 bool GluonSmearingHandler::querySmearedGaugeField()
 {
  if (!GB::theSmearedGaugeConfigIsSet(*smearPtr,*uPtr)){
@@ -214,6 +225,7 @@ bool GluonSmearingHandler::querySmearedGaugeField()
 
    // load from file into HostGlobal
 
+//loads the smeared gauge field from file into HostGlobal, returns true if successful
 bool GluonSmearingHandler::loadSmearedGaugeField()
 {
  check_info_set("loadSmearedGaugeField");
@@ -241,12 +253,14 @@ bool GluonSmearingHandler::loadSmearedGaugeField()
 }
 
 
+// clear the smeared config from HostGlobal
 void GluonSmearingHandler::clearData()
 {
  GB::clearSmearedGaugeConfigData();
 }
 
 
+//writes the class info to xml output
 void GluonSmearingHandler::writeHeader(XMLHandler& xmlout)
 {
  xmlout.set_root("SmearedGaugeField");
@@ -257,6 +271,7 @@ void GluonSmearingHandler::writeHeader(XMLHandler& xmlout)
  xmlout.put_child(xmlh);
 }
 
+//returns true if the stored info matches the file header, false otherwise
 bool GluonSmearingHandler::checkHeader(XMLHandler& xmlr)
 {
  GaugeConfigurationInfo gauge_check(xmlr);
@@ -268,6 +283,7 @@ bool GluonSmearingHandler::checkHeader(XMLHandler& xmlr)
  return true;
 }
 
+//loads the gauge field, creates the cuda parameters, and copies data to GPU device
 void GluonSmearingHandler::copyDataToDevice()
 {
  check_info_set("copyDataToDevice");
@@ -290,6 +306,7 @@ void GluonSmearingHandler::copyDataToDevice()
 }
 
 
+//remove smeared gauge configuration from memory on the device
 void GluonSmearingHandler::eraseDataOnDevice()
 {
  QudaInfo::clearDeviceSmearedGaugeConfiguration();   // remove from device
