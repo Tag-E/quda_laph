@@ -48,6 +48,7 @@ void UniformDeviate32::Reseed(uint32_t seed)
 
 // *************************************************************
 
+//constructor: initialize the random number generator with seed and precomputes the zn roots of unity
 LaphZnNoise::LaphZnNoise(int zn, const uint32_t& seed) : rng(seed), values(zn)
 {
  if (zn==4){
@@ -135,6 +136,7 @@ LaphZnNoise::LaphZnNoise(int zn, const uint32_t& seed) : rng(seed), values(zn)
     // sequence.  This routine generates the full source, which will be used
     // to compute a quark sink.
 
+//fills and returns a noise vector with dimension `Textent` x `Nspin` x `nEigs`
 Array<cmplx> LaphZnNoise::generateLapHQuarkSourceForSink(
                       int Textent, int Nspin, int nEigs)
 {
@@ -157,6 +159,7 @@ Array<cmplx> LaphZnNoise::generateLapHQuarkSourceForSink(
     // temporal loops hits timeValue since only noise(timeValue,spin,v)
     // will be needed.
 
+//fills and returns a noise vector with dimension `timeValue`+1 x `Nspin` x `nEigs`
 Array<cmplx> LaphZnNoise::generateLapHQuarkSource(
                      int timeValue, int Textent, int Nspin, int nEigs)
 {
