@@ -22,6 +22,7 @@ DilutionHandler::DilutionHandler(const DilutionSchemeInfo& dilScheme,
 }
 
 
+//clears the class, then initializes it
 void DilutionHandler::setInfo(const DilutionSchemeInfo& dilScheme,
                               const QuarkSmearingInfo& qSmear,
                               bool UpperSpinComponentsOnly)
@@ -37,6 +38,7 @@ DilutionHandler::~DilutionHandler()
 }
 
 
+//clears everything in the handler
 void DilutionHandler::clear()
 {
  try{
@@ -62,6 +64,7 @@ void DilutionHandler::clear()
 }
 
 
+//initialize the class
 void DilutionHandler::set_info(const DilutionSchemeInfo& dilScheme,
                                const QuarkSmearingInfo& qSmear,
                                bool UpperSpinComponentsOnly)
@@ -106,42 +109,50 @@ void DilutionHandler::set_info(const DilutionSchemeInfo& dilScheme,
 
 
 
+//returns true if the three class attributes are correctly set
 bool DilutionHandler::isInfoSet() const
 {
  return ((dilPtr!=0)&&(Textent>0)&&(nEigvecs>0)  /*&&(minTime>-1)&&(maxTime>-1)*/ );
 }
 
 
+//returns a reference to the DilutionSchemeInfo used to initialize this handler; throws if not initialized
 const DilutionSchemeInfo& DilutionHandler::getDilutionSchemeInfo() const
 {
  check_info_set("getDilutionSchemeInfo");
  return *dilPtr;
 }
 
+//returns the number of spin projectors times the number of eigenvector projectors; throws an error if the class is not initialized 
 int DilutionHandler::getNumberOfSpinEigvecProjectors() const
 {
  check_info_set("getNumberOfSpinEigvecProjectors");
  return nSpinProjectors*nEigvecProjectors;
 }
 
+//returns the number of spin projectors; throws an error if the class is not initialized 
 int DilutionHandler::getNumberOfSpinProjectors() const
 {
  check_info_set("getNumberOfSpinProjectors");
  return nSpinProjectors;
 }
 
+//returns the number of eigenvectors projectors; throws an error if the class is not initialized 
 int DilutionHandler::getNumberOfEigvecProjectors() const
 {
  check_info_set("getNumberOfEigvecProjectors");
  return nEigvecProjectors;
 }
 
+//returns the number of time projectors; throws an error if the class is not initialized 
 int DilutionHandler::getNumberOfTimeProjectors() const
 {
  check_info_set("getNumberOfTimeProjectors");
  return nTimeProjectors;
 }
 
+//return the spin projector index given the spin-eigenvector index;
+//throws an error if the class is not initialized or if `spineigvec_index` is not a valid index
 int DilutionHandler::getSpinProjectorIndex(int spineigvec_index) const
 {
  check_info_set("getSpinProjectorIndex");
@@ -149,6 +160,8 @@ int DilutionHandler::getSpinProjectorIndex(int spineigvec_index) const
  return spin_proj_indices[spineigvec_index];
 }
 
+//return the eigenvector projector index given the spin-eigenvector index;
+//throws an error if the class is not initialized or if `spineigvec_index` is not a valid index
 int DilutionHandler::getEigvecProjectorIndex(int spineigvec_index) const
 {
  check_info_set("getEigvecProjectorIndex");
@@ -156,6 +169,8 @@ int DilutionHandler::getEigvecProjectorIndex(int spineigvec_index) const
  return eigvec_proj_indices[spineigvec_index];
 }
 
+//return the time projector index given the time value `time_val`;
+//throws an error if the class is not initialized or if `time_val` is not a valid index
 int DilutionHandler::getTimeProjectorIndex(int time_val) const
 {
  check_info_set("getTimeProjectorIndex");
@@ -165,6 +180,7 @@ int DilutionHandler::getTimeProjectorIndex(int time_val) const
  return which_time_proj[time_val];
 }
 
+//returns the list of spin indices that are "on" in the spin sub-projector addressed by spineigvec_index
 const list<int>& DilutionHandler::getOnSpinIndices(int spineigvec_index) const
 {
  check_info_set("getOnSpinIndices");
@@ -172,6 +188,7 @@ const list<int>& DilutionHandler::getOnSpinIndices(int spineigvec_index) const
  return spinProjs[spin_proj_indices[spineigvec_index]];
 }
 
+//returns the list of eigvec indices that are "on" in the eigvec sub-projector addressed by spineigvec_index
 const list<int>& DilutionHandler::getOnEigvecIndices(int spineigvec_index) const
 {
  check_info_set("getOnEigvecIndices");
@@ -179,6 +196,7 @@ const list<int>& DilutionHandler::getOnEigvecIndices(int spineigvec_index) const
  return eigvecProjs[eigvec_proj_indices[spineigvec_index]];
 }
 
+//returns the list of eigvec indices that are "on" in eigvec sub-projector eigvec_index (a direct projector index, not a combined spineigvec_index)
 const list<int>& DilutionHandler::getSourceOnEigvecIndices(int eigvec_index) const
 {
  check_info_set("getSourceOnEigvecIndices");
@@ -187,6 +205,7 @@ const list<int>& DilutionHandler::getSourceOnEigvecIndices(int eigvec_index) con
  return eigvecProjs[eigvec_index];
 }
 
+//returns the list of time slices that are "on" in time projector time_proj_index
 const list<int>& DilutionHandler::getOnTimes(int time_proj_index) const
 {
  check_info_set("getOnTimes");
@@ -195,6 +214,7 @@ const list<int>& DilutionHandler::getOnTimes(int time_proj_index) const
 }
 
 
+//returns true if spin component spin_val is included in the spin sub-projector addressed by spineigvec_index; throws if either index is out of range
 bool DilutionHandler::isOnSpin(int spineigvec_index, int spin_val) const
 {
  check_info_set("isOnSpin");
@@ -204,6 +224,7 @@ bool DilutionHandler::isOnSpin(int spineigvec_index, int spin_val) const
  return (which_spin_proj[spin_val]==spin_proj_indices[spineigvec_index]);
 }
 
+//returns true if eigenvector eigvec_index is included in the eigvec sub-projector addressed by spineigvec_index; throws if either index is out of range
 bool DilutionHandler::isOnEigvec(int spineigvec_index, int eigvec_index) const
 {
  check_info_set("isOnEigvec");
@@ -213,6 +234,7 @@ bool DilutionHandler::isOnEigvec(int spineigvec_index, int eigvec_index) const
  return (which_eigvec_proj[eigvec_index]==eigvec_proj_indices[spineigvec_index]);
 }
 
+//returns true if time slice time_val is included in time projector time_proj_index; throws if either index is out of range
 bool DilutionHandler::isOnTime(int time_proj_index, int time_val) const
 {
  check_info_set("isOnTime");
@@ -224,6 +246,7 @@ bool DilutionHandler::isOnTime(int time_proj_index, int time_val) const
 }
 
 
+//initialize the projectors of the class
 void DilutionHandler::setProjectorMasks(vector<list<int> >& projs, 
                                         int dil_type, int nBasis,
                                         vector<int>& projind, int& nproj)
@@ -267,30 +290,35 @@ void DilutionHandler::setProjectorMasks(vector<list<int> >& projs,
     projs[projind[k]].push_back(k);
 }
  
+//throws an error if the class attributes are not correctly set (`name` flags the error position)
 void DilutionHandler::check_info_set(const string& name) const
 {
  if (!isInfoSet()){
     errorLaph(make_strf("error in DilutionHandler: must setInfo before calling %s",name));}
 }
 
+//throws an error if `spineigvec_index` is not a valid index given the specified dimensions
 void DilutionHandler::check_valid_spineig(int spineigvec_index) const
 {
  if ((spineigvec_index<0)||(spineigvec_index>=(nSpinProjectors*nEigvecProjectors)))
     throw(std::invalid_argument("bad spineigvec_index"));
 }
 
+//throws an error if `timeproj_index` is not a valid time projector index given the specified dimensions
 void DilutionHandler::check_valid_timeproj(int timeproj_index) const
 {
  if ((timeproj_index<0)||(timeproj_index>=nTimeProjectors)||(timeProjs[timeproj_index].empty()))
     throw(std::invalid_argument("bad time projector index"));
 }
 
+//returns true if 'timeproj_index' is an allowed time projector index
 bool DilutionHandler::isValidTimeProjectorIndex(int timeproj_index) const
 {
  if ((timeproj_index<0)||(timeproj_index>=nTimeProjectors)||(timeProjs[timeproj_index].empty())) return false;
  else return true;
 }
 
+//returns true if 'spineigvec_index' is an allowed spin eigenvector projector index
 bool DilutionHandler::isValidSpinEigvecProjectorIndex(int spineigvec_index) const
 {
  if ((spineigvec_index<0)||(spineigvec_index>=(nSpinProjectors*nEigvecProjectors)))
@@ -298,6 +326,7 @@ bool DilutionHandler::isValidSpinEigvecProjectorIndex(int spineigvec_index) cons
  else return true;
 }
 
+//return true if the time dilution type is "full"
 bool DilutionHandler::isFullTimeDilution() const
 {
  return (dilPtr->timeDilutionType==1);
