@@ -94,12 +94,14 @@ bool PerambulatorHandler::FileKey::operator!=(const FileKey& rhs) const
 
 
 
+//initialize the class empty, and in ReadOnly mode
 PerambulatorHandler::PerambulatorHandler()
           : uPtr(0), gSmearPtr(0), qSmearPtr(0), qactionPtr(0),
             fPtr(0), invertPtr(0), Nspin(4), mode(ReadOnly),
             preconditioner(0), DHputPtr(0), DHgetPtr(0)  {}
 
 
+//initialize the class
 PerambulatorHandler::PerambulatorHandler(const GaugeConfigurationInfo& gaugeinfo,
                                          const GluonSmearingInfo& gluonsmear,
                                          const QuarkSmearingInfo& quarksmear,
@@ -114,6 +116,7 @@ PerambulatorHandler::PerambulatorHandler(const GaugeConfigurationInfo& gaugeinfo
           smeared_quark_filestub,upper_spin_components_only,gauge_str,in_mode);
 }
 
+//clears the class, then initializes it
 void PerambulatorHandler::setInfo(const GaugeConfigurationInfo& gaugeinfo,
                                   const GluonSmearingInfo& gluonsmear,
                                   const QuarkSmearingInfo& quarksmear,
@@ -129,6 +132,7 @@ void PerambulatorHandler::setInfo(const GaugeConfigurationInfo& gaugeinfo,
 }
 
 
+//initialize the class; throws an error if there is an allocation problem
 void PerambulatorHandler::set_info(const GaugeConfigurationInfo& gaugeinfo,
                                    const GluonSmearingInfo& gluonsmear,
                                    const QuarkSmearingInfo& quarksmear,
@@ -162,12 +166,14 @@ void PerambulatorHandler::set_info(const GaugeConfigurationInfo& gaugeinfo,
 }
 
 
+//clears the class
 PerambulatorHandler::~PerambulatorHandler()
 {
  clear();
 }
 
 
+//clears the class
 void PerambulatorHandler::clear()
 {
  try{
@@ -206,6 +212,7 @@ void PerambulatorHandler::clear()
   // *
   // ********************************
 
+//sets the gauge configuration handler if unset; throws an error if there is an allocation problem
 void PerambulatorHandler::connectGaugeConfigurationHandler()
 {
  if (gaugeHandler.get()==0){
@@ -215,6 +222,7 @@ void PerambulatorHandler::connectGaugeConfigurationHandler()
        errorLaph("allocation problem in PerambulatorHandler::connectGaugeConfigurationHandler");}}
 }
 
+//resets the data in the gauge configuration handler; throws an error if the delete is not successful
 void PerambulatorHandler::disconnectGaugeConfigurationHandler()
 {
  try{ gaugeHandler.reset();}
@@ -224,6 +232,7 @@ void PerambulatorHandler::disconnectGaugeConfigurationHandler()
 
 
 
+//sets the quark smearing handler if unset; throws an error if there is an allocation problem
 void PerambulatorHandler::connectQuarkSmearingHandler(const string& smeared_quark_filestub)
 {
  if (qSmearHandler.get()==0){
@@ -234,6 +243,7 @@ void PerambulatorHandler::connectQuarkSmearingHandler(const string& smeared_quar
        errorLaph("allocation problem in PerambulatorHandler::connectQuarkSmearingHandler");}}
 }
 
+//resets the data in the quark smearing handler; throws an error if the delete is not successful
 void PerambulatorHandler::disconnectQuarkSmearingHandler()
 {
  try{ qSmearHandler.reset();}
@@ -243,6 +253,9 @@ void PerambulatorHandler::disconnectQuarkSmearingHandler()
 
 
 
+//stores a pointer to `invinfo` in the class and sets up the QUDA invert parameters;
+//throws an error unless in Compute mode, if the class is uninitialized, if there
+//is an allocation error, or if the Dirac-Pauli basis is not in use
 void PerambulatorHandler::setInverter(const InverterInfo& invinfo)
 {
  if (mode!=Compute){
@@ -264,6 +277,7 @@ void PerambulatorHandler::setInverter(const InverterInfo& invinfo)
     errorQuda("The Dirac-Pauli basis must be used");}
 }
 
+//return a reference to the `InverterInfo` class instance stored in the class; throws an error if the inverter is not set
 const InverterInfo& PerambulatorHandler::getInverterInfo() const 
 {
  if (invertPtr!=0){
@@ -272,14 +286,20 @@ const InverterInfo& PerambulatorHandler::getInverterInfo() const
 }
 
 
+//clears the list with the info regarding the individual computations (sink time and eigenvec indices set)
 void PerambulatorHandler::clearComputationSet()
 {
  perambComps.computations.clear();
 }
 
 
+//initialize the class attribute containing the computation to perform `perambComps`, from `xmlin`
+//throws an error if not in compute mode, if the class is uninitialized or if `xmlin` lacks info
 void PerambulatorHandler::setComputationSet(const XMLHandler& xmlin)
 {
+ 
+ // Initialization and input check //
+
  if (mode!=Compute){
     errorLaph("Cannot setComputationSet in PerambulatorHandler unless in compute mode");}
  if (!isInfoSet()){
@@ -290,6 +310,8 @@ void PerambulatorHandler::setComputationSet(const XMLHandler& xmlin)
  uint nEigs = qSmearPtr->getNumberOfLaplacianEigenvectors();
  if (xml_tag_count(xmlrdr,"ComputationSet")!=1){
     errorLaph("Cannot setComputationSet in PerambulatorHandler since no <ComputationSet> tag");}
+
+ // Reading of info shared across different computations //
  
  XMLHandler xmlrd(xmlrdr,"ComputationSet");
  string multisrc_reply="yes";
@@ -315,6 +337,8 @@ void PerambulatorHandler::setComputationSet(const XMLHandler& xmlin)
  perambComps.nSinkQudaBatch=nSinkQudaBatch;
  perambComps.nEigQudaBatch=nEigQudaBatch;
  perambComps.useMultiSrcInverter=(multisrc_reply=="yes")?true:false;
+
+ // Reading of the different sink times and eigenvec indices for the different computations //
 
  list<XMLHandler> xmlcs(xmlrd.find("Computation"));
  for (list<XMLHandler>::iterator it=xmlcs.begin();it!=xmlcs.end();++it){
@@ -347,6 +371,8 @@ void PerambulatorHandler::setComputationSet(const XMLHandler& xmlin)
        errorLaph("Empty src laph eigvec indices set");}
     perambComps.computations.push_back(
           PerambComputation(source_time,srcev_indices));}
+
+ // Print computation info to stdout //
 
  printLaph("\nLAPH_PERAMBULATORS sink computations:\n");
  printLaph(make_strf("  NumSinksBeforeProject = %d",perambComps.nSinkLaphBatch));
@@ -384,11 +410,13 @@ void PerambulatorHandler::setComputationSet(const XMLHandler& xmlin)
 }
 
 
+//if the class is initialised, writes the FileMap to `xmlout`
 void PerambulatorHandler::getFileMap(XMLHandler& xmlout) const
 {
  if (isInfoSet()) DHputPtr->getFileMap(xmlout);
 }
 
+//returns the suffix map of type <int, FileKey>
 map<int,PerambulatorHandler::FileKey> PerambulatorHandler::getSuffixMap() const
 {
  check_info_set("getSuffixMap");
@@ -399,6 +427,7 @@ map<int,PerambulatorHandler::FileKey> PerambulatorHandler::getSuffixMap() const
 }
 
 
+//prints the suffix map to stdout
 void PerambulatorHandler::outputSuffixMap()
 {
  check_info_set("getSuffixMap");
@@ -412,6 +441,7 @@ void PerambulatorHandler::outputSuffixMap()
 }
 
 
+//writes the suffix map to `xmlout`
 void PerambulatorHandler::outputSuffixMap(XMLHandler& xmlout)
 {
  check_info_set("getSuffixMap");
@@ -428,6 +458,7 @@ void PerambulatorHandler::outputSuffixMap(XMLHandler& xmlout)
 }
 
 
+//return true if the essential class pointers to data have been set
 bool PerambulatorHandler::isInfoSet() const
 {
  return ((uPtr!=0)&&(gSmearPtr!=0)&&(qSmearPtr!=0)&&(fPtr!=0)
@@ -435,6 +466,7 @@ bool PerambulatorHandler::isInfoSet() const
 }
 
 
+//throws an error if the class is not initialised; `name` flags the position in the code
 void PerambulatorHandler::check_info_set(const string& name) const
 {
  if (!isInfoSet()){
@@ -442,41 +474,48 @@ void PerambulatorHandler::check_info_set(const string& name) const
 }
 
 
+//return a reference to the gauge configuration info object in the class
 const GaugeConfigurationInfo& PerambulatorHandler::getGaugeConfigurationInfo() const 
 {
  check_info_set("getGaugeConfigurationInfo");
  return *uPtr;
 }
 
+//return a reference to the gluon smearing info object in the class
 const GluonSmearingInfo& PerambulatorHandler::getGluonSmearingInfo() const
 {
  check_info_set("getGluonSmearingInfo");
  return *gSmearPtr;
 }
 
+//return a reference to the quark smearing info object in the class
 const QuarkSmearingInfo& PerambulatorHandler::getQuarkSmearingInfo() const
 {
  check_info_set("getQuarkSmearingInfo");
  return *qSmearPtr;
 }
 
+//return a reference to the quark action info object in the class
 const QuarkActionInfo& PerambulatorHandler::getQuarkActionInfo() const 
 {
  check_info_set("getQuarkActionInfo");
  return *qactionPtr;
 }
 
+//return a reference to the `FileListInfo` class instance with the results handled by the class
 const FileListInfo& PerambulatorHandler::getFileListInfo() const 
 {
  check_info_set("getFileListInfo");
  return *fPtr;
 }
 
+//return the number of Laph eigenvectors
 uint PerambulatorHandler::getNumberOfLaplacianEigenvectors() const
 {
  return qSmearPtr->getNumberOfLaplacianEigenvectors();
 }
 
+//return the temporal extent of the lattice
 int PerambulatorHandler::getTimeExtent() const 
 {
  check_info_set("getTimeExtent");
@@ -484,6 +523,7 @@ int PerambulatorHandler::getTimeExtent() const
 }
 
 
+//fills `xmlout`, with all the parameters relevant for the perambulator, as a canonical data-file header block
 void PerambulatorHandler::getHeader(XMLHandler& xmlout) const
 {
  check_info_set("getHeader"); 
@@ -497,6 +537,7 @@ void PerambulatorHandler::getHeader(XMLHandler& xmlout) const
 }
 
 
+//returns true if the perambulator header in `xmlin` matches the class attributes; `suffix` is unused
 bool PerambulatorHandler::checkHeader(XMLHandler& xmlin, int suffix)
 {
  check_info_set("getHeader"); 
@@ -520,6 +561,8 @@ bool PerambulatorHandler::checkHeader(XMLHandler& xmlin, int suffix)
  return true;
 }
 
+//writes the per-file XML header block to `xmlout`, including all common parameters plus
+//the FileKey (src_time, src_spin) from `fkey`; the `suffix` parameter is unused
 void PerambulatorHandler::writeHeader(XMLHandler& xmlout, 
                                      const PerambulatorHandler::FileKey& fkey,
                                      int suffix)
@@ -538,6 +581,8 @@ void PerambulatorHandler::writeHeader(XMLHandler& xmlout,
  // ************************************************************************************
 
 
+//initializes the GCR_MULTIGRID solver in QUDA; returns true if successful, false if a different solver was specified;
+//throws an error unless in Compute mode, if the class is uninitialized, or if the multigrid parameters are not configured
 bool PerambulatorHandler::setUpPreconditioning(QudaInvertParam& invParam)
 {
  if (mode!=Compute){
@@ -565,8 +610,14 @@ bool PerambulatorHandler::setUpPreconditioning(QudaInvertParam& invParam)
     //  at the sink are computed. 
  
 
+//executes the full perambulator computation for all entries in the computation set;
+//verifies solutions if `extra_soln_check`, prints matrix elements to stdout if `print_coeffs`,
+//reports QUDA inversion throughput in Gflop/s if `report_gflops`
 void PerambulatorHandler::computePerambulators(bool extra_soln_check, bool print_coeffs, bool report_gflops)
 {
+
+ //// Check correct initialization ////
+
  if ((!isInfoSet())||(invertPtr==0)||(mode!=Compute)){
     errorLaph(make_str("cannot computePerambulators in PerambulatorHandler until info ",
               "and inverter set and in compute mode"));}
@@ -578,6 +629,8 @@ void PerambulatorHandler::computePerambulators(bool extra_soln_check, bool print
  bool tbc2=uPtr->isFermionTimeBCAntiPeriodic();
  if (tbc1!=tbc2){
     errorLaph("Inconsistent fermion time boundary conditions in QuarkActionInfo and GaugeConfigurationInfo",true);}
+
+ //// General setup and load to host ////
 
      // load the gauge configuration onto host and device
  StopWatch rolex; rolex.start();
@@ -634,6 +687,8 @@ void PerambulatorHandler::computePerambulators(bool extra_soln_check, bool print
  int count=0;
  int ncomp=perambComps.computations.size();
 
+ //// Loop over the different (in sink time and eigenvec indices) perambulator computations //
+
  for (list<PerambComputation>::const_iterator it=perambComps.computations.begin();
       it!=perambComps.computations.end();count++,it++){
     printLaph("\n\n *************************************************************");
@@ -642,9 +697,13 @@ void PerambulatorHandler::computePerambulators(bool extra_soln_check, bool print
     printLaph(" *");
     printLaph(" *************************************************************");
 
+    // Perambulator computation for fixed src time and laph eigenvec indices // 
+
     computePerambulators(it->src_time,it->src_lapheigvec_indices,evList,print_coeffs,extra_soln_check,
                          report_gflops,srctime,invtime,evprojtime,writetime,perambComps.useMultiSrcInverter);
     }
+
+ //// Info print to stdout ////
 
  totaltime.stop();
  printLaph("\n\n");
@@ -663,6 +722,9 @@ void PerambulatorHandler::computePerambulators(bool extra_soln_check, bool print
 }
 
 
+//dispatches the inversion for one source time and eigenvec index set:
+//calls computePerambulatorsMS if `use_multisrc_inverter`, otherwise computePerambulatorsSS;
+//accumulates timing results into the caller-supplied accumulators
 void PerambulatorHandler::computePerambulators(int src_time, const set<int>& src_evindices,
                                                const std::vector<void*>& evList, bool print_coeffs,
                                                bool extra_soln_check, bool report_gflops, 
@@ -683,12 +745,18 @@ void PerambulatorHandler::computePerambulators(int src_time, const set<int>& src
     //  of source laph-eigenvector dilution indices (all source spins) 
     // VERSION which uses multi-src (MS) inverter
 
+//computes perambulators for one source time using the QUDA multi-source inverter;
+//batches up to nSinkLaphBatch sources for invertMultiSrcQuda(), then projects
+//converged solutions onto the LapH eigenbasis and writes results to disk
 void PerambulatorHandler::computePerambulatorsMS(int src_time, const set<int>& src_evindices,
                                                  const std::vector<void*>& evList, bool print_coeffs,
                                                  bool extra_soln_check, bool report_gflops, 
                                                  double& makesrc_time, double& inv_time,
                                                  double& evproj_time, double& write_time)
 {
+
+ //// (1) Initialize variables, allocate space, print initial info ////
+
  StopWatch bulova; bulova.start();
  printLaph("\nQuark perambulator computation for one source time,");
  printLaph(" one set of source eigvec indices beginning");
@@ -726,7 +794,11 @@ void PerambulatorHandler::computePerambulatorsMS(int src_time, const set<int>& s
  double evprojtime=0.0;
  int ninv=src_evindices.size();
 
+ //// (2) Perform the inversions ////
+
      // loop over source laph eigvec indices and source spin
+
+ // Loop over the source spin //
 
  for (int srcspin=1;srcspin<=int(Nspin);++srcspin){
 
@@ -736,8 +808,11 @@ void PerambulatorHandler::computePerambulatorsMS(int src_time, const set<int>& s
   int invcount=0;
   int iSinkBatch = 0;
  
+  // Loop over the laph eigenvector indices //
 
   for (set<int>::const_iterator vt=src_evindices.begin();vt!=src_evindices.end();++vt,++invcount){
+
+   // Chek if the given quark sink is saved on file to avoid recomputation //
 
     int srcev_ind=*vt;
     printLaph(make_strf("\nStarting source number %d (with %d as last) with source spin %d",invcount,ninv-1,srcspin));
@@ -751,6 +826,9 @@ void PerambulatorHandler::computePerambulatorsMS(int src_time, const set<int>& s
        printLaph("warning: these quark sinks already computed...");
        printLaph("  skip re-computing since fileMode not overwrite");}
     else{
+
+       // The given quark sink is not on file - makes all the sources needed for the computation //
+
         //  initialize source (include gamma_4) in Dirac-Pauli basis, allocate sink
        bulova.reset();bulova.start();
        make_source(srcBatchData[iSinkBatch],evList[srcev_ind],src_time,srcspin);
@@ -761,6 +839,8 @@ void PerambulatorHandler::computePerambulatorsMS(int src_time, const set<int>& s
        sinkBatchInds[iSinkBatch] = srcev_ind;
        iSinkBatch++; }
 
+    // Sources and sinks are all set - perform the (multi-source) inversion //
+
        // do the inversions if all sources made
        //   (source and sink should be on host in Dirac-Pauli basis)
     if ((iSinkBatch == int(nSinkLaphBatch))||((invcount==(ninv-1))&&(iSinkBatch>0))) {
@@ -769,7 +849,12 @@ void PerambulatorHandler::computePerambulatorsMS(int src_time, const set<int>& s
        iSinkBatch=0;
        quda_inv_param.num_src=nSinks;
 
+       //
+       // ! -> where the inversion is actually performed: call to QUDA solver invertMultiSrcQuda
+       //
        invertMultiSrcQuda(sinks_ptr, srcs_ptr, &quda_inv_param);
+
+       // Print inversion info to stdout // 
  
        bulova.stop(); 
        double addinvtime=bulova.getTimeInSeconds();
@@ -806,6 +891,8 @@ void PerambulatorHandler::computePerambulatorsMS(int src_time, const set<int>& s
              }}
        nSinks=iSinkDone;
 
+       //// (3) All inversion performed - Now project on laph eigenvectors ////
+
        // carry out projections
        if (nSinks>0){
 
@@ -820,6 +907,10 @@ void PerambulatorHandler::computePerambulatorsMS(int src_time, const set<int>& s
           laphSinkProject(qudaResPtr, done_sinks_ptr, nSinks, nSinksBatch, evs_ptr, nEigs, 
                           nEigQudaBatch, &quda_inv_param, LayoutInfo::getRankLattExtents().data());
 
+          // ! -> where the inversion is actually performed: call to QUDA laphSinkProject;
+          // qudaResPtr gets filled with the contraction between the set of quark fields sinks_ptr
+          // and the array of eigenvectors of the 3d laplacian evs_ptr
+
           bulova.stop(); 
           double addevprojtime=bulova.getTimeInSeconds();
           printLaph(make_str(" this batch of projections onto Laph evs took ",addevprojtime," seconds"));
@@ -833,7 +924,7 @@ void PerambulatorHandler::computePerambulatorsMS(int src_time, const set<int>& s
                    vector<dcmplx> quark_sink(nEigs);
                    for (int iEv=0; iEv<nEigs; ++iEv) {
                       quark_sink[iEv] = soln_rescale*qudaRes(iSpin, t, iEv, iSink);}
-                      DHputPtr->putData(RecordKey(iSpin+1,t,sinkBatchDoneInds[iSink]),quark_sink);
+                      DHputPtr->putData(RecordKey(iSpin+1,t,sinkBatchDoneInds[iSink]),quark_sink);     // save perambulator to binary file
                       if (print_coeffs){
                          printLaph(make_strf("srcev_index = %d, spin = %d, time = %d",sinkBatchDoneInds[iSink],iSpin+1,t));
                          for (int n=0;n<nEigs;n++){
@@ -846,6 +937,8 @@ void PerambulatorHandler::computePerambulatorsMS(int src_time, const set<int>& s
 
     DHputPtr->flush();}}   // src_ind, src_spin loop end
 
+ // Save total computation times to output variables //
+
  inv_time+=invtime;
  makesrc_time+=srctime; 
  evproj_time+=evprojtime; 
@@ -856,12 +949,18 @@ void PerambulatorHandler::computePerambulatorsMS(int src_time, const set<int>& s
     //  of source laph-eigenvector dilution indices (all source spins) 
     //  VERSION which does not use multi-src inverter, but single src (SS)
 
+//computes perambulators for one source time using the QUDA single-source inverter;
+//calls invertQuda() once per source, batches solutions up to nSinkLaphBatch, then projects
+//onto the LapH eigenbasis via laphSinkProject() and writes results to disk
 void PerambulatorHandler::computePerambulatorsSS(int src_time, const set<int>& src_evindices,
                                                  const std::vector<void*>& evList, bool print_coeffs,
                                                  bool extra_soln_check, bool report_gflops, 
                                                  double& makesrc_time, double& inv_time,
                                                  double& evproj_time, double& write_time)
 {
+
+ //// (1) Initialize variables, allocate space, print initial info ////
+
  StopWatch bulova; bulova.start();
  printLaph("\nQuark perambulator computation for one source time,");
  printLaph(" one set of source eigvec indices beginning");
@@ -893,7 +992,11 @@ void PerambulatorHandler::computePerambulatorsSS(int src_time, const set<int>& s
  double evprojtime=0.0;
  int ninv=src_evindices.size();
 
+ //// (2) Perform the inversions ////
+
      // loop over source laph eigvec indices and source spin
+
+ // Loop over the source spin //
  
  for (int srcspin=1;srcspin<=int(Nspin);++srcspin){
 
@@ -902,7 +1005,11 @@ void PerambulatorHandler::computePerambulatorsSS(int src_time, const set<int>& s
   DHputPtr->open(fkey);
   int invcount=0;
 
+  // Loop over the laph eigenvector indices //
+
   for (set<int>::const_iterator vt=src_evindices.begin();vt!=src_evindices.end();++vt,++invcount){
+
+   // Chek if the given quark sink is saved on file to avoid recomputation //
 
     int srcev_ind=*vt;
     printLaph(make_strf("\nStarting inversion number %d (with %d as last) with source spin %d",invcount,ninv-1,srcspin));
@@ -916,6 +1023,8 @@ void PerambulatorHandler::computePerambulatorsSS(int src_time, const set<int>& s
        printLaph("warning: these quark sinks already computed...");
        printLaph("  skip re-computing since fileMode not overwrite");}
     else{
+
+    // The given quark sink is not on file - starts the computation //
 
         //  initialize source (include gamma_4) in Dirac-Pauli basis, allocate sink
     bulova.reset();bulova.start();
@@ -931,9 +1040,13 @@ void PerambulatorHandler::computePerambulatorsSS(int src_time, const set<int>& s
     void *spinor_src = (void*)(ferm_src.getDataPtr());
     void *spinor_snk = (void*)(sinkBatchData[iSinkBatch].getDataPtr());
 
+    //
+    // ! -> where the inversion is actually performed: call to QUDA solver invertQuda
+    //
     invertQuda(spinor_snk, spinor_src, &quda_inv_param);
 
 
+    // Print inversion info to stdout // 
 
     bulova.stop(); 
     double addinvtime=bulova.getTimeInSeconds();
@@ -958,6 +1071,8 @@ void PerambulatorHandler::computePerambulatorsSS(int src_time, const set<int>& s
        MatQuda(sol_checkptr,spinor_snk,&quda_inv_param);
        LaphEnv::compare_latt_fields(sol_check,ferm_src);} 
 
+    // Update sink index if inversion successful //
+
     if (success){
        sinkBatchInds[iSinkBatch] = srcev_ind;
        iSinkBatch++;}
@@ -965,6 +1080,8 @@ void PerambulatorHandler::computePerambulatorsSS(int src_time, const set<int>& s
        printLaph("\n\nInversion FAILED to converge before max iteration reached");
        printLaph("Solution NOT WRITTEN to file\n\n");}
     }
+
+    //// (3) All inversion performed - Now project on laph eigenvectors ////
 
        // carry out projections
     if ((iSinkBatch == int(nSinkLaphBatch))||((invcount==(ninv-1))&&(iSinkBatch>0))) {
@@ -980,6 +1097,10 @@ void PerambulatorHandler::computePerambulatorsSS(int src_time, const set<int>& s
        printLaph("projecting batch of solutions onto LapH eigenvectors");
        laphSinkProject(qudaResPtr, sinks_ptr, nSinks, nSinksBatch, evs_ptr, nEigs, 
                        nEigQudaBatch, &quda_inv_param, LayoutInfo::getRankLattExtents().data());
+      
+       // ! -> where the inversion is actually performed: call to QUDA laphSinkProject;
+       // qudaResPtr gets filled with the contraction between the set of quark fields sinks_ptr
+       // and the array of eigenvectors of the 3d laplacian evs_ptr
 
        bulova.stop(); 
        double addevprojtime=bulova.getTimeInSeconds();
@@ -994,7 +1115,7 @@ void PerambulatorHandler::computePerambulatorsSS(int src_time, const set<int>& s
                 vector<dcmplx> quark_sink(nEigs);
                 for (int iEv=0; iEv<nEigs; ++iEv) {
                    quark_sink[iEv] = soln_rescale*qudaRes(iSpin, t, iEv, iSink);}
-                   DHputPtr->putData(RecordKey(iSpin+1,t,sinkBatchInds[iSink]),quark_sink);
+                   DHputPtr->putData(RecordKey(iSpin+1,t,sinkBatchInds[iSink]),quark_sink);     // save perambulator to binary file
                    if (print_coeffs){
                       printLaph(make_strf("srcev_index = %d, spin = %d, time = %d",sinkBatchInds[iSink],iSpin+1,t));
                       for (int n=0;n<nEigs;n++){
@@ -1008,6 +1129,9 @@ void PerambulatorHandler::computePerambulatorsSS(int src_time, const set<int>& s
        iSinkBatch = 0;}    // batch end
     DHputPtr->flush();}}   // src_ind, src_spin loop end
 
+
+ // Save total computation times to output variables //
+
  inv_time+=invtime;
  makesrc_time+=srctime; 
  evproj_time+=evprojtime; 
@@ -1020,6 +1144,9 @@ void PerambulatorHandler::computePerambulatorsSS(int src_time, const set<int>& s
     // Creates the source (multiplied by gamma_4) in Dirac-Pauli basis
     //   src_spin here is 1,2,3,4
 
+//constructs the distillation source for one time slice and Dirac spin in the Dirac-Pauli basis;
+//fills `ferm_src` with the eigenvector colour components at `src_time` in spin slot `src_spin`,
+//then multiplies by γ₄ (+1 for spins 1-2, −1 for spins 3-4)
 void PerambulatorHandler::make_source(LattField& ferm_src, const void* ev_src_ptr, 
                                       int src_time, int src_spin)
 {
@@ -1090,6 +1217,9 @@ void PerambulatorHandler::make_source(LattField& ferm_src, const void* ev_src_pt
 }
 
 
+//returns a vector of nev complex doubles τ_{n, src_eigvec_index}(snk_time, src_time, snk_spin, src_spin)
+//for all sink eigenvector indices n = 0..nev-1;
+//throws an error if in Compute mode, if the class is uninitialized, or if any index is out of range
 const PerambulatorHandler::DataType& PerambulatorHandler::getData(
                              int snk_time, int snk_spin, int src_time, int src_spin,
                              int src_eigvec_index) const
@@ -1110,6 +1240,9 @@ const PerambulatorHandler::DataType& PerambulatorHandler::getData(
 }
 
 
+//returns the nEigsUse×nEigsUse matrix result(n, k) = τ_{n,k}(snk_time, src_time, snk_spin, src_spin);
+//each record is evicted from the in-memory cache after reading (calls removeData internally);
+//throws an error if in Compute mode, if the class is uninitialized, or if any index is out of range
 Array<std::complex<double>> PerambulatorHandler::getFullData(
                  int snk_time, int snk_spin, int src_time, int src_spin, int nEigsUse) const
 {
@@ -1135,6 +1268,8 @@ Array<std::complex<double>> PerambulatorHandler::getFullData(
 }
 
 
+//returns true if the record for (snk_time, snk_spin, src_time, src_spin, src_eigvec_index)
+//exists on disk; returns false if the class is uninitialized or in Compute mode
 bool PerambulatorHandler::queryData(int snk_time, int snk_spin, int src_time, int src_spin,
                                     int src_eigvec_index) const
 {
@@ -1152,6 +1287,8 @@ bool PerambulatorHandler::queryData(int snk_time, int snk_spin, int src_time, in
 }
 
 
+//returns true if records for all source eigenvector indices 0..nEigsUse-1 exist on disk
+//for the specified (snk_time, snk_spin, src_time, src_spin); returns false otherwise
 bool PerambulatorHandler::queryFullData(int snk_time, int snk_spin, 
                                         int src_time, int src_spin, int nEigsUse) const
 {
@@ -1173,6 +1310,8 @@ bool PerambulatorHandler::queryFullData(int snk_time, int snk_spin,
 
         // merge data
 
+//merge the perambulator files in `input_files` into a single file, pointed by `DHputPtr`;
+//throws an error if called with the class uninitialized or not in merge mode
 void PerambulatorHandler::mergeData(const FileListInfo& input_files)
 {
  if (!isInfoSet()){
@@ -1194,6 +1333,8 @@ void PerambulatorHandler::mergeData(const FileListInfo& input_files)
 
         // check data
    
+//parses `xmlin` to populate the list of perambulator computations to be validated by doChecks();
+//throws an error unless in Check mode, if the class is uninitialized, or if `xmlin` lacks a <CheckSet> tag
 void PerambulatorHandler::setChecks(const XMLHandler& xmlin)
 {
  if (!isInfoSet()){
@@ -1241,6 +1382,9 @@ void PerambulatorHandler::setChecks(const XMLHandler& xmlin)
 
    
 
+//validates all perambulator computations registered via setChecks() for all source spins;
+//writes per-(computation, spin) check reports to files named `logfilestub`_i.checklog;
+//if `verbose_output`, details of failed individual record checks are included in the log files
 void PerambulatorHandler::doChecks(const std::string& logfilestub, bool verbose_output)
 {
  printLaph("Performing quark perambulator checks");
@@ -1263,6 +1407,9 @@ void PerambulatorHandler::doChecks(const std::string& logfilestub, bool verbose_
 
    //  DHGetPtr should be in local mode
 
+//check the computation of the perambulator `pcomp` for source spin `src_spin`,
+//and writes the result to `logfile`; if `verbose_output` details of the failed
+//intermediate checks are also written to file
 void PerambulatorHandler::doACheck(const PerambComputation& pcomp, int src_spin,
                                    const std::string& logfile, bool verbose_output)
 {
