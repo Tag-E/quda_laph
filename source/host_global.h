@@ -75,6 +75,21 @@ namespace LaphEnv {
 // *********************************************************************************
 
 
+/** @brief Singleton holding the gauge configuration, smeared gauge configuration, and Laph
+ *  eigenvectors that must persist across tasks, each tagged with the info object it was
+ *  built from.
+ *
+ *  Each of the three data members has a companion info pointer (GaugeConfigurationInfo,
+ *  GluonSmearingInfo, QuarkSmearingInfo) recording the parameters used to produce it. The
+ *  data members form a dependency chain: the smeared gauge configuration depends on the
+ *  gauge configuration, and the Laph eigenvectors depend on both. The `set` routines enforce
+ *  this chain by clearing dependent data whenever an upstream info object changes, so stale
+ *  results are never left associated with a new configuration; the `get` routines instead
+ *  throw if the requested info does not match what is currently stored. See the block
+ *  comment above for the full member-function usage summary.
+ *
+ *  @see GaugeConfigurationInfo, GluonSmearingInfo, QuarkSmearingInfo
+ */
 class HostGlobal
 {
 
@@ -108,7 +123,7 @@ class HostGlobal
 
    HostGlobal& operator=(HostGlobal &in) = delete;       // not assignable
 
-   // Info matches methods //
+   // Info matching methods //
 
    //returns true if `gaugeinfo` matches the current gauge configuration info in the class;
    //returns false otherwise or if the class gauge configuration info is not set
@@ -158,6 +173,9 @@ class HostGlobal
 
    // Set and get methods for the smeared gauge configuration //
 
+   //returns a reference to the smeared gauge configuration data;
+   //if `gaugeinfo` is not yet set in the class, it is set to the given value; if it is already set but does not match, throws an error;
+   //if `gluonsmearinfo` does not match the current info, clears the smeared gauge configuration data and the Laph eigenvectors, then sets the new info
    static std::vector<LattField>& setSmearedGaugeConfig(const GluonSmearingInfo& gluonsmearinfo, 
                                                         const GaugeConfigurationInfo& gaugeinfo)
    {
@@ -171,6 +189,8 @@ class HostGlobal
     return theSmearedGaugeConfig;
    }
    
+   //returns a reference to the smeared gauge configuration data;
+   //if `gaugeinfo` or `gluonsmearinfo` do not match the current info throws an error
    static const std::vector<LattField>& getSmearedGaugeConfig(const GluonSmearingInfo& gluonsmearinfo,
                                                               const GaugeConfigurationInfo& gaugeinfo)
    {
@@ -181,8 +201,11 @@ class HostGlobal
     return theSmearedGaugeConfig;
    }
 
-   // Set and get methods for the laph eigenvectors //
+   // Set and get methods for the Laph eigenvectors //
 
+   //returns a reference to the Laph eigenvectors;
+   //if `gaugeinfo` or `gluonsmearinfo` are not yet set in the class, they are set to the given values; if already set but do not match, throws an error;
+   //if `quarksmearinfo` does not match the current info, clears the Laph eigenvectors, then sets the new info
    static std::vector<LattField>& setLaphEigvecs(const QuarkSmearingInfo& quarksmearinfo,
                                                  const GluonSmearingInfo& gluonsmearinfo, 
                                                  const GaugeConfigurationInfo& gaugeinfo)
@@ -201,6 +224,8 @@ class HostGlobal
     return theLaphEigvecs;
    }
    
+   //returns a reference to the Laph eigenvectors;
+   //if `gaugeinfo`, `gluonsmearinfo` or `quarksmearinfo` do not match the current info throws an error
    static const std::vector<LattField>& getLaphEigvecs(const QuarkSmearingInfo& quarksmearinfo,
                                                        const GluonSmearingInfo& gluonsmearinfo, 
                                                        const GaugeConfigurationInfo& gaugeinfo)
@@ -233,7 +258,7 @@ class HostGlobal
     theGaugeConfigInfoPtr.reset();
    }
 
-   //clears data and info classes for the smeared gauge field
+   //clears data and info classes for the smeared gauge configuration
    static void clearSmearedGaugeConfig()
    {
     theSmearedGaugeConfig.clear();
@@ -262,7 +287,7 @@ class HostGlobal
     theGaugeConfig.clear();
    }
 
-   //clears the data class for the smeared gauge field
+   //clears the data class for the smeared gauge configuration
    static void clearSmearedGaugeConfigData()
    {
     theSmearedGaugeConfig.clear();
@@ -286,7 +311,7 @@ class HostGlobal
             && (!theSmearedGaugeConfig.empty());}
 
    //returns true if `quarksmearinfo`, `gluonsmearinfo`, and `gaugeinfo` match the current info in the class and the Laph eigenvectors data is set;
-   //(currently `gluonsmearinfo` is not checked, but it should be - probable typo in the code)
+   //(currently `gluonsmearinfo` is not actually checked - likely a copy-paste typo in the implementation)
    static bool theLaphEigvecsAreSet(const QuarkSmearingInfo& quarksmearinfo,
                                     const GluonSmearingInfo& gluonsmearinfo,
                                     const GaugeConfigurationInfo& gaugeinfo)
