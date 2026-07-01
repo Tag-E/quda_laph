@@ -1,12 +1,14 @@
 #ifndef HOST_GLOBAL_H
 #define HOST_GLOBAL_H
 
+//include local and external headers
 #include <memory>
 #include "latt_field.h"
 #include "gauge_configuration_info.h"
 #include "field_smearing_info.h"
 
 
+//general namespace for Laph library
 namespace LaphEnv {
 
 // *********************************************************************************
@@ -76,22 +78,27 @@ namespace LaphEnv {
 class HostGlobal
 {
 
+   // Constructor, destructor //
+
    HostGlobal() {}
 
    ~HostGlobal() {}
 
-   static std::vector<LattField> theGaugeConfig;
-   
-   static std::unique_ptr<GaugeConfigurationInfo> theGaugeConfigInfoPtr;
+   // Static data members //
 
-   static std::vector<LattField> theSmearedGaugeConfig;
+   static std::vector<LattField> theGaugeConfig;                         //gauge configuration data
    
-   static std::unique_ptr<GluonSmearingInfo> theGluonSmearingInfoPtr;
+   static std::unique_ptr<GaugeConfigurationInfo> theGaugeConfigInfoPtr; //unique pointer to `GaugeConfigurationInfo` class instance
 
-   static std::vector<LattField> theLaphEigvecs;
+   static std::vector<LattField> theSmearedGaugeConfig;                  //smeared gauge configuration data
    
-   static std::unique_ptr<QuarkSmearingInfo> theQuarkSmearingInfoPtr;
+   static std::unique_ptr<GluonSmearingInfo> theGluonSmearingInfoPtr;    //unique pointer to `GluonSmearingInfo` class instance
 
+   static std::vector<LattField> theLaphEigvecs;                         //Laph eigenvector data
+   
+   static std::unique_ptr<QuarkSmearingInfo> theQuarkSmearingInfoPtr;    //unique pointer to `QuarkSmearingInfo` class instance
+
+   // Copy and assignment deleted //
 
    HostGlobal(const HostGlobal &in) = delete;           // no copy constructor
 
@@ -101,25 +108,37 @@ class HostGlobal
 
    HostGlobal& operator=(HostGlobal &in) = delete;       // not assignable
 
+   // Info matches methods //
 
+   //returns true if `gaugeinfo` matches the current gauge configuration info in the class;
+   //returns false otherwise or if the class gauge configuration info is not set
    static bool gauge_config_info_matches(const GaugeConfigurationInfo& gaugeinfo)
    {
     return theGaugeConfigInfoPtr && (*theGaugeConfigInfoPtr==gaugeinfo);
    }
 
+   //returns true if `gluonsmearinfo` matches the current gluon smearing info in the class;
+   //returns false otherwise or if the class gluon smearing info is not set
    static bool gluon_smearing_info_matches(const GluonSmearingInfo& gluonsmearinfo)
    {
     return theGluonSmearingInfoPtr && (*theGluonSmearingInfoPtr==gluonsmearinfo);
    }
 
+   //returns true if `quarksmearinfo` matches the current quark smearing info in the class;
+   //returns false otherwise or if the class quark smearing info is not set
    static bool quark_smearing_info_matches(const QuarkSmearingInfo& quarksmearinfo)
    {
     return theQuarkSmearingInfoPtr && (*theQuarkSmearingInfoPtr==quarksmearinfo);
    }
 
 
+ //public methods and attributes
  public:
 
+   // Set and get methods for the gauge configuration //
+
+   //if `gaugeinfo` does not match the current info, the class is cleared completely and the new info is set;
+   //returns a reference to the gauge configuration data
    static std::vector<LattField>& setGaugeConfig(const GaugeConfigurationInfo& gaugeinfo)
    {
     if (!gauge_config_info_matches(gaugeinfo)){
@@ -128,12 +147,16 @@ class HostGlobal
     return theGaugeConfig;
    }
    
+   //returns a reference to the gauge configuration data;
+   //if `gaugeinfo` does not match the current info, throws an error
    static const std::vector<LattField>& getGaugeConfig(const GaugeConfigurationInfo& gaugeinfo)
    {
     if (!gauge_config_info_matches(gaugeinfo)){
        throw(std::invalid_argument("Incorrect GaugeConfigurationInfo in getGaugeConfig from HostGlobal"));}
     return theGaugeConfig;
    }
+
+   // Set and get methods for the smeared gauge configuration //
 
    static std::vector<LattField>& setSmearedGaugeConfig(const GluonSmearingInfo& gluonsmearinfo, 
                                                         const GaugeConfigurationInfo& gaugeinfo)
@@ -157,6 +180,8 @@ class HostGlobal
        throw(std::invalid_argument("Incorrect GluonSmearingInfo in getSmearedGaugeConfig from HostGlobal"));}
     return theSmearedGaugeConfig;
    }
+
+   // Set and get methods for the laph eigenvectors //
 
    static std::vector<LattField>& setLaphEigvecs(const QuarkSmearingInfo& quarksmearinfo,
                                                  const GluonSmearingInfo& gluonsmearinfo, 
@@ -190,6 +215,7 @@ class HostGlobal
    }
 
 
+   //clears data and info classes for the gauge configuration, smeared gauge configuration, and Laph eigenvectors
    static void clear()
    {
     theGaugeConfig.clear(); 
@@ -200,18 +226,21 @@ class HostGlobal
     theQuarkSmearingInfoPtr.reset();
    }
 
+   //clears data and info classes for the gauge configuration
    static void clearGaugeConfig()
    {
     theGaugeConfig.clear();
     theGaugeConfigInfoPtr.reset();
    }
 
+   //clears data and info classes for the smeared gauge field
    static void clearSmearedGaugeConfig()
    {
     theSmearedGaugeConfig.clear();
     theGluonSmearingInfoPtr.reset();
    }
 
+   //clears data and info classes for the Laph eigenvectors
    static void clearLaphEigvecs()
    {
     theLaphEigvecs.clear(); 
@@ -219,6 +248,7 @@ class HostGlobal
    }
 
 
+   //clears data classes (but not info classes) for the gauge configuration, smeared gauge configuration, and Laph eigenvectors
    static void clearData()   // does not clear infos
    {
     theGaugeConfig.clear(); 
@@ -226,34 +256,41 @@ class HostGlobal
     theLaphEigvecs.clear(); 
    }
 
+   //clears the data class for the gauge configuration
    static void clearGaugeConfigData()
    {
     theGaugeConfig.clear();
    }
 
+   //clears the data class for the smeared gauge field
    static void clearSmearedGaugeConfigData()
    {
     theSmearedGaugeConfig.clear();
    }
 
+   //clears the data class for the Laph eigenvectors
    static void clearLaphEigvecsData()
    {
     theLaphEigvecs.clear(); 
    }
 
 
+   //returns true if `gaugeinfo` matches the current gauge configuration info in the class and the gauge configuration data is set;
    static bool theGaugeConfigIsSet(const GaugeConfigurationInfo& gaugeinfo)
    { return gauge_config_info_matches(gaugeinfo) && (!theGaugeConfig.empty());}
 
+   //returns true if `gaugeinfo` and `gluonsmearinfo` match the current info in the class and the smeared gauge configuration data is set;
    static bool theSmearedGaugeConfigIsSet(const GluonSmearingInfo& gluonsmearinfo,
                                           const GaugeConfigurationInfo& gaugeinfo)
    { return gauge_config_info_matches(gaugeinfo) && gluon_smearing_info_matches(gluonsmearinfo) 
             && (!theSmearedGaugeConfig.empty());}
 
+   //returns true if `quarksmearinfo`, `gluonsmearinfo`, and `gaugeinfo` match the current info in the class and the Laph eigenvectors data is set;
+   //(currently `gluonsmearinfo` is not checked, but it should be - probable typo in the code)
    static bool theLaphEigvecsAreSet(const QuarkSmearingInfo& quarksmearinfo,
                                     const GluonSmearingInfo& gluonsmearinfo,
                                     const GaugeConfigurationInfo& gaugeinfo)
-   { return gauge_config_info_matches(gaugeinfo) && gauge_config_info_matches(gaugeinfo) 
+   { return gauge_config_info_matches(gaugeinfo) && gauge_config_info_matches(gaugeinfo)  // <-- Probably a cut and paste typo here !
             && quark_smearing_info_matches(quarksmearinfo) && (!theLaphEigvecs.empty());}
 
 
