@@ -98,8 +98,13 @@ namespace LaphEnv {
 // *****************************************************************************************
 
 
+//reads GaugeConfigurationInfo, GluonSmearingInfo,QuarkSmearingInfo, QuarkActionInfo, FileListInfo and InverterInfo from `xmltask`;
+//computes perambulators and writes them directly to file (LapH eigenvectors are read from HostGlobal as input)
 void doLaphQuarkPerambulators(XMLHandler& xmltask)
 {
+
+ // build info classes from xmltask, and read the various control flags and options //
+
  if (xml_tag_count(xmltask,"QuarkPerambulatorInfo")!=1){
     errorLaph("Must have one <QuarkPerambulatorInfo> tag");}
  XMLHandler xmlr(xmltask,"QuarkPerambulatorInfo");
@@ -128,6 +133,8 @@ void doLaphQuarkPerambulators(XMLHandler& xmltask)
  if (xml_tag_count(xmltask,"ReportGflops")>0){
     report_gflops=true;}
  PerambulatorHandler::Mode mode=PerambulatorHandler::Compute;
+
+ // print banner and info-class summaries to stdout //
 
  printLaph("\n");
  printLaph(" ***********************************************************");
@@ -168,6 +175,9 @@ void doLaphQuarkPerambulators(XMLHandler& xmltask)
      // now do the computations!
  StopWatch outer; outer.start();
  Q.computePerambulators(extra_soln_check,print_coeffs,report_gflops);
+
+ // stop timer and report total time + success to stdout //
+
  outer.stop();
  printLaph(make_strf("LAPH_PERAMBULATORS: total time = %g secs",
            outer.getTimeInSeconds()));
@@ -228,8 +238,13 @@ void doLaphQuarkPerambulators(XMLHandler& xmltask)
 // *                                                                                       *
 // *****************************************************************************************
 
+//reads GaugeConfigurationInfo, GluonSmearingInfo,QuarkSmearingInfo, QuarkActionInfo and FileListInfo from `xmltask`;
+//loads the pre-computed perambulators and performs consistency checks on them, writing the results to log files
 void doLaphCheckPerambulators(XMLHandler& xmltask)
 {
+
+ // build info classes from xmltask, and read the various control flags and options //
+
  if (xml_tag_count(xmltask,"QuarkPerambulatorInfo")!=1){
     errorLaph("Must have one <QuarkPerambulatorInfo> tag");}
  XMLHandler xmlr(xmltask,"QuarkPerambulatorInfo");
@@ -247,6 +262,8 @@ void doLaphCheckPerambulators(XMLHandler& xmltask)
  string logfilestub("perambs_check");
  xmlreadif(xmltask,"LogFileStub",logfilestub,"LAPH_CHECK_PERAMBULATORS");
  PerambulatorHandler::Mode mode=PerambulatorHandler::Check;
+
+ // print banner and info-class summaries to stdout //
 
  printLaph("\n");
  printLaph(" ***********************************************************");
@@ -277,6 +294,9 @@ void doLaphCheckPerambulators(XMLHandler& xmltask)
      // now do the checks!
  StopWatch outer; outer.start();
  Q.doChecks(logfilestub,verbose_output);
+
+ // stop timer and report total time + success to stdout //
+
  outer.stop();
  printLaph(make_strf("LAPH_CHECK_PERAMBULATORS: total time = %g secs",
            outer.getTimeInSeconds()));
@@ -336,8 +356,13 @@ void doLaphCheckPerambulators(XMLHandler& xmltask)
 // *                                                                                       *
 // *****************************************************************************************
 
+//reads GaugeConfigurationInfo, GluonSmearingInfo,QuarkSmearingInfo, QuarkActionInfo and FileListInfo from `xmltask`;
+//loads the pre-computed perambulators and merges them
 void doLaphMergePerambulators(XMLHandler& xmltask)
 {
+
+ // build info classes from xmltask, and read the various control flags and options //
+
  if (xml_tag_count(xmltask,"QuarkPerambulatorInfo")!=1){
     errorLaph("Must have one <QuarkPerambulatorInfo> tag");}
  XMLHandler xmlr(xmltask,"QuarkPerambulatorInfo");
@@ -350,6 +375,8 @@ void doLaphMergePerambulators(XMLHandler& xmltask)
  if (xml_tag_count(xmlr,"UpperSpinComponentsOnly")>0){
     upper_spin_only=true;}
  PerambulatorHandler::Mode mode=PerambulatorHandler::Merge;
+
+ // print banner and info-class summaries to stdout //
 
  printLaph("\n");
  printLaph(" ***********************************************************");
@@ -387,6 +414,9 @@ void doLaphMergePerambulators(XMLHandler& xmltask)
  StopWatch outer; outer.start();
  for (list<FileListInfo>::iterator it=inflos.begin();it!=inflos.end();++it){
     Q.mergeData(*it);}
+
+ // stop timer and report total time + success to stdout //
+
  outer.stop();
  printLaph(make_strf("LAPH_MERGE_PERAMBULATORS: total time = %g secs",
            outer.getTimeInSeconds()));

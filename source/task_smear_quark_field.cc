@@ -67,8 +67,13 @@ namespace LaphEnv {
 // ************************************************************************************
 	
 
+//reads GaugeConfigurationInfo, GluonSmearingInfo,QuarkSmearingInfo and LaphEigenSolverInfo from `xmltask`;
+//computes the quark smearing handler and laph eigenvectors and places them in HostGlobal 
 void doSmearQuarkField(XMLHandler& xmltask)
 {
+
+ // build info classes from xmltask, and read the optional gauge/quark file names //
+
  GaugeConfigurationInfo gaugeinfo(xmltask);
  GluonSmearingInfo gsmear(xmltask);
  string smeared_gauge_filename;
@@ -84,6 +89,8 @@ void doSmearQuarkField(XMLHandler& xmltask)
  bool print_eigvals=false;
  if (xml_tag_count(xmltask,"PrintEigenvalues")>0){
     print_eigvals=true;}
+
+ // print banner and info-class summaries to stdout //
 
  printLaph("\n");
  printLaph(" *************************************************************");
@@ -107,6 +114,9 @@ void doSmearQuarkField(XMLHandler& xmltask)
  QuarkSmearingHandler Q(gsmear,gaugeinfo,qsmear,smeared_quark_filestub,false);
  StopWatch outer; outer.start();
  Q.computeLaphEigenvectors(eigsolveinfo,smeared_gauge_filename,print_eigvals);
+
+ // stop timer and report total time + success to stdout //
+
  outer.stop();
  printLaph(make_strf("SMEAR_QUARK_FIELD task: total time = %g seconds",
                      outer.getTimeInSeconds()));

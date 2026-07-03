@@ -38,12 +38,19 @@ namespace LaphEnv {
 // *********************************************************************************
 	
 
+//reads GaugeConfigurationInfo and GluonStoutSmearingInfo from `xmltask`;
+//computes the stout-smeared gauge field and places it in HostGlobal 
 void doSmearGaugeField(XMLHandler& xmltask)
 {
+
+ // build info classes from xmltask, and read the optional output filename //
+
  GaugeConfigurationInfo gaugeinfo(xmltask);
  GluonSmearingInfo smear(xmltask);
  string smeared_filename;
  xmlreadif(xmltask,"SmearedGaugeFileName",smeared_filename,"SMEAR_GAUGE_FIELD");
+
+ // print banner and info-class summaries to stdout //
 
  printLaph("\n");
  printLaph(" ***********************************************************");
@@ -65,6 +72,8 @@ void doSmearGaugeField(XMLHandler& xmltask)
     //  on the gpu device. 
 
  G.computeSmearedGaugeField();
+
+ // stop timer and report total time + success to stdout //
 
  outer.stop();
  printLaph(make_strf("SMEAR_GAUGE_FIELD task: total time = %g seconds",
