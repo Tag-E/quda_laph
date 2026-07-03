@@ -102,6 +102,9 @@ using namespace LaphEnv;
   // One mandatory:  -i <input.xml>   -> return in "inputxmlfile"
   // Communications partitioning  -npartitions xn yn zn tn  -> return in "npartitions"
 
+//function to parse the command line `argc`, `argv`;
+//command line is expect to have the options -i <input.xml> -npartitions xn yn zn tn
+//<input.xml> is stored in `inputxmlfile`; xn yn zn tn are stored in `npartitions`
 void parse_args(int* argc, char ***argv, std::vector<int>& npartitions, std::string& inputxmlfile)
 {
  npartitions.clear();
@@ -127,6 +130,7 @@ void parse_args(int* argc, char ***argv, std::vector<int>& npartitions, std::str
 }
 
 
+//function to output the current date and time to stdout from rank 0
 void output_datetime()
 {
  time_t rawtime;
@@ -142,6 +146,12 @@ void output_datetime()
   //  "TaskMap" is a map that associates a string
   //  containing a task name to a function pointer.
 
+/**
+ * @brief Dispatches a named task, read from the input XML, to the function that implements it.
+ *
+ * Maintains @c TaskMap, which associates each recognized task name (as given in the
+ * @c \<Name\> child of a @c \<Task\> XML element) with the function that carries it out.
+ */
 class Tasker
 {
    typedef void (*task_ptr)(XMLHandler&);
@@ -149,8 +159,20 @@ class Tasker
 
  public:
     
+   /**
+    * @brief Constructs the Tasker and registers all known task names in @c TaskMap.
+    */
    Tasker();
    ~Tasker(){}
+
+   /**
+    * @brief Looks up and runs the task named in a @c \<Task\> XML element.
+    * @param xml_in XML handler positioned at (or copyable to) the @c \<Task\> element; its
+    *               @c \<Name\> child gives the task name to look up in @c TaskMap.
+    * @param echo   If true, echoes the input XML for this task to standard output before running it.
+    * @throws std::runtime_error if the @c \<Name\> tag is missing/malformed, or if the task
+    *         name is not found in @c TaskMap.
+    */
    void do_task(XMLHandler& xml_in, bool echo);
 
 };
@@ -190,6 +212,7 @@ void Tasker::do_task(XMLHandler& xml_task, bool echo)
 }
 
 
+//initialize the random number generator with a different seed on each MPI rank
 void initRand()
 {
   int rank = 0;
@@ -219,6 +242,9 @@ std::unique_ptr<QuarkSmearingInfo> HostGlobal::theQuarkSmearingInfoPtr;
 
 int main(int argc, char** argv)
 {
+
+ //// Program init: parse command line, initialize MPI, QUDA, and random number generator ////
+
    // parse the command line options -i and -npartitions 
  vector<int> npartitions;
  string inputxmlfile;
@@ -343,6 +369,8 @@ int main(int argc, char** argv)
  printLaph(make_strf("  Number of MPI ranks = %d",comm_size()));
 #endif
 
+//// Program core: perform main tasks ////
+
  xml_in.seek_root();
  xml_in.seek_first_child();
  Tasker T;
@@ -379,6 +407,8 @@ int main(int argc, char** argv)
               task,swatch.getTimeInSeconds()));
     xml_in.seek_next_sibling();
     }
+
+//// Program termination: clear data, finalize MPI and QUDA, write final output ////
 
 #ifdef ARCH_PARALLEL
  comm_barrier();
