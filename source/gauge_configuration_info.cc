@@ -39,7 +39,7 @@ void GaugeConfigurationInfo::set_info(XMLHandler& xml_in)
  check_valid(response,"FermionTimeBC",{"antiperiodic","periodic"});
  fermion_time_bc=(response=="antiperiodic")?'A':'P';
 
- if ((file_format=="CLS")||(file_format=="CERN")) check_CLS();
+ //if ((file_format=="CLS")||(file_format=="CERN")) check_CLS();
 }
 
 
