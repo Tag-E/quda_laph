@@ -407,8 +407,9 @@ void doLaphMergePerambulators(XMLHandler& xmltask)
 
     // read the set of computations (time sources, src eigvec indices)
     // as well as the batching parameters
- XMLHandler xmlchk(xmltask,"CheckSet");
- Q.setChecks(xmlchk);
+    // ! -> setChecks requires Check mode, but Q is in Merge mode here, so this always aborted; not part of Merge's XML schema
+ //XMLHandler xmlchk(xmltask,"CheckSet");
+ //Q.setChecks(xmlchk);
 
      // now do the checks!
  StopWatch outer; outer.start();
