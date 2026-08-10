@@ -108,12 +108,14 @@ void QuarkActionInfo::setQudaInvertParam(QudaInvertParam& invParam) const
 //                   0 = light u,d  1 = strange, 2 = charm
 //    ivalues[1]= 0 or 1   temporal boundary conditions
 //                   0 =antiperiodic   1 = periodic
+//    ivalues[2]= 0 or 1   exponentiated clover term
+//                   0 = linear (default)   1 = exponential
 
 //initialize the class attributes from the xml input, in the WILSON_CLOVER case
 void QuarkActionInfo::set_info_wilson_clover(XMLHandler& xmlr)
 {
  svalues.resize(1);
- ivalues.resize(2);
+ ivalues.resize(3);
  rvalues.resize(7);
  svalues[0]="WILSON_CLOVER";
  bool calcmass=true;
@@ -161,6 +163,9 @@ void QuarkActionInfo::set_info_wilson_clover(XMLHandler& xmlr)
        ivalues[1]=0;}
     else{
        xmlreadfail(xmlr,"QuarkActionInfo","Invalid temporal boundary condition");}}
+ ivalues[2]=0;
+ if (xml_tag_count(xmlr,"ExponentialClover")>0){
+    ivalues[2]=1;}
 }
 
 
@@ -182,6 +187,8 @@ void QuarkActionInfo::output_wilson_clover(XMLHandler& xmlout) const
  xmlout.put_child("Tadpole",make_string(rvalues[6]));
  string timebc=(ivalues[1]==0)?"antiperiodic":"periodic";
  xmlout.put_child("TimeBC",timebc);
+ if (ivalues[2]==1){
+    xmlout.put_child("ExponentialClover","true");}
 }
 
 
@@ -209,6 +216,7 @@ void QuarkActionInfo::setQudaInvertParam_wilson_clover(QudaInvertParam& invParam
 // invParam.clover_order = QUDA_FLOAT8_CLOVER_ORDER;
  invParam.clover_coeff = rvalues[4]*rvalues[2];
  invParam.clover_rho = 0.0;
+ invParam.clover_exponential = ivalues[2];
 // invParam.clover_csw = clover_csw;
 // invParam.compute_clover_trlog = compute_clover_trlog ? 1 : 0;
  invParam.Ls = 1;    
