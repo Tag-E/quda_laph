@@ -407,6 +407,7 @@ class InverterInfo
 
     friend class QuarkHandler;
     friend class PerambulatorHandler;
+    friend class GenPerambulatorHandler;
 
 };
 

@@ -154,6 +154,78 @@ void doLaphQuarkLineEnds(XMLHandler& xmltask);
 void doLaphQuarkPerambulators(XMLHandler& xmltask);
 
 /**
+ * @brief Task to compute the LapH generalized quark perambulators J_Γ(t_f,t,t_i) and write them to file(s).
+ *
+ * Computes J_Γ(t_f,t,t_i) = V†(t_f) M⁻¹(t_f,t) Γ M⁻¹(t,t_i) V(t_i) (Peardon et al., Eq. 22) for
+ * local, zero-momentum Dirac matrices Γ inserted on time slice t, with the two-sided method:
+ * inversions from the source time t_i (requested source eigenvectors, 4 spins) and from the
+ * sink time t_f (all nev eigenvectors, 4 spins), glued by γ5-hermiticity with a contraction on
+ * each insertion time slice.  The stored records are [J_Γ γ4]_{αβ}^{nk}, i.e. the same γ4
+ * convention as the ordinary perambulator files.
+ *
+ * Reads a GaugeConfigurationInfo, GluonSmearingInfo, QuarkSmearingInfo, QuarkActionInfo,
+ * FileListInfo, and InverterInfo from the nested @c \<QuarkPerambulatorInfo\> XML block
+ * (same as for LAPH_QUARK_PERAMBULATORS), and the inserted Dirac matrices, batching parameters
+ * and computations from @c \<ComputationSet\>, then drives a GenPerambulatorHandler in
+ * @c Compute mode.  If the optional @c \<SmearedQuarkFileStub\> tag is set, the LapH
+ * eigenvectors are read from file; otherwise they must already reside in HostGlobal.
+ *
+ * Each @c \<Computation\> needs a @c \<SourceTime\>, a @c \<SinkTime\>, the insertion times
+ * (@c \<InsertionTimes\> list or @c \<InsertionTimeMin\>/@c \<InsertionTimeMax\>), and optionally
+ * the source eigenvector indices (as for the perambulators; all if absent).
+ * Consecutive computations with the same sink time (and insertion times contained in those of
+ * the first) reuse the 4*nev sink-leg inversions.  Records already on file are skipped unless
+ * the file mode is overwrite.
+ *
+ * Output: one file per (source time, sink time, source spin), with records keyed by
+ * (sink spin, insertion time, source eigvec, Γ index) and holding nev complex doubles (sink
+ * eigvec index).  The byte-by-byte format is documented in perambulator_handler.h
+ * (GenPerambulatorHandler).  Use a @c FileNameStub different from the ordinary perambulator one.
+ *
+ * @note All 4 spin components are required: @c \<UpperSpinComponentsOnly/\> is an error.
+ * @note There is no merge/check task for these files (yet).
+ *
+ * Expected XML input:
+ * @code
+ * <Task>
+ *    <Name>LAPH_GENER_PERAMBULATORS</Name>
+ *    <QuarkPerambulatorInfo>
+ *       <GaugeConfigurationInfo> ... </GaugeConfigurationInfo>
+ *       <GluonStoutSmearingInfo> ... </GluonStoutSmearingInfo>
+ *       <QuarkLaphSmearingInfo> ... </QuarkLaphSmearingInfo>
+ *       <SmearedQuarkFileStub>/path/sq_field</SmearedQuarkFileStub>  (optional)
+ *       <QuarkActionInfo> ... </QuarkActionInfo>
+ *       <FileListInfo> ... /path/quark_gen_perambs_1 ... </FileListInfo>
+ *       <InverterInfo> ... </InverterInfo>
+ *       <ExtraSolutionChecks/>  (optional)
+ *    </QuarkPerambulatorInfo>
+ *    <ComputationSet>
+ *       <UseMultiSrcInverter> yes </UseMultiSrcInverter>  (optional: yes default)
+ *       <NumSinksBeforeProject>  8 </NumSinksBeforeProject>  (sources per inversion batch)
+ *       <InsertionGammas>
+ *          <Gamma>gamma4</Gamma>          (factors: 1 gamma1..gamma5 gammax/y/z/t gamma0=gamma4)
+ *          <Gamma>gamma3 gamma5</Gamma>   (product left to right)
+ *       </InsertionGammas>
+ *       <Computation>
+ *          <SourceTime>0</SourceTime>
+ *          <SinkTime>12</SinkTime>
+ *          <InsertionTimes>2 4 6 8 10</InsertionTimes>
+ *          <SourceLaphEigvecIndexMin>0</SourceLaphEigvecIndexMin>
+ *          <SourceLaphEigvecIndexMax>15</SourceLaphEigvecIndexMax>
+ *       </Computation>
+ *       ...
+ *    </ComputationSet>
+ *    <Verbosity>full</Verbosity>  (optional: override default)
+ *    <PrintCoefficients/>  (optional)
+ *    <ReportGflops/>  (optional)
+ * </Task>
+ * @endcode
+ *
+ * @param xmltask XML handler positioned at the @c \<Task\> element for this task.
+ */
+void doLaphGenerPerambulators(XMLHandler& xmltask);
+
+/**
  * @brief Task to check previously-computed LapH quark perambulators for correctness.
  *
  * Reads a GaugeConfigurationInfo, GluonSmearingInfo, QuarkSmearingInfo,

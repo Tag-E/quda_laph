@@ -1,0 +1,134 @@
+<QudaLaph>
+  <EchoXML/>
+  <LatticeLayoutInfo>
+     <XYZTExtents>24 24 24 48</XYZTExtents>
+  </LatticeLayoutInfo>
+  <QudaInfo>
+     <CPUPrecision>double</CPUPrecision>
+     <CUDAPrecision>double</CUDAPrecision>
+     <CUDASloppyPrecision>single</CUDASloppyPrecision>
+  </QudaInfo>
+  <Verbosity>none</Verbosity>
+
+  <Task>
+     <Name>SMEAR_GAUGE_FIELD</Name>
+     <GaugeConfigurationInfo>
+        <EnsembleName>CLS_A653</EnsembleName>
+        <FileFormat>CERN</FileFormat>
+        <ConfigType>WilsonImproved</ConfigType>
+        <FileName>/latticeQCD/raid4/laph/cls21_A653_r000/cfgs/A653r000n1</FileName>
+        <ConfigNumber>1</ConfigNumber>
+     </GaugeConfigurationInfo>
+     <GluonStoutSmearingInfo>
+        <LinkIterations>20</LinkIterations>
+        <LinkStapleWeight>0.1</LinkStapleWeight>
+     </GluonStoutSmearingInfo>
+   <!--  <SmearedGaugeFileName>outputfilenameifdesired</SmearedGaugeFileName> -->
+  </Task>
+
+  <Task>
+     <Name>SMEAR_QUARK_FIELD</Name>
+     <GaugeConfigurationInfo>
+        <EnsembleName>CLS_A653</EnsembleName>
+        <FileFormat>CERN</FileFormat>
+        <ConfigType>WilsonImproved</ConfigType>
+        <FileName>/latticeQCD/raid4/laph/cls21_A653_r000/cfgs/A653r000n1</FileName>
+        <ConfigNumber>1</ConfigNumber>
+     </GaugeConfigurationInfo>
+     <GluonStoutSmearingInfo>
+        <LinkIterations>20</LinkIterations>
+        <LinkStapleWeight>0.1</LinkStapleWeight>
+     </GluonStoutSmearingInfo>
+    <!-- <SmearedGaugeFileName>/path/smg_field</SmearedGaugeFileName> (include if need to read from file) -->
+     <QuarkLaphSmearingInfo>
+        <LaphSigmaCutoff>0.32</LaphSigmaCutoff>
+        <NumberLaphEigvecs> 32 </NumberLaphEigvecs>
+     </QuarkLaphSmearingInfo>
+    <!-- <SmearedQuarkFileStub>outputfilestubnameifdesired</SmearedQuarkFileStub> -->
+     <LaphEigenSolverInfo>
+        <ResidualTolerance>1.0e-12</ResidualTolerance>
+        <MaxIterations>200</MaxIterations>
+        <KrylovDimension>64</KrylovDimension>
+        <ChebyshevOrder>8</ChebyshevOrder>
+        <MaxEigenvalue>15.0</MaxEigenvalue>
+        <CutoffEigenvalue>0.5</CutoffEigenvalue>
+     </LaphEigenSolverInfo>
+     <Verbosity>low</Verbosity> 
+     <PrintEigenvalues/> 
+  </Task>
+
+  <Task>
+     <Name>LAPH_GENER_PERAMBULATORS</Name>
+     <QuarkPerambulatorInfo>
+        <GaugeConfigurationInfo>
+           <EnsembleName>CLS_A653</EnsembleName>
+           <FileFormat>CERN</FileFormat>
+           <ConfigType>WilsonImproved</ConfigType>
+           <FileName>/latticeQCD/raid4/laph/cls21_A653_r000/cfgs/A653r000n1</FileName>
+           <ConfigNumber>1</ConfigNumber>
+           <FermionTimeBC>antiperiodic</FermionTimeBC>
+        </GaugeConfigurationInfo>
+        <GluonStoutSmearingInfo>
+           <LinkIterations>20</LinkIterations>
+           <LinkStapleWeight>0.1</LinkStapleWeight>
+        </GluonStoutSmearingInfo>
+        <QuarkLaphSmearingInfo>
+           <LaphSigmaCutoff>0.32</LaphSigmaCutoff>
+           <NumberLaphEigvecs> 32 </NumberLaphEigvecs>
+        </QuarkLaphSmearingInfo>
+      <!--  <SmearedQuarkFileStub>/path/sq_field</SmearedQuarkFileStub> (include to read from file) -->
+        <QuarkActionInfo>
+           <Name> WILSON_CLOVER </Name>
+           <Flavor> ud </Flavor>
+           <Kappa>0.1365716</Kappa>
+           <clovCoeff>2.0668577</clovCoeff>
+           <TimeBC> antiperiodic </TimeBC>
+         </QuarkActionInfo>
+        <!-- use a stub DIFFERENT from the ordinary perambulator files -->
+        <FileListInfo>
+           <FileNameStub>/latticeQCD/raid4/laph/cls21_A653_r000/quark_sinks/1/quark_gen_perambs_test</FileNameStub>
+           <MinFileNumber>0</MinFileNumber>
+           <MaxFileNumber>1000</MaxFileNumber>
+        </FileListInfo>
+        <InverterInfo>
+           <Name>GCR_MULTIGRID</Name>
+        </InverterInfo>
+      <!--  <ExtraSolutionChecks/> -->
+     </QuarkPerambulatorInfo>
+     <ComputationSet>
+        <UseMultiSrcInverter>yes</UseMultiSrcInverter>
+        <!-- number of sources inverted together before contracting (1..4*nev) -->
+        <NumSinksBeforeProject>8</NumSinksBeforeProject>
+        <!-- each <Gamma> is a left-to-right product of: 1 gamma1 gamma2 gamma3 gamma4 gamma5
+             gammax gammay gammaz gammat gamma0(=gamma4); Dirac-Pauli basis,
+             gamma5 = gamma4 gamma1 gamma2 gamma3.  The order defines the gamma index in the files. -->
+        <InsertionGammas>
+           <Gamma>gamma4</Gamma>
+           <Gamma>gamma3 gamma5</Gamma>
+           <Gamma>1</Gamma>
+        </InsertionGammas>
+        <!-- the two computations below share the sink time, and the insertion times of the
+             second are contained in those of the first, so the 4*nev sink-leg inversions
+             are done only once -->
+        <Computation>
+           <SourceTime>0</SourceTime>
+           <SinkTime>12</SinkTime>
+           <InsertionTimeMin>2</InsertionTimeMin>
+           <InsertionTimeMax>10</InsertionTimeMax>
+           <SourceLaphEigvecIndexMin>0</SourceLaphEigvecIndexMin>
+           <SourceLaphEigvecIndexMax>15</SourceLaphEigvecIndexMax>
+        </Computation>
+        <Computation>
+           <SourceTime>0</SourceTime>
+           <SinkTime>12</SinkTime>
+           <InsertionTimes>2 4 6 8 10</InsertionTimes>
+           <SourceLaphEigvecIndexMin>16</SourceLaphEigvecIndexMin>
+           <SourceLaphEigvecIndexMax>31</SourceLaphEigvecIndexMax>
+        </Computation>
+     </ComputationSet>
+     <Verbosity>low</Verbosity>
+   <!-- <PrintCoefficients/> -->
+   <!-- <ReportGflops/> -->
+  </Task>
+
+</QudaLaph>

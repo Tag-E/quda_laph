@@ -155,6 +155,7 @@ class QudaInfo
    friend class QuarkSmearingHandler;
    friend class QuarkHandler;
    friend class PerambulatorHandler;
+   friend class GenPerambulatorHandler;
 
 };
 

@@ -187,6 +187,157 @@ void doLaphQuarkPerambulators(XMLHandler& xmltask)
 
 // *****************************************************************************************
 // *                                                                                       *
+// *   Task to compute the LapH generalized quark perambulators                            *
+// *                                                                                       *
+// *      J_G(t_f,t,t_i) = V^dag(t_f) M^{-1}(t_f,t) G M^{-1}(t,t_i) V(t_i)                 *
+// *                                                                                       *
+// *   and write them to file(s) (records store J_G gamma_4, as for the perambulators;     *
+// *   see perambulator_handler.h for conventions and the binary file format).             *
+// *   The input XML is expected to have the following form:                              *
+// *                                                                                       *
+// *      <Task>                                                                           *
+// *         <Name>LAPH_GENER_PERAMBULATORS</Name>                                         *
+// *         <QuarkPerambulatorInfo>                                                       *
+// *            <GaugeConfigurationInfo> ... </GaugeConfigurationInfo>                     *
+// *            <GluonStoutSmearingInfo> ... </GluonStoutSmearingInfo>                     *
+// *            <QuarkLaphSmearingInfo> ... </QuarkLaphSmearingInfo>                       *
+// *            <SmearedQuarkFileStub>/path/sq_field</SmearedQuarkFileStub> (optional)     *
+// *            <QuarkActionInfo> ... </QuarkActionInfo>                                   *
+// *            <FileListInfo>                                                             *
+// *               <FileNameStub>/path/quark_gen_perambs_1</FileNameStub>                  *
+// *               <MinFileNumber>0</MinFileNumber>                                        *
+// *               <MaxFileNumber>1000</MaxFileNumber>                                     *
+// *            </FileListInfo>                                                            *
+// *            <InverterInfo> ... </InverterInfo>                                         *
+// *            <ExtraSolutionChecks/> (optional)                                          *
+// *         </QuarkPerambulatorInfo>                                                      *
+// *         <ComputationSet>                                                              *
+// *            <UseMultiSrcInverter> yes </UseMultiSrcInverter> (optional: yes default)   *
+// *            <NumSinksBeforeProject>  8 </NumSinksBeforeProject> (inversion batch size) *
+// *            <InsertionGammas>                                                          *
+// *               <Gamma>gamma4</Gamma>                                                   *
+// *               <Gamma>gamma3 gamma5</Gamma>                                            *
+// *               <Gamma>1</Gamma>                                                        *
+// *            </InsertionGammas>                                                         *
+// *            <Computation>                                                              *
+// *               <SourceTime>0</SourceTime>                                              *
+// *               <SinkTime>12</SinkTime>                                                 *
+// *               <InsertionTimes>2 4 6 8 10</InsertionTimes>                             *
+// *                 (or <InsertionTimeMin>1</InsertionTimeMin>                            *
+// *                     <InsertionTimeMax>11</InsertionTimeMax>)                          *
+// *               <SourceLaphEigvecIndices>0 1 2 3</SourceLaphEigvecIndices>              *
+// *                 (or <SourceLaphEigvecIndexMin>/<SourceLaphEigvecIndexMax>,            *
+// *                  or absent for all eigvecs)                                           *
+// *            </Computation>                                                             *
+// *               ....                                                                    *
+// *         </ComputationSet>                                                             *
+// *         <Verbosity>full</Verbosity> (optional: override default)                      *
+// *         <PrintCoefficients/> (optional)                                               *
+// *         <ReportGflops/> (optional)                                                    *
+// *      </Task>                                                                          *
+// *                                                                                       *
+// *   Notes:                                                                              *
+// *    - all 4 spin components are required (<UpperSpinComponentsOnly/> is an error)      *
+// *    - use a FileNameStub different from the one of the ordinary perambulators          *
+// *    - consecutive computations with the same <SinkTime> (and insertion times           *
+// *      contained in those of the first one) reuse the 4*nev sink-leg inversions         *
+// *                                                                                       *
+// *****************************************************************************************
+
+//reads GaugeConfigurationInfo, GluonSmearingInfo, QuarkSmearingInfo, QuarkActionInfo, FileListInfo and InverterInfo from `xmltask`,
+//and the inserted Dirac matrices from its <ComputationSet>; computes the generalized perambulators and writes them directly
+//to file (LapH eigenvectors are read from file if <SmearedQuarkFileStub> is given, otherwise taken from HostGlobal)
+void doLaphGenerPerambulators(XMLHandler& xmltask)
+{
+
+ // build info classes from xmltask, and read the various control flags and options //
+
+ if (xml_tag_count(xmltask,"QuarkPerambulatorInfo")!=1){
+    errorLaph("Must have one <QuarkPerambulatorInfo> tag");}
+ XMLHandler xmlr(xmltask,"QuarkPerambulatorInfo");
+ GaugeConfigurationInfo gaugeinfo(xmlr);
+ GluonSmearingInfo gSmear(xmlr);
+ QuarkSmearingInfo qSmear(xmlr);
+ string smeared_quark_filestub;
+ xmlreadif(xmlr,"SmearedQuarkFileStub",smeared_quark_filestub,"LAPH_GENER_PERAMBULATORS");
+ QuarkActionInfo quark(xmlr);
+ FileListInfo files(xmlr);
+ InverterInfo invinfo(xmlr);
+    // the gamma_5-hermiticity trick used for the sink leg needs all 4 spin components
+ if (xml_tag_count(xmlr,"UpperSpinComponentsOnly")>0){
+    errorLaph("<UpperSpinComponentsOnly/> is not allowed in LAPH_GENER_PERAMBULATORS");}
+ bool extra_soln_check=false;
+ if (xml_tag_count(xmlr,"ExtraSolutionChecks")>0){
+    extra_soln_check=true;}
+    // change verbosity from default if requested
+ Verbosity task_verbosity(getVerbosity());
+ if (xml_read_if(xmltask,task_verbosity)){
+    setVerbosity(task_verbosity.getQudaValue());}
+ bool print_coeffs=false;
+ if (xml_tag_count(xmltask,"PrintCoefficients")>0){
+    print_coeffs=true;}
+ bool report_gflops=false;
+ if (xml_tag_count(xmltask,"ReportGflops")>0){
+    report_gflops=true;}
+ GenPerambulatorHandler::Mode mode=GenPerambulatorHandler::Compute;
+
+    // the inserted Dirac matrices are needed already when the handler is created
+    // (their list is part of the file headers and is checked against existing files)
+ if (xml_tag_count(xmltask,"ComputationSet")!=1){
+    errorLaph("Must have one <ComputationSet> tag");}
+ XMLHandler xmlcmp(xmltask,"ComputationSet");
+ vector<string> insertion_gammas(GenPerambulatorHandler::parseInsertionGammas(xmlcmp));
+
+ // print banner and info-class summaries to stdout //
+
+ printLaph("\n");
+ printLaph(" ****************************************************************");
+ printLaph(" *                                                              *");
+ printLaph(" *   Laph Task: Compute the gen. quark perambulators            *");
+ printLaph(" *              and write to file                               *");
+ printLaph(" *                                                              *");
+ printLaph(" ****************************************************************\n");
+ printLaph(make_strf("\n%s\n",gaugeinfo.output()));
+ printLaph(make_strf("\n\nGluon Smearing:\n%s\n",gSmear.output()));
+ printLaph(make_strf("\n\nQuark Smearing:\n%s\n",qSmear.output()));
+ if (!smeared_quark_filestub.empty()){
+    printLaph(make_strf("SmearedQuarkFileStub: %s",smeared_quark_filestub));}
+ printLaph(make_str("\nQuarkAction:\n",quark.output()));
+ printLaph(make_str("\nInverter Info:\n",invinfo.output()));
+ printLaph("All spin components used");
+ if (extra_soln_check){
+    printLaph("Extra solution checks will be performed");}
+
+     // create handler
+ GenPerambulatorHandler Q(gaugeinfo,gSmear,qSmear,quark,files,
+                          smeared_quark_filestub,insertion_gammas,mode);
+
+    // read the set of computations (source/sink/insertion times, src eigvec indices)
+    // as well as the batching parameters
+ Q.setComputationSet(xmlcmp);
+
+     // set the inverter info
+
+ Q.setInverter(invinfo);
+ printLaph("Inverter initialized in GenPerambulatorHandler");
+ Q.outputSuffixMap();
+
+     // now do the computations!
+ StopWatch outer; outer.start();
+ Q.computeGenPerambulators(extra_soln_check,print_coeffs,report_gflops);
+
+ // stop timer and report total time + success to stdout //
+
+ outer.stop();
+ printLaph(make_strf("LAPH_GENER_PERAMBULATORS: total time = %g secs",
+           outer.getTimeInSeconds()));
+ printLaph("LAPH_GENER_PERAMBULATORS: ran successfully\n");
+} 
+
+
+
+// *****************************************************************************************
+// *                                                                                       *
 // *   Task to check the LapH quark perambulators previously computed and written to       *
 // *   file.  The input XML is expected to have the following  form:                       *
 // *                                                                                       *

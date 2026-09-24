@@ -184,6 +184,7 @@ Tasker::Tasker()
  TaskMap["SMEAR_GAUGE_FIELD"]=&doSmearGaugeField;
  TaskMap["SMEAR_QUARK_FIELD"]=&doSmearQuarkField;
  TaskMap["LAPH_QUARK_PERAMBULATORS"]=&doLaphQuarkPerambulators;
+ TaskMap["LAPH_GENER_PERAMBULATORS"]=&doLaphGenerPerambulators; //new gen. peramb. task
  TaskMap["LAPH_CHECK_PERAMBULATORS"]=&doLaphCheckPerambulators;
  TaskMap["LAPH_MERGE_PERAMBULATORS"]=&doLaphMergePerambulators;
 };

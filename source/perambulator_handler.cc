@@ -2,6 +2,11 @@
 #include "multi_compare.h"
 #include "stop_watch.h"
 #include "field_ops.h"
+#include <algorithm>  // std::find, std::sort, std::binary_search (GenPerambulatorHandler)
+
+#ifdef ARCH_PARALLEL
+#include <mpi.h>      // MPI_Allreduce in GenPerambulatorHandler::contractAndWrite
+#endif
 
 #if defined(USE_GSL_CBLAS)
 #include "gsl_cblas.h"
@@ -1485,6 +1490,1507 @@ void PerambulatorHandler::doACheck(const PerambComputation& pcomp, int src_spin,
 
 unique_ptr<QuarkSmearingHandler> PerambulatorHandler::qSmearHandler;
 unique_ptr<GaugeConfigurationHandler> PerambulatorHandler::gaugeHandler;
+
+// ***************************************************************
+
+
+
+// ****************************************************************************************
+// ****************************************************************************************
+// *                                                                                      *
+// *           GenPerambulatorHandler: generalized perambulators J_G(t_f,t,t_i)           *
+// *                                                                                      *
+// *   Most of the members below are duplicated from PerambulatorHandler (see above) so   *
+// *   that the perambulator code is left untouched.  See perambulator_handler.h for the  *
+// *   physics conventions and the file format.                                           *
+// *                                                                                      *
+// ****************************************************************************************
+// ****************************************************************************************
+
+
+   // ***************************************************************
+   // *                                                             *
+   // *   File-local helpers: Dirac matrices and time-slice access  *
+   // *                                                             *
+   // ***************************************************************
+
+    //  Basic Dirac matrices in the Dirac-Pauli basis (row-major, 16 entries).
+    //  These coincide with T gamma_DGR T^dag, where gamma_DGR are the DeGrand-Rossi
+    //  matrices of field_ops.cc (= chroma/QUDA) and T is the GR_to_DP transform used
+    //  both in field_ops.cc and in QUDA (DegrandRossiToDiracPaulBasis):
+    //     gamma_k = [[0, -i sigma_k], [i sigma_k, 0]],  gamma_4 = diag(1,1,-1,-1),
+    //     gamma_5 = gamma_4 gamma_1 gamma_2 gamma_3 = [[0,1],[1,0]]
+    //  "index" is 0 (identity), 1,2,3,4 (gamma_mu) or 5 (gamma_5)
+
+//returns the basic Dirac-Pauli matrix number `index` (0 = identity, 1-4 = gamma_mu, 5 = gamma_5)
+static GenPerambulatorHandler::SpinMatrix basic_dp_gamma(int index)
+{
+ const dcmplx I(0.0,1.0);
+ const dcmplx one(1.0,0.0);
+ GenPerambulatorHandler::SpinMatrix g(16,dcmplx(0.0,0.0));
+ auto el=[&g](int row, int col) -> dcmplx& {return g[4*row+col];};
+ if (index==0){
+    el(0,0)=one; el(1,1)=one; el(2,2)=one; el(3,3)=one;}
+ else if (index==1){
+    el(0,3)=-I; el(1,2)=-I; el(2,1)=I; el(3,0)=I;}
+ else if (index==2){
+    el(0,3)=-one; el(1,2)=one; el(2,1)=one; el(3,0)=-one;}
+ else if (index==3){
+    el(0,2)=-I; el(1,3)=I; el(2,0)=I; el(3,1)=-I;}
+ else if (index==4){
+    el(0,0)=one; el(1,1)=one; el(2,2)=-one; el(3,3)=-one;}
+ else if (index==5){
+    el(0,2)=one; el(1,3)=one; el(2,0)=one; el(3,1)=one;}
+ else{
+    errorLaph("invalid index in basic_dp_gamma");}
+ return g;
+}
+
+//returns the product of two 4x4 row-major spin matrices a*b
+static GenPerambulatorHandler::SpinMatrix spin_matrix_product(const GenPerambulatorHandler::SpinMatrix& a,
+                                                              const GenPerambulatorHandler::SpinMatrix& b)
+{
+ GenPerambulatorHandler::SpinMatrix c(16,dcmplx(0.0,0.0));
+ for (int i=0;i<4;++i)
+ for (int j=0;j<4;++j)
+ for (int k=0;k<4;++k){
+    c[4*i+j]+=a[4*i+k]*b[4*k+j];}
+ return c;
+}
+
+//maps one factor of a Dirac-matrix name to its basic index (0 = identity, 1-5 = gamma_mu/gamma_5);
+//returns -1 if the factor is not recognized
+static int gamma_factor_index(const string& factor)
+{
+ if ((factor=="1")||(factor=="identity")) return 0;
+ if ((factor=="gamma1")||(factor=="gammax")) return 1;
+ if ((factor=="gamma2")||(factor=="gammay")) return 2;
+ if ((factor=="gamma3")||(factor=="gammaz")) return 3;
+ if ((factor=="gamma4")||(factor=="gammat")||(factor=="gamma0")) return 4;
+ if (factor=="gamma5") return 5;
+ return -1;
+}
+
+    //  Even-odd layout of a local LattField: sites of parity p occupy the block
+    //  [p*loc_npsites, (p+1)*loc_npsites), and within the local time slice tloc
+    //  the sites of each parity are contiguous.  This returns the two contiguous
+    //  ranges [start1,start1+n1) and [start2,start2+n2) of time slice tloc
+    //  (same arithmetic as in make_source and getTimeSlicedInnerProducts).
+
+//computes the two contiguous (one per parity) site ranges of the local time slice `tloc`
+static void time_slice_site_ranges(int tloc, int& start1, int& n1, int& start2, int& n2)
+{
+ int loc_nsites=LayoutInfo::getRankLatticeNumSites();
+ int loc_npsites=loc_nsites/2;
+ int start_parity=LayoutInfo::getMyStartParity();
+ int tstride=LayoutInfo::getRankLattExtents()[0]*LayoutInfo::getRankLattExtents()[1]
+            *LayoutInfo::getRankLattExtents()[2];
+ int parshift=loc_npsites*((start_parity+tloc)%2);
+ start1=((tstride*tloc)/2) + parshift;
+ int stop1=((1+tstride*(tloc+1))/2) + parshift;
+ n1=stop1-start1;
+ parshift=loc_npsites*((start_parity+1+tloc)%2);
+ start2=((1+tstride*tloc)/2) + parshift;
+ int stop2=((tstride*(tloc+1))/2) + parshift;
+ n2=stop2-start2;
+}
+
+    //  Copies the local time slice "tloc" of the ColorSpinVector "field" into "out",
+    //  converting to double precision.  "out" must have room for
+    //  L = 12 * (local spatial volume) complex numbers; the sites are stored in the
+    //  order (parity-block 1, parity-block 2), each site as [spin][color].
+    //  The same ordering is used for all fields, so contractions over the slice
+    //  do not depend on it.
+
+//copies the local time slice `tloc` of the color-spin `field` into `out` (double precision)
+static void extract_time_slice(dcmplx* out, const LattField& field, int tloc)
+{
+ int start1,n1,start2,n2;
+ time_slice_site_ranges(tloc,start1,n1,start2,n2);
+ int nelem=field.elemsPerSite();
+ bool dp=(field.bytesPerWord()==sizeof(dcmplx));
+ if (dp){
+    const dcmplx* z=reinterpret_cast<const dcmplx*>(field.getDataConstPtr());
+    std::copy(z+size_t(start1)*nelem,z+size_t(start1+n1)*nelem,out);
+    std::copy(z+size_t(start2)*nelem,z+size_t(start2+n2)*nelem,out+size_t(n1)*nelem);}
+ else{
+    const fcmplx* z=reinterpret_cast<const fcmplx*>(field.getDataConstPtr());
+    const fcmplx* z1=z+size_t(start1)*nelem;
+    for (size_t k=0;k<size_t(n1)*nelem;++k) out[k]=dcmplx(z1[k].real(),z1[k].imag());
+    dcmplx* out2=out+size_t(n1)*nelem;
+    const fcmplx* z2=z+size_t(start2)*nelem;
+    for (size_t k=0;k<size_t(n2)*nelem;++k) out2[k]=dcmplx(z2[k].real(),z2[k].imag());}
+}
+
+//returns a compact string representation of a set of integers, e.g. "0-5 8 10-12"
+static string int_set_range_string(const set<int>& indices)
+{
+ string result;
+ if (indices.empty()) return result;
+ set<int>::const_iterator vt=indices.begin();
+ int rangestart=*vt; int rangestop=*vt+1; ++vt;
+ bool keep_going=true;
+ while (keep_going){
+    if ((vt!=indices.end())&&(rangestop==(*vt))){   // in a started range, increase rangestop
+       rangestop++; ++vt;}
+    else{                    // end of a range
+       if (rangestop==(rangestart+1)){             // only one in range
+          result+=make_string(rangestart);}
+       else{                                       // more than one in range
+          result+=make_string(rangestart)+"-"+make_string(rangestop-1);}
+       if (vt!=indices.end()){
+          rangestart=*vt; rangestop=rangestart+1;
+          result+=" "; ++vt;}
+       else{
+          keep_going=false;}}}
+ return result;
+}
+
+
+// *************************************************************************
+
+void GenPerambulatorHandler::GenRecordKey::output(XMLHandler& xmlw) const
+{
+ xmlw.set_root("RecordKey");
+ xmlw.put_child("SinkSpin",make_string(getSinkSpin()));
+ xmlw.put_child("InsertionTime",make_string(getInsertionTime()));
+ xmlw.put_child("SourceLaphEigvecIndex",make_string(getSourceLaphEigvecIndex()));
+ xmlw.put_child("GammaIndex",make_string(getGammaIndex()));
+}
+
+std::string GenPerambulatorHandler::GenRecordKey::output(int indent) const
+{
+ XMLHandler xmlout;
+ output(xmlout);
+ return xmlout.output(indent);
+}
+
+// *************************************************************************
+
+
+GenPerambulatorHandler::GenFileKey::GenFileKey(int in_srctime, int in_snktime, int in_srcspin)
+    : src_time(in_srctime), snk_time(in_snktime), src_spin(in_srcspin) {}
+
+GenPerambulatorHandler::GenFileKey::GenFileKey(XMLHandler& xmlr)
+{
+ try{
+    XMLHandler xmlf(xmlr,"FileKey");
+    xmlread(xmlf,"SourceTime",src_time,"GenPerambulatorHandler::GenFileKey");
+    xmlread(xmlf,"SinkTime",snk_time,"GenPerambulatorHandler::GenFileKey");
+    xmlread(xmlf,"SourceSpin",src_spin,"GenPerambulatorHandler::GenFileKey");}
+ catch(...){
+    errorLaph("Could not read GenPerambulatorHandler::GenFileKey");}
+}
+
+GenPerambulatorHandler::GenFileKey::GenFileKey(const GenFileKey& rhs)
+    : src_time(rhs.src_time), snk_time(rhs.snk_time), src_spin(rhs.src_spin) {}
+
+GenPerambulatorHandler::GenFileKey& GenPerambulatorHandler::GenFileKey::operator=(const GenFileKey& rhs)
+{
+ src_time=rhs.src_time;
+ snk_time=rhs.snk_time;
+ src_spin=rhs.src_spin;
+ return *this;
+}
+
+void GenPerambulatorHandler::GenFileKey::output(XMLHandler& xmlw) const
+{
+ xmlw.set_root("FileKey");
+ xmlw.put_child("SourceTime",make_string(src_time));
+ xmlw.put_child("SinkTime",make_string(snk_time));
+ xmlw.put_child("SourceSpin",make_string(src_spin));
+}
+
+std::string GenPerambulatorHandler::GenFileKey::output(int indent) const
+{
+ XMLHandler xmlout;
+ output(xmlout);
+ return xmlout.output(indent);
+}
+
+bool GenPerambulatorHandler::GenFileKey::operator<(const GenFileKey& rhs) const
+{
+ return multiLessThan(src_time,rhs.src_time,snk_time,rhs.snk_time,src_spin,rhs.src_spin);
+}
+
+bool GenPerambulatorHandler::GenFileKey::operator==(const GenFileKey& rhs) const
+{
+ return multiEqual(src_time,rhs.src_time,snk_time,rhs.snk_time,src_spin,rhs.src_spin);
+}
+
+bool GenPerambulatorHandler::GenFileKey::operator!=(const GenFileKey& rhs) const
+{
+ return multiNotEqual(src_time,rhs.src_time,snk_time,rhs.snk_time,src_spin,rhs.src_spin);
+}
+
+
+// *************************************************************************
+
+   // Dirac matrices //
+
+//returns the canonical form of a Dirac-matrix name (factors separated by single
+//spaces, aliases resolved, identity factors dropped unless the matrix is the identity)
+std::string GenPerambulatorHandler::canonicalGammaName(const std::string& name)
+{
+ istringstream iss(name);
+ string factor, result;
+ int nfactors=0;
+ while (iss >> factor){
+    nfactors++;
+    int index=gamma_factor_index(factor);
+    if (index<0){
+       errorLaph(make_strf("Invalid Dirac matrix factor '%s' in <Gamma>%s</Gamma>; allowed factors are "
+                 "1, gamma1, gamma2, gamma3, gamma4, gamma5, gammax, gammay, gammaz, gammat, gamma0",
+                 factor,name));}
+    if (index==0) continue;          // drop identity factors
+    if (!result.empty()) result+=" ";
+    result+="gamma"+make_string(index);}
+ if (nfactors==0){
+    errorLaph("Empty <Gamma> tag in <InsertionGammas>");}
+ if (result.empty()) result="1";
+ return result;
+}
+
+//returns the 4x4 Dirac-Pauli matrix (row-major) of the product of the factors in `name`, left to right
+GenPerambulatorHandler::SpinMatrix GenPerambulatorHandler::gammaMatrixFromName(const std::string& name)
+{
+ istringstream iss(canonicalGammaName(name));
+ string factor;
+ SpinMatrix result(basic_dp_gamma(0));
+ while (iss >> factor){
+    if (factor=="1") continue;
+    result=spin_matrix_product(result,basic_dp_gamma(gamma_factor_index(factor)));}
+ return result;
+}
+
+//reads and validates the <InsertionGammas> list in `xmlin`, returning canonical names
+std::vector<std::string> GenPerambulatorHandler::parseInsertionGammas(XMLHandler& xmlin)
+{
+ if (xml_tag_count(xmlin,"InsertionGammas")!=1){
+    errorLaph("Must have one <InsertionGammas> tag (in the <ComputationSet>)");}
+ XMLHandler xmlg(xmlin,"InsertionGammas");
+ list<XMLHandler> xmlgs(xmlg.find("Gamma"));
+ vector<string> names;
+ for (list<XMLHandler>::iterator it=xmlgs.begin();it!=xmlgs.end();++it){
+    string name;
+    xmlread(*it,"Gamma",name,"GenPerambulatorHandler::parseInsertionGammas");
+    string cname=canonicalGammaName(name);
+    if (std::find(names.begin(),names.end(),cname)!=names.end()){
+       errorLaph(make_strf("Repeated Dirac matrix '%s' in <InsertionGammas>",cname));}
+    names.push_back(cname);}
+ if (names.empty()){
+    errorLaph("No <Gamma> given in <InsertionGammas>");}
+ return names;
+}
+
+
+// *************************************************************************
+
+
+//initialize the class empty, and in ReadOnly mode
+GenPerambulatorHandler::GenPerambulatorHandler()
+          : uPtr(0), gSmearPtr(0), qSmearPtr(0), qactionPtr(0),
+            fPtr(0), invertPtr(0), mode(ReadOnly), preconditioner(0),
+            cachedSinkTime(-1), DHputPtr(0), DHgetPtr(0)  {}
+
+
+//initialize the class
+GenPerambulatorHandler::GenPerambulatorHandler(const GaugeConfigurationInfo& gaugeinfo,
+                                               const GluonSmearingInfo& gluonsmear,
+                                               const QuarkSmearingInfo& quarksmear,
+                                               const QuarkActionInfo& quark,
+                                               const FileListInfo& flist,
+                                               const string& smeared_quark_filestub,
+                                               const vector<string>& insertion_gammas,
+                                               Mode in_mode, const string& gauge_str)
+          : invertPtr(0), preconditioner(0), cachedSinkTime(-1), DHputPtr(0), DHgetPtr(0)
+{
+ set_info(gaugeinfo,gluonsmear,quarksmear,quark,flist,
+          smeared_quark_filestub,insertion_gammas,gauge_str,in_mode);
+}
+
+//clears the class, then initializes it
+void GenPerambulatorHandler::setInfo(const GaugeConfigurationInfo& gaugeinfo,
+                                     const GluonSmearingInfo& gluonsmear,
+                                     const QuarkSmearingInfo& quarksmear,
+                                     const QuarkActionInfo& quark,
+                                     const FileListInfo& flist,
+                                     const string& smeared_quark_filestub,
+                                     const vector<string>& insertion_gammas,
+                                     Mode in_mode, const string& gauge_str)
+{
+ clear();
+ set_info(gaugeinfo,gluonsmear,quarksmear,quark,flist,
+          smeared_quark_filestub,insertion_gammas,gauge_str,in_mode);
+}
+
+
+//initialize the class; throws an error if there is an allocation problem
+void GenPerambulatorHandler::set_info(const GaugeConfigurationInfo& gaugeinfo,
+                                      const GluonSmearingInfo& gluonsmear,
+                                      const QuarkSmearingInfo& quarksmear,
+                                      const QuarkActionInfo& quark,
+                                      const FileListInfo& flist,
+                                      const string& smeared_quark_filestub,
+                                      const vector<string>& insertion_gammas,
+                                      const string& gauge_str, Mode in_mode)
+{
+     // the Dirac matrices must be known before the data handlers are created,
+     // since these check the headers (including the gamma list) of existing files
+ if (insertion_gammas.empty()){
+    errorLaph("GenPerambulatorHandler requires at least one inserted Dirac matrix");}
+ gammaNames.clear(); gammaMats.clear();
+ for (uint g=0;g<insertion_gammas.size();++g){
+    gammaNames.push_back(canonicalGammaName(insertion_gammas[g]));
+    gammaMats.push_back(gammaMatrixFromName(insertion_gammas[g]));}
+ cachedSinkTime=-1;
+ cachedInsTimes.clear();
+ sinkSlices.clear();
+
+ try{
+    uPtr = new GaugeConfigurationInfo(gaugeinfo);
+    gSmearPtr = new GluonSmearingInfo(gluonsmear);
+    qSmearPtr = new QuarkSmearingInfo(quarksmear);
+    qactionPtr = new QuarkActionInfo(quark);
+    fPtr = new FileListInfo(flist);
+    mode = in_mode;
+    if (mode==Compute){
+       DHputPtr=new DataPutHandlerMF<GenPerambulatorHandler,GenFileKey,GenRecordKey,DataType>(
+                       *this,*fPtr,"Laph--QuarkGenPeramb","GenPerambulatorHandlerDataFile");}
+    if (mode==ReadOnly){
+       DHgetPtr=new DataGetHandlerMF<GenPerambulatorHandler,GenFileKey,GenRecordKey,DataType>(
+                    *this,*fPtr,"Laph--QuarkGenPeramb","GenPerambulatorHandlerDataFile",true);}}
+ catch(const std::exception& xp){
+    errorLaph(make_strf("allocation problem in GenPerambulatorHandler: %s",xp.what()));}
+
+ if (mode==Compute){
+    connectGaugeConfigurationHandler();
+    connectQuarkSmearingHandler(smeared_quark_filestub);}
+}
+
+
+//clears the class
+GenPerambulatorHandler::~GenPerambulatorHandler()
+{
+ clear();
+}
+
+
+//clears the class
+void GenPerambulatorHandler::clear()
+{
+ try{
+    delete uPtr;
+    delete gSmearPtr;
+    delete qSmearPtr;
+    delete qactionPtr;
+    if (QudaInfo::clover_on_device){
+       freeCloverQuda();
+       QudaInfo::clover_on_device=false;}  // delete clover in case next task uses different kappa
+    delete fPtr;
+    delete invertPtr;
+    if (preconditioner){
+       destroyMultigridQuda(preconditioner);}
+    clearComputationSet();}
+ catch(const std::exception& xp){
+    errorLaph("abort");}
+ uPtr=0;
+ gSmearPtr=0;
+ qSmearPtr=0;
+ qactionPtr=0;
+ fPtr=0;
+ invertPtr=0;
+ mode=ReadOnly;
+ preconditioner=0;
+ gammaNames.clear();
+ gammaMats.clear();
+ cachedSinkTime=-1;
+ cachedInsTimes.clear();
+ sinkSlices.clear();
+ disconnectGaugeConfigurationHandler();
+ disconnectQuarkSmearingHandler();
+ delete DHgetPtr; DHgetPtr=0;
+ delete DHputPtr; DHputPtr=0;
+}
+
+
+  // ********************************
+  // *
+  // *    sub-handler connections  (private)
+  // *
+  // ********************************
+
+//sets the gauge configuration handler if unset; throws an error if there is an allocation problem
+void GenPerambulatorHandler::connectGaugeConfigurationHandler()
+{
+ if (gaugeHandler.get()==0){
+    try{
+       gaugeHandler.reset(new GaugeConfigurationHandler(*uPtr));}
+    catch(const std::exception& xp){
+       errorLaph("allocation problem in GenPerambulatorHandler::connectGaugeConfigurationHandler");}}
+}
+
+//resets the data in the gauge configuration handler; throws an error if the delete is not successful
+void GenPerambulatorHandler::disconnectGaugeConfigurationHandler()
+{
+ try{ gaugeHandler.reset();}
+ catch(const std::exception& xp){
+    errorLaph("delete problem in GenPerambulatorHandler::disconnectGaugeConfigurationHandler");}
+}
+
+//sets the quark smearing handler if unset; throws an error if there is an allocation problem
+void GenPerambulatorHandler::connectQuarkSmearingHandler(const string& smeared_quark_filestub)
+{
+ if (qSmearHandler.get()==0){
+    try{
+       qSmearHandler.reset(new QuarkSmearingHandler(*gSmearPtr,*uPtr,*qSmearPtr,
+                                                    smeared_quark_filestub));}
+    catch(const std::exception& xp){
+       errorLaph("allocation problem in GenPerambulatorHandler::connectQuarkSmearingHandler");}}
+}
+
+//resets the data in the quark smearing handler; throws an error if the delete is not successful
+void GenPerambulatorHandler::disconnectQuarkSmearingHandler()
+{
+ try{ qSmearHandler.reset();}
+ catch(const std::exception& xp){
+    errorLaph("delete problem in GenPerambulatorHandler::disconnectQuarkSmearingHandler");}
+}
+
+
+//stores a pointer to `invinfo` in the class and sets up the QUDA invert parameters;
+//throws an error unless in Compute mode, if the class is uninitialized, if there
+//is an allocation error, or if the Dirac-Pauli basis is not in use
+void GenPerambulatorHandler::setInverter(const InverterInfo& invinfo)
+{
+ if (mode!=Compute){
+    errorLaph("Cannot setInverter in GenPerambulatorHandler unless in compute mode");}
+ if (!isInfoSet()){
+    errorLaph("Cannot setInverter in GenPerambulatorHandler unless info is set");}
+ try{
+    delete invertPtr;
+    invertPtr = new InverterInfo(invinfo);
+    }
+ catch(const std::exception& xp){
+    errorLaph("allocation error in GenPerambulatorHandler::setInverter");}
+
+     // set up the inverter params for quda
+ invertPtr->setQudaInvertParam(quda_inv_param,*qactionPtr);
+
+     // check that Dirac-Pauli basis is used (the gamma_5 trick and the
+     // Dirac matrices of the insertion assume it)
+ if (quda_inv_param.gamma_basis!=QUDA_DIRAC_PAULI_GAMMA_BASIS){
+    errorQuda("The Dirac-Pauli basis must be used");}
+}
+
+//return a reference to the `InverterInfo` class instance stored in the class; throws an error if the inverter is not set
+const InverterInfo& GenPerambulatorHandler::getInverterInfo() const
+{
+ if (invertPtr==0){
+    errorLaph("error in GenPerambulatorHandler: must setInverter before calling getInverterInfo");}
+ return *invertPtr;
+}
+
+
+//clears the list with the info regarding the individual computations
+void GenPerambulatorHandler::clearComputationSet()
+{
+ genComps.computations.clear();
+}
+
+
+//initialize the class attribute containing the computations to perform `genComps`, from `xmlin`;
+//throws an error if not in compute mode, if the class is uninitialized or if `xmlin` lacks info
+void GenPerambulatorHandler::setComputationSet(const XMLHandler& xmlin)
+{
+
+ // Initialization and input check //
+
+ if (mode!=Compute){
+    errorLaph("Cannot setComputationSet in GenPerambulatorHandler unless in compute mode");}
+ if (!isInfoSet()){
+    errorLaph("Cannot setComputationSet in GenPerambulatorHandler unless info is set");}
+ XMLHandler xmlrdr(xmlin);
+ if (!genComps.computations.empty()) genComps.computations.clear();
+ uint Textent = uPtr->getTimeExtent();
+ uint nEigs = qSmearPtr->getNumberOfLaplacianEigenvectors();
+ const uint Nspin = 4;
+ if (xml_tag_count(xmlrdr,"ComputationSet")!=1){
+    errorLaph("Cannot setComputationSet in GenPerambulatorHandler since no <ComputationSet> tag");}
+
+ // Reading of info shared across different computations //
+
+ XMLHandler xmlrd(xmlrdr,"ComputationSet");
+ string multisrc_reply="yes";
+ xmlreadif(xmlrd,"UseMultiSrcInverter",multisrc_reply,"LAPH_GENER_PERAMBULATORS");
+ if ((multisrc_reply=="YES")||(multisrc_reply=="Y")||(multisrc_reply=="Yes")||(multisrc_reply=="y")){
+    multisrc_reply="yes";}
+ if (multisrc_reply!="yes") multisrc_reply="no";
+ uint nSinkLaphBatch;
+ xmlread(xmlrd,"NumSinksBeforeProject",nSinkLaphBatch,"LAPH_GENER_PERAMBULATORS");
+ if ((nSinkLaphBatch > nEigs*Nspin) || (nSinkLaphBatch == 0)){
+    errorLaph(make_strf("Invalid value %d for <NumSinksBeforeProject>: must be between 1 and nEigs*Nspin=%d",
+              nSinkLaphBatch,nEigs*Nspin));}
+ if ((xml_tag_count(xmlrd,"NumSinksInProjectBatch")>0)||(xml_tag_count(xmlrd,"NumEigsInProjectBatch")>0)){
+    printLaph("Note: <NumSinksInProjectBatch> and <NumEigsInProjectBatch> are ignored for generalized perambulators");}
+ genComps.nSinkLaphBatch=nSinkLaphBatch;
+ genComps.useMultiSrcInverter=(multisrc_reply=="yes")?true:false;
+
+     // if the Dirac matrices are also given here, they must agree with those of the handler
+ if (xml_tag_count(xmlrd,"InsertionGammas")==1){
+    vector<string> gnames(parseInsertionGammas(xmlrd));
+    if (gnames!=gammaNames){
+       errorLaph("<InsertionGammas> in <ComputationSet> differ from those given to the GenPerambulatorHandler");}}
+
+ // Reading of the times and eigenvec indices for the different computations //
+
+ list<XMLHandler> xmlcs(xmlrd.find("Computation"));
+ for (list<XMLHandler>::iterator it=xmlcs.begin();it!=xmlcs.end();++it){
+
+       // source and sink times
+    int source_time, sink_time;
+    xmlread(*it,"SourceTime",source_time,"LAPH_GENER_PERAMBULATORS");
+    if ((source_time<0)||(source_time>=int(Textent))){
+       errorLaph(make_strf("Invalid source time %d",source_time));}
+    xmlread(*it,"SinkTime",sink_time,"LAPH_GENER_PERAMBULATORS");
+    if ((sink_time<0)||(sink_time>=int(Textent))){
+       errorLaph(make_strf("Invalid sink time %d",sink_time));}
+
+       // insertion times (required): explicit list or inclusive range
+    set<int> instimes;
+    if (xml_tag_count(*it,"InsertionTimes")==1){
+       vector<int> tins;
+       xmlread(*it,"InsertionTimes",tins,"LAPH_GENER_PERAMBULATORS");
+       for (int k=0;k<int(tins.size());++k){
+          if ((tins[k]<0)||(tins[k]>=int(Textent))){
+             errorLaph(make_strf("Invalid insertion time %d",tins[k]));}
+          instimes.insert(tins[k]);}}
+    else if (  (xml_tag_count(*it,"InsertionTimeMin")==1)
+             &&(xml_tag_count(*it,"InsertionTimeMax")==1)){
+       int tmin=-1, tmax=-1;
+       xmlread(*it,"InsertionTimeMin",tmin,"LAPH_GENER_PERAMBULATORS");
+       xmlread(*it,"InsertionTimeMax",tmax,"LAPH_GENER_PERAMBULATORS");
+       if ((tmin<0)||(tmax>=int(Textent))||(tmax<tmin)){
+          errorLaph(make_strf("Invalid insertion time range %d-%d",tmin,tmax));}
+       for (int t=tmin;t<=tmax;++t){
+          instimes.insert(t);}}
+    else{
+       errorLaph("Each <Computation> needs <InsertionTimes> or <InsertionTimeMin>/<InsertionTimeMax>");}
+    if (instimes.empty()){
+       errorLaph("Empty insertion times set");}
+
+       // source laph eigvec indices (same as for the ordinary perambulators)
+    set<int> srcev_indices;
+    if (xml_tag_count(*it,"SourceLaphEigvecIndices")==1){
+       vector<int> srcev_inds;
+       xmlread(*it,"SourceLaphEigvecIndices",srcev_inds,"LAPH_GENER_PERAMBULATORS");
+       for (int k=0;k<int(srcev_inds.size());++k){
+          if ((srcev_inds[k]<0)||(srcev_inds[k]>=int(nEigs))){
+             errorLaph(make_strf("Invalid src laph eigvec index %d",srcev_inds[k]));}
+       srcev_indices.insert(srcev_inds[k]);}}
+    else if (  (xml_tag_count(*it,"SourceLaphEigvecIndexMin")==1)
+             &&(xml_tag_count(*it,"SourceLaphEigvecIndexMax")==1)){
+       int sevmin=-1, sevmax=-1;
+       xmlread(*it,"SourceLaphEigvecIndexMin",sevmin,"LAPH_GENER_PERAMBULATORS");
+       xmlread(*it,"SourceLaphEigvecIndexMax",sevmax,"LAPH_GENER_PERAMBULATORS");
+       if (sevmin<0) sevmin=0;
+       if (sevmax>=int(nEigs)) sevmax=nEigs-1;
+       if (sevmax<sevmin) sevmax=sevmin;
+       for (int ev=sevmin;ev<=sevmax;++ev){
+          srcev_indices.insert(ev);}}
+    else{
+       for (int ev=0;ev<int(nEigs);++ev){
+          srcev_indices.insert(ev);}}
+    if (srcev_indices.empty()){
+       errorLaph("Empty src laph eigvec indices set");}
+    genComps.computations.push_back(
+          GenPerambComputation(source_time,sink_time,vector<int>(instimes.begin(),instimes.end()),
+                               srcev_indices));}
+
+ // Print computation info to stdout //
+
+ double vol3=double(LayoutInfo::getLattExtents()[0])*double(LayoutInfo::getLattExtents()[1])
+            *double(LayoutInfo::getLattExtents()[2]);
+ printLaph("\nLAPH_GENER_PERAMBULATORS computations:\n");
+ printLaph(make_strf("  NumSinksBeforeProject = %d",genComps.nSinkLaphBatch));
+ printLaph(make_strf("    UseMultiSrcInverter = %s\n",multisrc_reply));
+ printLaph(" Inserted Dirac matrices (gamma index: name):");
+ for (uint g=0;g<gammaNames.size();++g){
+    printLaph(make_strf("   %d: %s",g,gammaNames[g]));}
+ printLaph(make_strf("\n Number of computations = %d",genComps.computations.size()));
+ int count=0;
+ for (list<GenPerambComputation>::const_iterator it=genComps.computations.begin();
+      it!=genComps.computations.end();count++,it++){
+    XMLHandler xmlout("Computation");
+    xmlout.put_child("SourceTime",make_string(it->src_time));
+    xmlout.put_child("SinkTime",make_string(it->snk_time));
+    set<int> tins(it->ins_times.begin(),it->ins_times.end());
+    xmlout.put_child("InsertionTimes",int_set_range_string(tins));
+    xmlout.put_child("SourceLaphEigvecIndices",int_set_range_string(it->src_lapheigvec_indices));
+    printLaph(make_strf("\nComputation %d:",count));
+    printLaph(make_strf("%s",xmlout.output()));
+    double sinkmem=16.0*12.0*vol3*double(it->ins_times.size())*double(Nspin*nEigs)/1.0e9;
+    printLaph(make_strf(" Sink-leg memory for this computation (summed over all ranks) = %g GB",sinkmem));}
+ printLaph("\n");
+}
+
+
+//if the class is initialised, writes the FileMap to `xmlout`
+void GenPerambulatorHandler::getFileMap(XMLHandler& xmlout) const
+{
+ if (isInfoSet()&&(DHputPtr!=0)) DHputPtr->getFileMap(xmlout);
+}
+
+//returns the suffix map of type <int, GenFileKey>
+map<int,GenPerambulatorHandler::GenFileKey> GenPerambulatorHandler::getSuffixMap() const
+{
+ check_info_set("getSuffixMap");
+ if (mode!=ReadOnly){
+    return DHputPtr->getSuffixMap();}
+ else{
+    return DHgetPtr->getSuffixMap();}
+}
+
+
+//prints the suffix map to stdout
+void GenPerambulatorHandler::outputSuffixMap()
+{
+ check_info_set("getSuffixMap");
+ map<int,GenPerambulatorHandler::GenFileKey> suffixmap=getSuffixMap();
+ printLaph("\nSuffix map:");
+ for (map<int,GenPerambulatorHandler::GenFileKey>::const_iterator it=suffixmap.begin();
+      it!=suffixmap.end();++it){
+    printLaph(make_strf("suffix  %d:  source time = %d  sink time = %d  source spin = %d",
+               it->first,it->second.src_time,it->second.snk_time,it->second.src_spin));}
+ printLaph("\n");
+}
+
+
+//writes the suffix map to `xmlout`
+void GenPerambulatorHandler::outputSuffixMap(XMLHandler& xmlout)
+{
+ check_info_set("getSuffixMap");
+ map<int,GenPerambulatorHandler::GenFileKey> suffixmap=getSuffixMap();
+ xmlout.set_root("SuffixMap");
+ for (map<int,GenPerambulatorHandler::GenFileKey>::const_iterator it=suffixmap.begin();
+      it!=suffixmap.end();++it){
+    XMLHandler xmltmp;
+    xmltmp.set_root("Suffix");
+    xmltmp.put_child("Index",make_string(it->first));
+    xmltmp.put_child("SourceTime",make_string(it->second.src_time));
+    xmltmp.put_child("SinkTime",make_string(it->second.snk_time));
+    xmltmp.put_child("SourceSpin",make_string(it->second.src_spin));
+    xmlout.put_child(xmltmp);}
+}
+
+
+//return true if the essential class pointers to data have been set
+bool GenPerambulatorHandler::isInfoSet() const
+{
+ return ((uPtr!=0)&&(gSmearPtr!=0)&&(qSmearPtr!=0)&&(fPtr!=0)
+        &&(qactionPtr!=0)&&(!gammaNames.empty()));
+}
+
+
+//throws an error if the class is not initialised; `name` flags the position in the code
+void GenPerambulatorHandler::check_info_set(const string& name) const
+{
+ if (!isInfoSet()){
+    errorLaph(make_strf("error in GenPerambulatorHandler: must setInfo before calling %s",name));}
+}
+
+
+//return a reference to the gauge configuration info object in the class
+const GaugeConfigurationInfo& GenPerambulatorHandler::getGaugeConfigurationInfo() const
+{
+ check_info_set("getGaugeConfigurationInfo");
+ return *uPtr;
+}
+
+//return a reference to the gluon smearing info object in the class
+const GluonSmearingInfo& GenPerambulatorHandler::getGluonSmearingInfo() const
+{
+ check_info_set("getGluonSmearingInfo");
+ return *gSmearPtr;
+}
+
+//return a reference to the quark smearing info object in the class
+const QuarkSmearingInfo& GenPerambulatorHandler::getQuarkSmearingInfo() const
+{
+ check_info_set("getQuarkSmearingInfo");
+ return *qSmearPtr;
+}
+
+//return a reference to the quark action info object in the class
+const QuarkActionInfo& GenPerambulatorHandler::getQuarkActionInfo() const
+{
+ check_info_set("getQuarkActionInfo");
+ return *qactionPtr;
+}
+
+//return a reference to the `FileListInfo` class instance with the results handled by the class
+const FileListInfo& GenPerambulatorHandler::getFileListInfo() const
+{
+ check_info_set("getFileListInfo");
+ return *fPtr;
+}
+
+//return the (canonical) names of the inserted Dirac matrices, in gamma-index order
+const std::vector<std::string>& GenPerambulatorHandler::getInsertionGammaNames() const
+{
+ check_info_set("getInsertionGammaNames");
+ return gammaNames;
+}
+
+//return the number of Laph eigenvectors
+uint GenPerambulatorHandler::getNumberOfLaplacianEigenvectors() const
+{
+ return qSmearPtr->getNumberOfLaplacianEigenvectors();
+}
+
+//return the temporal extent of the lattice
+int GenPerambulatorHandler::getTimeExtent() const
+{
+ check_info_set("getTimeExtent");
+ return uPtr->getTimeExtent();
+}
+
+
+//writes the <InsertionGammas> block to `xmlout`: for each Dirac matrix its index, canonical
+//name and 4x4 DP matrix (row-major, "re im" pairs; row = sink-side spin, column = source-side spin)
+void GenPerambulatorHandler::outputInsertionGammas(XMLHandler& xmlout) const
+{
+ xmlout.set_root("InsertionGammas");
+ xmlout.put_child("NumGammas",make_string(int(gammaNames.size())));
+ for (uint g=0;g<gammaNames.size();++g){
+    XMLHandler xmlg;
+    xmlg.set_root("Gamma");
+    xmlg.put_child("Index",make_string(int(g)));
+    xmlg.put_child("Name",gammaNames[g]);
+    string mat;
+    for (int k=0;k<16;++k){
+       if (k>0) mat+=" ";
+       mat+=make_strf("%g %g",real(gammaMats[g][k]),imag(gammaMats[g][k]));}
+    xmlg.put_child("Matrix",mat);
+    xmlout.put_child(xmlg);}
+}
+
+
+//fills `xmlout`, with all the parameters relevant for the generalized perambulator, as a canonical data-file header block
+void GenPerambulatorHandler::getHeader(XMLHandler& xmlout) const
+{
+ check_info_set("getHeader");
+ xmlout.set_root("GenPerambulatorHandlerDataFile");
+ XMLHandler xmltmp;
+ uPtr->output(xmltmp); xmlout.put_child(xmltmp);
+ gSmearPtr->output(xmltmp); xmlout.put_child(xmltmp);
+ qSmearPtr->output(xmltmp); xmlout.put_child(xmltmp);
+ qactionPtr->output(xmltmp); xmlout.put_child(xmltmp);
+ xmlout.put_child("NumSpinComponents",make_string(4));
+ outputInsertionGammas(xmltmp); xmlout.put_child(xmltmp);
+}
+
+
+//returns true if the header in `xmlin` matches the class attributes (including
+//the list of inserted Dirac matrices); `suffix` is unused
+bool GenPerambulatorHandler::checkHeader(XMLHandler& xmlin, int suffix)
+{
+ check_info_set("checkHeader");
+ XMLHandler xml_in(xmlin);
+ if (xml_tag_count(xml_in,"GenPerambulatorHandlerDataFile")!=1) return false;
+ XMLHandler xmlr(xml_in,"GenPerambulatorHandlerDataFile");
+ try {
+    GaugeConfigurationInfo gauge_check(xmlr);
+    GluonSmearingInfo gsmear_check(xmlr);
+    QuarkSmearingInfo qsmear_check(xmlr);
+    uint numspin;
+    xmlread(xmlr,"NumSpinComponents", numspin, "GenPerambulatorHandler");
+    QuarkActionInfo qaction_check(xmlr);
+    uPtr->checkEqual(gauge_check);
+    gSmearPtr->checkEqual(gsmear_check);
+    qSmearPtr->checkEqual(qsmear_check);
+    if (numspin!=4){
+       throw(std::invalid_argument("GenPerambulator checkEqual failed...NumSpinComponents mismatch"));}
+    qactionPtr->checkEqual(qaction_check);
+       // the gamma index stored in the record keys refers to this list
+    XMLHandler xmlg(xmlr,"InsertionGammas");
+    list<XMLHandler> xmlgs(xmlg.find("Gamma"));
+    vector<string> names;
+    for (list<XMLHandler>::iterator it=xmlgs.begin();it!=xmlgs.end();++it){
+       string name;
+       xmlread(*it,"Name",name,"GenPerambulatorHandler");
+       names.push_back(canonicalGammaName(name));}
+    if (names!=gammaNames){
+       throw(std::invalid_argument("GenPerambulator checkEqual failed...InsertionGammas mismatch"));}}
+ catch(const exception& xp){ return false;}
+ return true;
+}
+
+//writes the per-file XML header block to `xmlout`, including all common parameters plus
+//the GenFileKey (src_time, snk_time, src_spin) from `fkey`; the `suffix` parameter is unused
+void GenPerambulatorHandler::writeHeader(XMLHandler& xmlout,
+                                         const GenPerambulatorHandler::GenFileKey& fkey,
+                                         int suffix)
+{
+ check_info_set("writeHeader");
+ xmlout.set_root("GenPerambulatorHandlerDataFile");
+ XMLHandler xmltmp;
+ uPtr->output(xmltmp); xmlout.put_child(xmltmp);
+ gSmearPtr->output(xmltmp); xmlout.put_child(xmltmp);
+ qSmearPtr->output(xmltmp); xmlout.put_child(xmltmp);
+ qactionPtr->output(xmltmp); xmlout.put_child(xmltmp);
+ fkey.output(xmltmp); xmlout.put_child(xmltmp);
+ xmlout.put_child("NumSpinComponents",make_string(4));
+ outputInsertionGammas(xmltmp); xmlout.put_child(xmltmp);
+}
+
+ // ************************************************************************************
+
+
+//initializes the GCR_MULTIGRID solver in QUDA; returns true if successful, false if a different solver was specified;
+//throws an error unless in Compute mode, if the class is uninitialized, or if the multigrid parameters are not configured
+bool GenPerambulatorHandler::setUpPreconditioning(QudaInvertParam& invParam)
+{
+ if (mode!=Compute){
+    errorLaph("Cannot setUpPreconditioning in GenPerambulatorHandler unless in compute mode");}
+ if (!isInfoSet()){
+    errorLaph("Cannot setUpPreconditioning in GenPerambulatorHandler unless info is set");}
+ if (invertPtr->getName()=="GCR_MULTIGRID"){
+    if (invertPtr->QudaMGInfoPtr){
+       if (preconditioner){
+          destroyMultigridQuda(preconditioner);}
+       printLaph("Initializing the fabulous Multigrid preconditioner!");
+       preconditioner=newMultigridQuda(&invertPtr->QudaMGInfoPtr->mg_param);
+       invParam.preconditioner=preconditioner;
+       return true;}
+    else{
+       throw(std::invalid_argument("setUpPreconditioning failed since invParam not set"));}}
+ return false;
+}
+
+
+ // ************************************************************************************
+
+    //  Generalized perambulator computation: for each computation (t_i, t_f,
+    //  insertion times, source eigvec set) do the sink-leg inversions from t_f
+    //  (if needed), the source-leg inversions from t_i, and the contractions
+    //  on the insertion time slices for all requested Dirac matrices.
+
+
+//executes the full generalized perambulator computation for all entries in the computation set;
+//verifies solutions if `extra_soln_check`, prints matrix elements to stdout if `print_coeffs`,
+//reports QUDA inversion throughput in Gflop/s if `report_gflops`
+void GenPerambulatorHandler::computeGenPerambulators(bool extra_soln_check, bool print_coeffs,
+                                                     bool report_gflops)
+{
+
+ //// Check correct initialization ////
+
+ if ((!isInfoSet())||(invertPtr==0)||(mode!=Compute)){
+    errorLaph(make_str("cannot computeGenPerambulators in GenPerambulatorHandler until info ",
+              "and inverter set and in compute mode"));}
+ StopWatch totaltime; totaltime.start();
+
+     // check temporal boundary conditions in InverterInfo and GaugeConfigurationInfo
+     // are the same
+ bool tbc1=qactionPtr->isFermionTimeBCAntiPeriodic();
+ bool tbc2=uPtr->isFermionTimeBCAntiPeriodic();
+ if (tbc1!=tbc2){
+    errorLaph("Inconsistent fermion time boundary conditions in QuarkActionInfo and GaugeConfigurationInfo",true);}
+
+ //// General setup and load to host ////
+
+     // load the gauge configuration onto host and device
+ StopWatch rolex; rolex.start();
+ gaugeHandler->setData();
+ XMLHandler gauge_xmlinfo;
+ gaugeHandler->getXMLInfo(gauge_xmlinfo);
+ printLaph("XML info for the gauge configuration:");
+ printLaph(make_strf("%s\n",gauge_xmlinfo.output()));
+ gaugeHandler->copyDataToDevice();
+ rolex.stop();
+ double grtime=rolex.getTimeInSeconds();
+ printLaph("...gauge configuration loaded on host and device");
+ printLaph(make_str(" time to load gauge configuration was ",grtime," seconds"));
+
+     // load the clover term if needed
+ double clovertime=0.0;
+ if (quda_inv_param.dslash_type == QUDA_CLOVER_WILSON_DSLASH){
+    if (!QudaInfo::clover_on_device){
+       rolex.reset(); rolex.start();
+       loadCloverQuda(NULL, NULL, &quda_inv_param);  // allocates space for and compute clover field
+       printLaph("...clover term set up and loaded on device");
+       printLaph("...clover term should be positive-definite, then clover inverse calculated using Cholesky");
+       rolex.stop();
+       clovertime=rolex.getTimeInSeconds();
+       printLaph(make_str(" Time to set up clover term was ",clovertime," seconds"));
+       QudaInfo::clover_on_device=true;}}
+
+     // load the LapH eigenvectors onto host, store pointers
+ rolex.reset(); rolex.start();
+ int nEigs = qSmearPtr->getNumberOfLaplacianEigenvectors();
+ if (!qSmearHandler->queryLaphEigenvectors()){
+    errorLaph("Could not load the LapH eigenvectors--computation cannot continue");}
+ const vector<LattField>& laphevs(qSmearHandler->getLaphEigenvectors());
+ vector<void*> evList(nEigs);
+ for (int n=0;n<nEigs;n++){
+    evList[n] = (void*)(laphevs[n].getDataConstPtr());}
+ rolex.stop();
+ double evreadtime=rolex.getTimeInSeconds();
+ printLaph(make_str("All Laph eigvecs read in ",evreadtime," seconds\n"));
+
+    // set up any preconditioning in the inverter
+ double precondtime=0.0;
+ rolex.reset(); rolex.start();
+ bool precond=setUpPreconditioning(quda_inv_param);
+ rolex.stop();
+ precondtime=rolex.getTimeInSeconds();
+ if (precond){
+    printLaph(make_str(" Time to set up inverter preconditioner was ",precondtime," seconds"));}
+
+ GenTimers timers;
+ int count=0;
+ int ncomp=genComps.computations.size();
+ cachedSinkTime=-1; cachedInsTimes.clear(); sinkSlices.clear();
+
+ //// Loop over the different generalized perambulator computations ////
+
+ for (list<GenPerambComputation>::const_iterator it=genComps.computations.begin();
+      it!=genComps.computations.end();count++,it++){
+    printLaph("\n\n *************************************************************");
+    printLaph(make_strf(" *\n *  Now starting computation %d (with %d as last):",
+               count,ncomp-1));
+    printLaph(" *");
+    printLaph(" *************************************************************");
+
+    computeGenPerambulators(*it,evList,print_coeffs,extra_soln_check,report_gflops,timers);
+    }
+
+    // release the sink-leg cache
+ cachedSinkTime=-1; cachedInsTimes.clear(); sinkSlices.clear();
+
+ //// Info print to stdout ////
+
+ totaltime.stop();
+ printLaph("\n\n");
+ printLaph("computeGenPerambulators: ran successfully");
+ printLaph(make_str("                       Total time = ",totaltime.getTimeInSeconds()," seconds"));
+ printLaph(make_str(" Time to load gauge configuration = ",grtime," seconds"));
+ printLaph(make_str("            LapH eigvec read time = ",evreadtime," seconds"));
+ if (quda_inv_param.dslash_type == QUDA_CLOVER_WILSON_DSLASH){
+    printLaph(make_str("       Time to set up clover term = ",clovertime," seconds"));}
+ printLaph(make_str("         Total source set up time = ",timers.makesrc," seconds"));
+ if (precond){
+    printLaph(make_str("     Inverter preconditioner time = ",precondtime," seconds"));}
+ printLaph(make_str("           Total time in inverter = ",timers.inv," seconds"));
+ printLaph(make_str("  Time slice extraction time      = ",timers.extract," seconds"));
+ printLaph(make_str("  Contraction (incl. MPI) time    = ",timers.contract," seconds"));
+ printLaph(make_str("          Total file writing time = ",timers.write," seconds\n\n"));
+}
+
+
+//inverts the first `nSinks` sources of `srcBatchData` into `sinkBatchData`, with the
+//multi-source (invertMultiSrcQuda) or single-source (invertQuda) inverter;
+//converged[i] is set to true for the solutions that can be used
+void GenPerambulatorHandler::solveBatch(vector<LattField>& srcBatchData, vector<LattField>& sinkBatchData,
+                                        int nSinks, bool extra_soln_check, bool report_gflops,
+                                        vector<bool>& converged, GenTimers& timers)
+{
+ converged.assign(nSinks,false);
+ if (nSinks<=0) return;
+ StopWatch bulova;
+
+ if (genComps.useMultiSrcInverter){
+
+    // Multi-source inversion (duplicated from PerambulatorHandler::computePerambulatorsMS) //
+
+    vector<void*> sinkList(nSinks);
+    vector<void*> srcList(nSinks);
+    for (int iSink=0;iSink<nSinks;++iSink){
+       sinkList[iSink] = (void*)(sinkBatchData[iSink].getDataPtr());
+       srcList[iSink] = (void*)(srcBatchData[iSink].getDataPtr());}
+    bulova.start();
+    quda_inv_param.num_src=nSinks;
+
+    //
+    // ! -> where the inversion is actually performed: call to QUDA solver invertMultiSrcQuda
+    //
+    invertMultiSrcQuda(sinkList.data(), srcList.data(), &quda_inv_param);
+
+    bulova.stop();
+    double addinvtime=bulova.getTimeInSeconds();
+    timers.inv+=addinvtime;
+    printLaph(make_strf("Inversions done:  number of iterations = %d",quda_inv_param.iter));
+    printLaph(make_str(" Time for ",nSinks," inversions was ",addinvtime," seconds"));
+    if (report_gflops) printLaph(make_strf("Multi-source inversion speed was %g gflops",quda_inv_param.gflops));
+    bool somefail=false;
+    if (!((quda_inv_param.iter>0)&&(quda_inv_param.iter<int(invertPtr->getMaxIterations())))){
+       printLaph("\n\nSome inversions in this batch FAILED to converge before max iteration reached");
+       somefail=true;}
+    for (int iSink=0;iSink<nSinks;++iSink){
+       printLaph(make_strf(" Residual for src %d = %g",iSink,quda_inv_param.true_res[iSink]));
+       if ((somefail)&&(quda_inv_param.true_res[iSink]>quda_inv_param.tol)){
+          printLaph("    This inversion failed to reach required tolerance");}
+       else{
+          converged[iSink]=true;}}}
+
+ else{
+
+    // Single-source inversions (duplicated from PerambulatorHandler::computePerambulatorsSS) //
+
+    quda_inv_param.num_src=1;
+    for (int iSink=0;iSink<nSinks;++iSink){
+       void *spinor_src = (void*)(srcBatchData[iSink].getDataPtr());
+       void *spinor_snk = (void*)(sinkBatchData[iSink].getDataPtr());
+       bulova.reset(); bulova.start();
+
+       //
+       // ! -> where the inversion is actually performed: call to QUDA solver invertQuda
+       //
+       invertQuda(spinor_snk, spinor_src, &quda_inv_param);
+
+       bulova.stop();
+       double addinvtime=bulova.getTimeInSeconds();
+       timers.inv+=addinvtime;
+       printLaph(make_strf("Inversion done:  number of iterations = %d",quda_inv_param.iter));
+       printLaph(make_strf(" Residual = %g",quda_inv_param.true_res[0]));
+       printLaph(make_str("  Inversion time was ",addinvtime," seconds"));
+       if (report_gflops) printLaph(make_strf("Inversion speed was %g gflops",quda_inv_param.gflops));
+       bool success=((quda_inv_param.iter>0)&&(quda_inv_param.iter<int(invertPtr->getMaxIterations())));
+       if (quda_inv_param.true_res[0]>quda_inv_param.tol){
+          printLaph("Inverter failed to reach required tolerance");}
+       if (success){
+          converged[iSink]=true;}
+       else{
+          printLaph("\n\nInversion FAILED to converge before max iteration reached");}}}
+
+    // additional checks of the solutions
+
+ if (extra_soln_check){
+    for (int iSink=0;iSink<nSinks;++iSink){
+       if (!converged[iSink]) continue;
+       printLaph("Performing additional check on solution using quda::MatQuda");
+       LattField sol_check(FieldSiteType::ColorSpinVector);
+       void *sol_checkptr=sol_check.getDataPtr();
+       MatQuda(sol_checkptr,(void*)(sinkBatchData[iSink].getDataPtr()),&quda_inv_param);
+       LaphEnv::compare_latt_fields(sol_check,srcBatchData[iSink]);}}
+}
+
+
+//returns true if the sink-leg cache holds sink time `snk_time` and all times in `ins_times`
+bool GenPerambulatorHandler::sinkLegCached(int snk_time, const vector<int>& ins_times) const
+{
+ if (snk_time!=cachedSinkTime) return false;
+ for (uint k=0;k<ins_times.size();++k){
+    if (!std::binary_search(cachedInsTimes.begin(),cachedInsTimes.end(),ins_times[k])) return false;}
+ return true;
+}
+
+
+//computes the sink leg for sink time `snk_time`: all 4*nev inversions from t_f, keeping
+//only the insertion time slices `ins_times` owned by this rank (in `sinkSlices`)
+void GenPerambulatorHandler::computeSinkLeg(int snk_time, const vector<int>& ins_times,
+                                            const vector<void*>& evList, bool extra_soln_check,
+                                            bool report_gflops, GenTimers& timers)
+{
+ printLaph("\n Computing the sink leg (4*nev inversions from the sink time)");
+ printLaph(make_strf(" Sink time = %d",snk_time));
+
+     // discard any previous cache
+ cachedSinkTime=-1; cachedInsTimes.clear(); sinkSlices.clear();
+
+ const int Nspin=4;
+ int nEigs = qSmearPtr->getNumberOfLaplacianEigenvectors();
+ int Na = Nspin*nEigs;
+ int tstride=LayoutInfo::getRankLattExtents()[0]*LayoutInfo::getRankLattExtents()[1]
+            *LayoutInfo::getRankLattExtents()[2];
+ size_t L = size_t(FieldNspin*FieldNcolor)*size_t(tstride);
+ int mytmin=LayoutInfo::getMyCommCoords()[3]*LayoutInfo::getRankLattExtents()[3];
+ int mytmax=mytmin+LayoutInfo::getRankLattExtents()[3]-1;
+
+     // allocate the slices owned by this rank
+ try{
+    for (uint k=0;k<ins_times.size();++k){
+       int tg=ins_times[k];
+       if ((tg>=mytmin)&&(tg<=mytmax)){
+          sinkSlices[tg].assign(L*size_t(Na),dcmplx(0.0,0.0));}}}
+ catch(const std::exception& xp){
+    errorLaph(make_strf("allocation problem for the sink-leg slices in GenPerambulatorHandler: %s",xp.what()));}
+ double locmem=16.0*double(L)*double(Na)*double(sinkSlices.size())/1.0e9;
+ printLaph(make_strf(" Sink-leg slice memory on this rank = %g GB",locmem));
+
+     // batched inversions of the sources gamma_4 (v_n(t_f) (x) e_s)
+ uint nBatch=genComps.nSinkLaphBatch;
+ vector<LattField> srcBatchData(nBatch,FieldSiteType::ColorSpinVector);
+ vector<LattField> sinkBatchData(nBatch,FieldSiteType::ColorSpinVector);
+ vector<int> batchInds(nBatch);
+ vector<bool> converged;
+ StopWatch bulova;
+ int iBatch=0;
+ for (int a=0;a<Na;++a){            // column index a = (spin-1)*nEigs + n
+    int spin=a/nEigs+1;
+    int n=a%nEigs;
+    bulova.reset(); bulova.start();
+    make_source(srcBatchData[iBatch],evList[n],snk_time,spin);
+    bulova.stop();
+    timers.makesrc+=bulova.getTimeInSeconds();
+    batchInds[iBatch]=a;
+    iBatch++;
+    if ((iBatch==int(nBatch))||(a==(Na-1))){
+       printLaph(make_strf("\nSink-leg batch ending with source number %d (with %d as last)",a,Na-1));
+       solveBatch(srcBatchData,sinkBatchData,iBatch,extra_soln_check,report_gflops,converged,timers);
+       bulova.reset(); bulova.start();
+       for (int i=0;i<iBatch;++i){
+          if (!converged[i]){
+             errorLaph(make_strf("Sink-leg inversion (sink time %d, spin %d, eigvec %d) failed to converge:"
+                       " generalized perambulators cannot be computed",
+                       snk_time,batchInds[i]/nEigs+1,batchInds[i]%nEigs));}
+          for (map<int,vector<dcmplx>>::iterator st=sinkSlices.begin();st!=sinkSlices.end();++st){
+             extract_time_slice(st->second.data()+size_t(batchInds[i])*L,sinkBatchData[i],
+                                st->first-mytmin);}}
+       bulova.stop();
+       timers.extract+=bulova.getTimeInSeconds();
+       iBatch=0;}}
+
+ cachedSinkTime=snk_time;
+ cachedInsTimes=ins_times;
+ std::sort(cachedInsTimes.begin(),cachedInsTimes.end());
+ printLaph(" Sink leg done and cached");
+}
+
+
+    //  do the source-leg inversions for one computation (all source spins,
+    //  requested source eigvec indices), contract with the sink leg and write
+
+//computes and writes the generalized perambulators for one computation `comp`;
+//records already on file are skipped unless the file mode is overwrite
+void GenPerambulatorHandler::computeGenPerambulators(const GenPerambComputation& comp,
+                                                     const vector<void*>& evList, bool print_coeffs,
+                                                     bool extra_soln_check, bool report_gflops,
+                                                     GenTimers& timers)
+{
+
+ //// (1) Initialize variables, allocate space, print initial info ////
+
+ printLaph("\nGeneralized perambulator computation for one source time, one sink time,");
+ printLaph(" one set of source eigvec indices beginning");
+ printLaph(make_strf(" Source time = %d   Sink time = %d",comp.src_time,comp.snk_time));
+
+ const int Nspin=4;
+ int nGammas=gammaNames.size();
+ uint nBatch=genComps.nSinkLaphBatch;
+ vector<LattField> srcBatchData(nBatch,FieldSiteType::ColorSpinVector);
+ vector<LattField> sinkBatchData(nBatch,FieldSiteType::ColorSpinVector);
+ vector<int> batchInds(nBatch);
+ vector<bool> converged;
+ StopWatch bulova;
+ int ninv=comp.src_lapheigvec_indices.size();
+
+ //// (2) Loop over the source spin (one file per source spin) ////
+
+ for (int srcspin=1;srcspin<=Nspin;++srcspin){
+
+     // get the file key and open file for writing
+  GenFileKey fkey(comp.src_time,comp.snk_time,srcspin);
+  DHputPtr->open(fkey);
+  int invcount=0;
+  int iBatch=0;
+
+  // Loop over the laph eigenvector indices //
+
+  for (set<int>::const_iterator vt=comp.src_lapheigvec_indices.begin();
+       vt!=comp.src_lapheigvec_indices.end();++vt,++invcount){
+
+   // Check if all records for this source are already on file to avoid recomputation //
+
+    int srcev_ind=*vt;
+    printLaph(make_strf("\nStarting source number %d (with %d as last) with source spin %d",
+              invcount,ninv-1,srcspin));
+    bool doneflag=true;
+    for (uint jt=0;(jt<comp.ins_times.size())&&doneflag;++jt)
+    for (int snkspin=1;(snkspin<=Nspin)&&doneflag;++snkspin)
+    for (int g=0;(g<nGammas)&&doneflag;++g){
+       if (!DHputPtr->queryData(GenRecordKey(snkspin,comp.ins_times[jt],srcev_ind,g))){
+          doneflag=false;}}
+
+    if ((!fPtr->isModeOverwrite())&&(doneflag)){
+       printLaph("warning: these generalized perambulators already computed...");
+       printLaph("  skip re-computing since fileMode not overwrite");}
+    else{
+
+          // the sink leg is computed only when (and if) it is needed
+       if (!sinkLegCached(comp.snk_time,comp.ins_times)){
+          computeSinkLeg(comp.snk_time,comp.ins_times,evList,extra_soln_check,report_gflops,timers);}
+
+          //  initialize source (include gamma_4) in Dirac-Pauli basis
+       bulova.reset(); bulova.start();
+       make_source(srcBatchData[iBatch],evList[srcev_ind],comp.src_time,srcspin);
+       bulova.stop();
+       double addsrctime=bulova.getTimeInSeconds();
+       printLaph(make_str(" fermion source set up in Dirac-Pauli basis in ",addsrctime," seconds"));
+       timers.makesrc+=addsrctime;
+       batchInds[iBatch]=srcev_ind;
+       iBatch++;}
+
+    //// (3) Invert the batch, contract with the sink leg, write ////
+
+    if ((iBatch==int(nBatch))||((invcount==(ninv-1))&&(iBatch>0))){
+       solveBatch(srcBatchData,sinkBatchData,iBatch,extra_soln_check,report_gflops,converged,timers);
+       vector<const LattField*> solutions;
+       vector<int> solInds;
+       for (int i=0;i<iBatch;++i){
+          if (converged[i]){
+             solutions.push_back(&sinkBatchData[i]);
+             solInds.push_back(batchInds[i]);}
+          else{
+             printLaph(make_strf("Source-leg solution for eigvec %d NOT WRITTEN to file",batchInds[i]));}}
+       if (!solutions.empty()){
+          contractAndWrite(comp,srcspin,solutions,solInds,print_coeffs,timers);}
+       iBatch=0;
+       DHputPtr->flush();}}}   // batch end, src_ind loop end, src_spin loop end
+}
+
+
+//contracts the source-leg `solutions` (source spin `srcspin`, eigvec indices `srcev_inds`) with
+//the cached sink leg on all insertion times of `comp`, for all Dirac matrices, sums over the MPI
+//ranks, and writes the records [J_G(t_f,t,t_i) gamma_4]_{a b}^{n k} to the currently open file
+void GenPerambulatorHandler::contractAndWrite(const GenPerambComputation& comp, int srcspin,
+                                              const vector<const LattField*>& solutions,
+                                              const vector<int>& srcev_inds, bool print_coeffs,
+                                              GenTimers& timers)
+{
+ StopWatch bulova; bulova.start();
+ const int Nspin=4;
+ const int nsc=FieldNspin*FieldNcolor;     // 12 complex numbers per site, ordered [spin][color]
+ int nEigs = qSmearPtr->getNumberOfLaplacianEigenvectors();
+ int Na = Nspin*nEigs;                     // sink-leg columns a = (spin-1)*nEigs + n
+ int nb = solutions.size();                // source-leg columns b
+ int nGammas = gammaNames.size();
+ int nT = comp.ins_times.size();
+ int tstride=LayoutInfo::getRankLattExtents()[0]*LayoutInfo::getRankLattExtents()[1]
+            *LayoutInfo::getRankLattExtents()[2];
+ size_t L = size_t(nsc)*size_t(tstride);
+ int mytmin=LayoutInfo::getMyCommCoords()[3]*LayoutInfo::getRankLattExtents()[3];
+ int mytmax=mytmin+LayoutInfo::getRankLattExtents()[3]-1;
+ double soln_rescale=qactionPtr->getSolutionRescaleFactor();
+
+     // P*Gamma_g, where P = gamma_5 (DP) swaps spin rows 0<->2 and 1<->3
+ vector<SpinMatrix> PG(nGammas,SpinMatrix(16));
+ for (int g=0;g<nGammas;++g)
+ for (int r=0;r<4;++r)
+ for (int c=0;c<4;++c){
+    PG[g][4*r+c]=gammaMats[g][4*(r^2)+c];}
+
+     // result C for all (t, g): block (jt,g) is the column-major Na x nb matrix
+     //   C[a + Na*b] = sum_{x in slice t} B_a(x)^dag (P G_g) F_b(x)
+ size_t blocksize=size_t(Na)*size_t(nb);
+ vector<dcmplx> res(size_t(nT)*size_t(nGammas)*blocksize,dcmplx(0.0,0.0));
+ vector<dcmplx> Fslice(L*size_t(nb));
+ vector<dcmplx> W(L*size_t(nb));
+ const dcmplx zone(1.0,0.0);
+ const dcmplx zzero(0.0,0.0);
+ double extracttime=0.0;
+
+ for (int jt=0;jt<nT;++jt){
+    int tg=comp.ins_times[jt];
+    if ((tg<mytmin)||(tg>mytmax)) continue;          // slice not on this rank: contributes zero
+    const vector<dcmplx>& Bslice(sinkSlices.at(tg));
+
+       // source-leg slices, column b = solution b
+    StopWatch timex; timex.start();
+    for (int b=0;b<nb;++b){
+       extract_time_slice(Fslice.data()+size_t(b)*L,*solutions[b],tg-mytmin);}
+    timex.stop();
+    extracttime+=timex.getTimeInSeconds();
+
+    for (int g=0;g<nGammas;++g){
+          // W = (P G_g) F, site-wise in spin, diagonal in color
+       const dcmplx* M=PG[g].data();
+       for (int b=0;b<nb;++b){
+          const dcmplx* f=Fslice.data()+size_t(b)*L;
+          dcmplx* w=W.data()+size_t(b)*L;
+          for (int site=0;site<tstride;++site,f+=nsc,w+=nsc){
+             for (int r=0;r<4;++r){
+                for (int c=0;c<FieldNcolor;++c){
+                   dcmplx z(0.0,0.0);
+                   for (int s=0;s<4;++s){
+                      z+=M[4*r+s]*f[s*FieldNcolor+c];}
+                   w[r*FieldNcolor+c]=z;}}}}
+
+          // C = B^dag W  (B: L x Na, W: L x nb, both column-major)
+       dcmplx* C=res.data()+(size_t(jt)*size_t(nGammas)+size_t(g))*blocksize;
+       cblas_zgemm(CblasColMajor,CblasConjTrans,CblasNoTrans,Na,nb,int(L),
+                   (const void*)(&zone),(const void*)(Bslice.data()),int(L),
+                   (const void*)(W.data()),int(L),(const void*)(&zzero),(void*)(C),Na);}}
+
+     // sum over the spatial sites on all ranks
+#ifdef ARCH_PARALLEL
+ int status=MPI_Allreduce(MPI_IN_PLACE,res.data(),2*int(res.size()),MPI_DOUBLE,MPI_SUM,MPI_COMM_WORLD);
+ if (status!=MPI_SUCCESS){
+    errorLaph("MPI_Allreduce failed in GenPerambulatorHandler::contractAndWrite");}
+#endif
+ bulova.stop();
+ timers.extract+=extracttime;
+ timers.contract+=bulova.getTimeInSeconds()-extracttime;
+ printLaph(make_str(" contraction of this batch took ",bulova.getTimeInSeconds()," seconds"));
+
+     // rearrange data then output to file:
+     //   rec[n] = r^2 eps_{a'} C[(a'-1)*nEigs + n, b]   (a' = gamma_5 partner of sink spin a)
+ bulova.reset(); bulova.start();
+ double scale=soln_rescale*soln_rescale;
+ for (int b=0;b<nb;++b){
+    for (int jt=0;jt<nT;++jt){
+       for (int g=0;g<nGammas;++g){
+          const dcmplx* C=res.data()+(size_t(jt)*size_t(nGammas)+size_t(g))*blocksize+size_t(b)*Na;
+          for (int snkspin=1;snkspin<=Nspin;++snkspin){
+             int partner=(snkspin<=2)?(snkspin+2):(snkspin-2);   // a'
+             double eps=(partner<=2)?1.0:-1.0;                    // gamma_4 sign of a'
+             vector<dcmplx> rec(nEigs);
+             for (int n=0;n<nEigs;++n){
+                rec[n]=scale*eps*C[(partner-1)*nEigs+n];}
+             DHputPtr->putData(GenRecordKey(snkspin,comp.ins_times[jt],srcev_inds[b],g),rec);   // save to binary file
+             if (print_coeffs){
+                printLaph(make_strf("srcev_index = %d, src spin = %d, snk spin = %d, ins time = %d, gamma = %s",
+                          srcev_inds[b],srcspin,snkspin,comp.ins_times[jt],gammaNames[g]));
+                for (int n=0;n<nEigs;n++){
+                   printLaph(make_strf("coef for eigenlevel %d = (%14.8f, %14.8f)",
+                             n,real(rec[n]),imag(rec[n])));}}}}}}
+ bulova.stop();
+ double otime=bulova.getTimeInSeconds();
+ printLaph(make_str(" Output of this batch to file took ",otime," seconds"));
+ timers.write+=otime;
+}
+
+
+// ***************************************************************************
+
+    // Creates the source (multiplied by gamma_4) in Dirac-Pauli basis
+    //   src_spin here is 1,2,3,4   (duplicated from PerambulatorHandler::make_source)
+
+//constructs the distillation source for one time slice and Dirac spin in the Dirac-Pauli basis;
+//fills `ferm_src` with the eigenvector colour components at `src_time` in spin slot `src_spin`,
+//then multiplies by γ₄ (+1 for spins 1-2, −1 for spins 3-4)
+void GenPerambulatorHandler::make_source(LattField& ferm_src, const void* ev_src_ptr,
+                                         int src_time, int src_spin)
+{
+ printLaph(" Making source for this inversion...");
+ ferm_src.reset(FieldSiteType::ColorSpinVector);
+ bool dp=(ferm_src.bytesPerWord()==sizeof(std::complex<double>));
+    // initialize source field to zero
+ int loc_nsites=LayoutInfo::getRankLatticeNumSites();
+ int ncmplx_per_site=ferm_src.elemsPerSite();
+ int ncmplx=ncmplx_per_site*loc_nsites;
+ int cbytes;
+ dcmplx zrhodp;
+ fcmplx zrhosp;
+ char *zrho;
+ if (dp){
+    double* z0=reinterpret_cast<double*>(ferm_src.getDataPtr());
+    std::fill(z0,z0+2*ncmplx,0.0);
+    cbytes=sizeof(std::complex<double>);
+    zrho=reinterpret_cast<char*>(&zrhodp);}
+ else{
+    float* z0=reinterpret_cast<float*>(ferm_src.getDataPtr());
+    std::fill(z0,z0+2*ncmplx,0.0);
+    cbytes=sizeof(std::complex<float>);
+    zrho=reinterpret_cast<char*>(&zrhosp);}
+
+ int loc_npsites=loc_nsites/2;
+ int start_parity=LayoutInfo::getMyStartParity();
+ int mytmin=LayoutInfo::getMyCommCoords()[3]*LayoutInfo::getRankLattExtents()[3];
+ int mytmax=mytmin+LayoutInfo::getRankLattExtents()[3]-1;
+ int tstride=LayoutInfo::getRankLattExtents()[0]*LayoutInfo::getRankLattExtents()[1]
+            *LayoutInfo::getRankLattExtents()[2];
+ int incx=FieldNcolor;
+ int incy=FieldNcolor*FieldNspin;
+
+ if ((src_time>=mytmin)&&(src_time<=mytmax)){
+    int tloc=src_time-mytmin;
+    int parshift=loc_npsites*((start_parity+tloc)%2);
+    int start1=((tstride*tloc)/2) + parshift;
+    int stop1=((1+tstride*(tloc+1))/2) + parshift;
+    int n1=stop1-start1;
+    parshift=loc_npsites*((start_parity+1+tloc)%2);
+    int start2=((1+tstride*tloc)/2) + parshift;
+    int stop2=((tstride*(tloc+1))/2) + parshift;
+    int n2=stop2-start2;
+    int xstart1=start1*incx*cbytes;
+    int xstart2=start2*incx*cbytes;
+    char* ystart1=ferm_src.getDataPtr()+start1*incy*cbytes;
+    char* ystart2=ferm_src.getDataPtr()+start2*incy*cbytes;
+
+    const char* x0=reinterpret_cast<const char*>(ev_src_ptr);
+    zrhodp=dcmplx(1.0,0.0);
+    if (src_spin>2){ zrhodp=-zrhodp;}  // multiply by gamma_4
+    if (!dp){
+       zrhosp=complex<float>(real(zrhodp),imag(zrhodp));}
+    const char* x1=x0+xstart1;
+    const char* x2=x0+xstart2;
+    char* y1=ystart1+(src_spin-1)*incx*cbytes;
+    char* y2=ystart2+(src_spin-1)*incx*cbytes;
+    for (int c=0;c<FieldNcolor;++c){
+       if (dp){
+          cblas_zaxpy(n1,(dcmplx*)(zrho),(dcmplx*)(x1),incx,(dcmplx*)(y1),incy);
+          cblas_zaxpy(n2,(dcmplx*)(zrho),(dcmplx*)(x2),incx,(dcmplx*)(y2),incy);}
+       else{
+          cblas_caxpy(n1,(fcmplx*)(zrho),(fcmplx*)(x1),incx,(fcmplx*)(y1),incy);
+          cblas_caxpy(n2,(fcmplx*)(zrho),(fcmplx*)(x2),incx,(fcmplx*)(y2),incy);}
+       x1+=cbytes; y1+=cbytes; x2+=cbytes; y2+=cbytes;}}
+ printLaph("Source for this inversion created");
+}
+
+
+//returns the record rec[n] for the given file and record key indices;
+//throws an error if in Compute mode, if the class is uninitialized, or if any index is out of range
+const GenPerambulatorHandler::DataType& GenPerambulatorHandler::getData(
+                             int src_time, int snk_time, int src_spin, int snk_spin,
+                             int ins_time, int src_eigvec_index, int gamma_index) const
+{
+ if (!isInfoSet()){
+    errorLaph("Cannot getData in GenPerambulatorHandler unless info is set");}
+ if (mode==Compute){
+    errorLaph("Cannot getData in GenPerambulatorHandler unless not in compute mode");}
+ int Textent = uPtr->getTimeExtent();
+ int nEigs=getNumberOfLaplacianEigenvectors();
+ if ((src_time<0)||(src_time>=Textent)||(snk_time<0)||(snk_time>=Textent)
+    ||(ins_time<0)||(ins_time>=Textent)
+    ||(src_spin<1)||(src_spin>4)||(snk_spin<1)||(snk_spin>4)
+    ||(src_eigvec_index<0)||(src_eigvec_index>=nEigs)
+    ||(gamma_index<0)||(gamma_index>=int(gammaNames.size()))){
+    errorLaph("Invalid parameters passed to getData in GenPerambulatorHandler");}
+ GenFileKey fkey(src_time,snk_time,src_spin);
+ GenRecordKey rkey(snk_spin,ins_time,src_eigvec_index,gamma_index);
+ return DHgetPtr->getData(fkey,rkey);
+}
+
+
+//returns true if the record for the given indices exists on disk;
+//returns false if the class is uninitialized, in Compute mode, or an index is out of range
+bool GenPerambulatorHandler::queryData(int src_time, int snk_time, int src_spin, int snk_spin,
+                                       int ins_time, int src_eigvec_index, int gamma_index) const
+{
+ if (!isInfoSet()) return false;
+ if (mode==Compute) return false;
+ int Textent = uPtr->getTimeExtent();
+ int nEigs=getNumberOfLaplacianEigenvectors();
+ if ((src_time<0)||(src_time>=Textent)||(snk_time<0)||(snk_time>=Textent)
+    ||(ins_time<0)||(ins_time>=Textent)
+    ||(src_spin<1)||(src_spin>4)||(snk_spin<1)||(snk_spin>4)
+    ||(src_eigvec_index<0)||(src_eigvec_index>=nEigs)
+    ||(gamma_index<0)||(gamma_index>=int(gammaNames.size()))){
+    return false;}
+ GenFileKey fkey(src_time,snk_time,src_spin);
+ GenRecordKey rkey(snk_spin,ins_time,src_eigvec_index,gamma_index);
+ return DHgetPtr->queryData(fkey,rkey);
+}
+
+
+// ***************************************************************
+
+  //  static pointers (set to null in default constructor)
+
+unique_ptr<QuarkSmearingHandler> GenPerambulatorHandler::qSmearHandler;
+unique_ptr<GaugeConfigurationHandler> GenPerambulatorHandler::gaugeHandler;
 
 // ***************************************************************
 }
