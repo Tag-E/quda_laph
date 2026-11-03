@@ -193,7 +193,13 @@ void doLaphQuarkPerambulators(XMLHandler& xmltask)
 // *                                                                                       *
 // *   and write them to file(s) (records store J_G gamma_4, as for the perambulators;     *
 // *   see perambulator_handler.h for conventions and the binary file format).             *
-// *   The input XML is expected to have the following form:                              *
+// *                                                                                       *
+// *   The ORDINARY perambulators tau(t',t0) = V^dag(t') M^{-1}(t',t0) V(t0) are ALWAYS    *
+// *   computed alongside, reusing the same inversions (no extra inversion), and written   *
+// *   to the files of <PerambulatorFileListInfo> in the LAPH_QUARK_PERAMBULATORS format:  *
+// *    - t0 = <SourceTime>, for the requested source eigvecs (source-leg inversions);     *
+// *    - t0 = <SinkTime>, for all eigvecs (sink-leg inversions, whenever these are done). *
+// *   The input XML is expected to have the following form:                               *
 // *                                                                                       *
 // *      <Task>                                                                           *
 // *         <Name>LAPH_GENER_PERAMBULATORS</Name>                                         *
@@ -203,17 +209,26 @@ void doLaphQuarkPerambulators(XMLHandler& xmltask)
 // *            <QuarkLaphSmearingInfo> ... </QuarkLaphSmearingInfo>                       *
 // *            <SmearedQuarkFileStub>/path/sq_field</SmearedQuarkFileStub> (optional)     *
 // *            <QuarkActionInfo> ... </QuarkActionInfo>                                   *
-// *            <FileListInfo>                                                             *
+// *            <FileListInfo>                        (generalized perambulator files)     *
 // *               <FileNameStub>/path/quark_gen_perambs_1</FileNameStub>                  *
 // *               <MinFileNumber>0</MinFileNumber>                                        *
 // *               <MaxFileNumber>1000</MaxFileNumber>                                     *
 // *            </FileListInfo>                                                            *
+// *            <PerambulatorFileListInfo>            (ordinary perambulator files)        *
+// *               <FileListInfo>                                                          *
+// *                  <FileNameStub>/path/quark_perambs_1</FileNameStub>                   *
+// *                  <MinFileNumber>0</MinFileNumber>                                     *
+// *                  <MaxFileNumber>200</MaxFileNumber>                                   *
+// *               </FileListInfo>                                                         *
+// *            </PerambulatorFileListInfo>                                                *
 // *            <InverterInfo> ... </InverterInfo>                                         *
 // *            <ExtraSolutionChecks/> (optional)                                          *
 // *         </QuarkPerambulatorInfo>                                                      *
 // *         <ComputationSet>                                                              *
 // *            <UseMultiSrcInverter> yes </UseMultiSrcInverter> (optional: yes default)   *
 // *            <NumSinksBeforeProject>  8 </NumSinksBeforeProject> (inversion batch size) *
+// *            <NumSinksInProjectBatch> 8 </NumSinksInProjectBatch> (see below)           *
+// *            <NumEigsInProjectBatch>  8 </NumEigsInProjectBatch>  (see below)           *
 // *            <InsertionGammas>                                                          *
 // *               <Gamma>gamma4</Gamma>                                                   *
 // *               <Gamma>gamma3 gamma5</Gamma>                                            *
@@ -238,14 +253,20 @@ void doLaphQuarkPerambulators(XMLHandler& xmltask)
 // *                                                                                       *
 // *   Notes:                                                                              *
 // *    - all 4 spin components are required (<UpperSpinComponentsOnly/> is an error)      *
-// *    - use a FileNameStub different from the one of the ordinary perambulators          *
+// *    - the two FileNameStubs must differ; the ordinary perambulator file list may be    *
+// *      shared with LAPH_QUARK_PERAMBULATORS runs (records on file are not recomputed)   *
+// *    - <NumSinksInProjectBatch> (1..NumSinksBeforeProject) and <NumEigsInProjectBatch>  *
+// *      (1..nev) are the laphSinkProject tile sizes for the ordinary perambulators,      *
+// *      exactly as in LAPH_QUARK_PERAMBULATORS                                           *
+// *    - a source is inverted if its generalized OR its ordinary perambulator records are *
+// *      missing (or the file mode is overwrite); only the missing kind is written        *
 // *    - consecutive computations with the same <SinkTime> (and insertion times           *
 // *      contained in those of the first one) reuse the 4*nev sink-leg inversions         *
-// *                                                                                       *
 // *****************************************************************************************
 
-//reads GaugeConfigurationInfo, GluonSmearingInfo, QuarkSmearingInfo, QuarkActionInfo, FileListInfo and InverterInfo from `xmltask`,
-//and the inserted Dirac matrices from its <ComputationSet>; computes the generalized perambulators and writes them directly
+//reads GaugeConfigurationInfo, GluonSmearingInfo, QuarkSmearingInfo, QuarkActionInfo, the two FileListInfos (generalized
+//and ordinary perambulator files) and InverterInfo from `xmltask`, and the inserted Dirac matrices from its <ComputationSet>;
+//computes the generalized perambulators and, with the same inversions, the ordinary perambulators, and writes them directly
 //to file (LapH eigenvectors are read from file if <SmearedQuarkFileStub> is given, otherwise taken from HostGlobal)
 void doLaphGenerPerambulators(XMLHandler& xmltask)
 {
@@ -261,7 +282,24 @@ void doLaphGenerPerambulators(XMLHandler& xmltask)
  string smeared_quark_filestub;
  xmlreadif(xmlr,"SmearedQuarkFileStub",smeared_quark_filestub,"LAPH_GENER_PERAMBULATORS");
  QuarkActionInfo quark(xmlr);
- FileListInfo files(xmlr);
+
+    // Two file lists are needed: the generalized perambulator files (the <FileListInfo>
+    // that is a DIRECT child of <QuarkPerambulatorInfo>) and the ordinary perambulator
+    // files (the <FileListInfo> inside <PerambulatorFileListInfo>).  FileListInfo(xmlr)
+    // would search the whole <QuarkPerambulatorInfo> block and find both, so the first
+    // one is located among the direct children only: the third argument "true" of the
+    // XMLHandler constructor restricts the search to the root and its direct children.
+    // xml_tag_count also counts only the root and its direct children.
+ if (xml_tag_count(xmlr,"FileListInfo")!=1){
+    errorLaph("Must have one <FileListInfo> (generalized perambulator files) directly inside <QuarkPerambulatorInfo>");}
+ XMLHandler xmlgenfiles(xmlr,"FileListInfo",true);
+ FileListInfo files(xmlgenfiles);
+ if (xml_tag_count(xmlr,"PerambulatorFileListInfo")!=1){
+    errorLaph(make_str("Must have one <PerambulatorFileListInfo><FileListInfo>...</FileListInfo></PerambulatorFileListInfo> ",
+              "inside <QuarkPerambulatorInfo>: the ordinary perambulators are always computed alongside"));}
+    // FileListInfo(xml,outertag) reads the <FileListInfo> inside the direct child <outertag>
+ FileListInfo peramb_files(xmlr,"PerambulatorFileListInfo");
+
  InverterInfo invinfo(xmlr);
     // the gamma_5-hermiticity trick used for the sink leg needs all 4 spin components
  if (xml_tag_count(xmlr,"UpperSpinComponentsOnly")>0){
@@ -303,6 +341,8 @@ void doLaphGenerPerambulators(XMLHandler& xmltask)
  if (!smeared_quark_filestub.empty()){
     printLaph(make_strf("SmearedQuarkFileStub: %s",smeared_quark_filestub));}
  printLaph(make_str("\nQuarkAction:\n",quark.output()));
+ printLaph(make_str("\nGeneralized perambulator files:\n",files.output()));
+ printLaph(make_str("\nOrdinary perambulator files (computed alongside):\n",peramb_files.output()));
  printLaph(make_str("\nInverter Info:\n",invinfo.output()));
  printLaph("All spin components used");
  if (extra_soln_check){
@@ -312,6 +352,10 @@ void doLaphGenerPerambulators(XMLHandler& xmltask)
  GenPerambulatorHandler Q(gaugeinfo,gSmear,qSmear,quark,files,
                           smeared_quark_filestub,insertion_gammas,mode);
 
+     // set the output files of the ordinary perambulators, computed with the same
+     // inversions (checks the headers of existing files in that list)
+ Q.setPerambulatorFileList(peramb_files);
+
     // read the set of computations (source/sink/insertion times, src eigvec indices)
     // as well as the batching parameters
  Q.setComputationSet(xmlcmp);
@@ -320,7 +364,8 @@ void doLaphGenerPerambulators(XMLHandler& xmltask)
 
  Q.setInverter(invinfo);
  printLaph("Inverter initialized in GenPerambulatorHandler");
- Q.outputSuffixMap();
+ Q.outputSuffixMap();               // generalized perambulator files
+ Q.outputPerambulatorSuffixMap();   // ordinary perambulator files
 
      // now do the computations!
  StopWatch outer; outer.start();

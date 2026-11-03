@@ -7,6 +7,10 @@
 #include "inverter_info.h"
 #include "array.h"
 
+//include std headers
+#include <set>    // std::set (sets of indices, record bookkeeping)
+#include <tuple>  // std::tuple (GenPerambulatorHandler::perambWritten)
+
 
 //general namespace for Laph library
 namespace LaphEnv {
@@ -687,6 +691,13 @@ class PerambulatorHandler
    friend class DataPutHandlerMF<PerambulatorHandler,FileKey,RecordKey,DataType>;
    friend class DataGetHandlerMF<PerambulatorHandler,FileKey,RecordKey,DataType>;
 
+       // GenPerambulatorHandler computes the ordinary perambulators together with the
+       // generalized ones (the source-leg inversions are shared).  It owns a
+       // PerambulatorHandler in Merge mode and writes into its output files through
+       // the private data handler DHputPtr: "friend" grants it that access (and only
+       // that is used).  Nothing else in this class is changed by that feature.
+   friend class GenPerambulatorHandler;
+
 };
 
 
@@ -744,6 +755,31 @@ class PerambulatorHandler
 // *     16 bytes * 12 * (spatial volume) * (#insertion times) * 4*nev   (total over    *
 // *  all MPI ranks; each rank stores only the slices it owns).                         *
 // *  Requires all 4 spin components (no UpperSpinComponentsOnly).                      *
+// *                                                                                    *
+// *  --------------------------------------------------------------------------------  *
+// *  ORDINARY PERAMBULATORS, COMPUTED ALONGSIDE (shared inversions)                    *
+// *  --------------------------------------------------------------------------------  *
+// *                                                                                    *
+// *  The inversions are by far the most expensive part of the computation, and the     *
+// *  solves of both legs are ordinary perambulator solves (same gamma_4 source, same   *
+// *  QUDA parameters as in PerambulatorHandler).  Hence every computation ALSO writes  *
+// *  the ordinary perambulators, i.e. the records                                      *
+// *     [tau(t',t0) gamma_4]_{a b}^{n k}   for all sink times t', sink spins a and     *
+// *     sink eigvecs n,  tau(t',t0) = V^dag(t') M^{-1}(t',t0) V(t0),                   *
+// *  into a SECOND file list, in exactly the PerambulatorHandler file format:          *
+// *   - from the source leg: source time t0 = t_i, the requested source eigvecs k,     *
+// *     all 4 source spins b  (what LAPH_QUARK_PERAMBULATORS would compute);           *
+// *   - from the sink leg (whenever it is inverted): source time t0 = t_f, ALL nev     *
+// *     eigvecs, all 4 spins  (a free by-product: no extra inversion).                 *
+// *  The projection onto the LapH eigenvectors uses QUDA's laphSinkProject, as in      *
+// *  PerambulatorHandler::computePerambulatorsMS/SS.  A record already on file is      *
+// *  never rewritten unless that file list is in overwrite mode (and then at most      *
+// *  once per run), so the list may be shared with LAPH_QUARK_PERAMBULATORS runs.      *
+// *  The second file list is set with setPerambulatorFileList() (Compute mode) and     *
+// *  must have a different file stub.  The writing is done by an internal              *
+// *  PerambulatorHandler in Merge mode (which only opens files for writing), so the    *
+// *  files are readable by PerambulatorHandler in ReadOnly, Check and Merge modes.     *
+// *  Extra cost: no inversions; per source one projection and 4*T records.             *
 // *                                                                                    *
 // *  --------------------------------------------------------------------------------  *
 // *  DIRAC MATRICES (Dirac-Pauli basis, same basis as QUDA_DIRAC_PAULI_GAMMA_BASIS     *
@@ -827,9 +863,16 @@ class PerambulatorHandler
  * The stored records are [J_Γ(t_f,t,t_i) γ4]_{αβ}^{nk} (same γ4 convention as PerambulatorHandler).
  * See the banner comment above for the full formulae and the byte-by-byte file format.
  *
+ * Because the inversions dominate the cost and both legs are ordinary perambulator solves, in
+ * @c Compute mode the handler ALSO writes the ordinary perambulators [τ(t',t0) γ4] (all sink times t')
+ * into a second file list (see setPerambulatorFileList()), in the PerambulatorHandler format:
+ * for t0 = t_i (requested source eigenvectors, from the source leg) and for t0 = t_f (all
+ * eigenvectors, from the sink leg, whenever the latter is inverted).  No extra inversion is needed.
+ *
  * The handler operates in one of two modes (see Mode):
- *   - @c Compute  — inverts the Dirac matrix via QUDA, contracts, and writes results to disk.
- *   - @c ReadOnly — provides random access to stored generalized perambulators.
+ *   - @c Compute  — inverts the Dirac matrix via QUDA, contracts, projects, and writes results to disk.
+ *   - @c ReadOnly — provides random access to stored generalized perambulators (the ordinary
+ *                   perambulators are read with a PerambulatorHandler).
  *
  * @note The Dirac-Pauli gamma-matrix convention is used throughout; Nspin is always 4.
  * @note Copying is disabled; the handler may hold large amounts of lattice data.
@@ -950,7 +993,9 @@ class GenPerambulatorHandler
    //struct containing the information of all the needed generalized perambulator computations
    struct GenPerambComputations {
       std::list<GenPerambComputation> computations; //list of GenPerambComputation entries
-      uint nSinkLaphBatch;       // number of sources inverted in one batch before contracting
+      uint nSinkLaphBatch;       // number of sources inverted in one batch before contracting/projecting
+      uint nSinkQudaBatch;       // ordinary perambulators: number of solutions projected at a time by laphSinkProject
+      uint nEigQudaBatch;        // ordinary perambulators: number of Laph evs projected at a time by laphSinkProject
       bool useMultiSrcInverter;  //true if the multi source inverter has to be used
    };
 
@@ -1008,9 +1053,29 @@ class GenPerambulatorHandler
    DataPutHandlerMF<GenPerambulatorHandler,GenFileKey,GenRecordKey,DataType> *DHputPtr; //pointer to handler to put data into binary file
    DataGetHandlerMF<GenPerambulatorHandler,GenFileKey,GenRecordKey,DataType> *DHgetPtr; //pointer to handler to get data from binary file
 
+       // Writer of the ORDINARY perambulators computed alongside (Compute mode only).
+       // It is a PerambulatorHandler created (with new, deleted in clear()) in Merge
+       // mode by setPerambulatorFileList(): in that mode it only owns an output data
+       // handler for its FileListInfo (it loads no gauge field, eigenvectors or
+       // clover term).  Using the real PerambulatorHandler (instead of a copy of its
+       // header-writing code) guarantees that the files have exactly its format.
+       // Null (0) until setPerambulatorFileList() is called.
+   PerambulatorHandler *perambPtr;
+
+       // Ordinary perambulators already (re)written during the current
+       // computeGenPerambulators() call, as (source time, source spin, source eigvec)
+       // triplets.  std::set keeps unique, sorted elements with fast lookup, and
+       // std::tuple<int,int,int> is a fixed group of three ints, compared
+       // lexicographically.  It is only needed in overwrite mode, so that a record
+       // reached again (same t_i and eigvec in two computations, or t_i == t_f) is
+       // not projected and overwritten a second time.
+   std::set<std::tuple<int,int,int>> perambWritten;
+
        // accumulated timings (seconds) of a computeGenPerambulators() call
+       // (evproj and perambwrite refer to the ordinary perambulators)
    struct GenTimers {
       double makesrc=0.0, inv=0.0, extract=0.0, contract=0.0, write=0.0;
+      double evproj=0.0, perambwrite=0.0;
    };
 
 
@@ -1155,6 +1220,36 @@ class GenPerambulatorHandler
    //throws an error unless in Compute mode, if the class is uninitialized, or if the multigrid parameters are not configured
    bool setUpPreconditioning(QudaInvertParam& invParam);
 
+        // output files of the ordinary perambulators computed alongside
+
+   /**
+    * @brief Sets the output files for the ordinary perambulators that are computed together with
+    *        the generalized ones (required before computeGenPerambulators()).
+    *
+    * Creates the internal writer #perambPtr: a PerambulatorHandler in @c Merge mode built from the
+    * same gauge, smearing and quark-action infos as this handler, with 4 spin components and the
+    * file list @p peramb_flist.  @c Merge mode is used because it only opens the output files for
+    * writing (checking that the headers of existing files match); it does not load any lattice data.
+    * The files written are therefore identical in format to those of LAPH_QUARK_PERAMBULATORS
+    * (file ID "Laph--QuarkPeramb", FileKey = (source time, source spin), RecordKey = (sink spin,
+    * sink time, source eigvec)), and @p peramb_flist may point to files already (partly) filled by
+    * that task: existing records are not recomputed.  Calling it again replaces the previous file list.
+    * setInfo() / clear() remove it.
+    *
+    * @param peramb_flist  File list (stub, suffix range, file mode) of the ordinary perambulator files.
+    *
+    * @throws errorLaph unless in @c Compute mode, if the info is not set, if the file stub coincides
+    *         with the one of the generalized perambulators, or if existing files have a different header.
+    */
+   void setPerambulatorFileList(const FileListInfo& peramb_flist);
+
+   //return the file list of the ordinary perambulators; throws an error if setPerambulatorFileList was not called
+   const FileListInfo& getPerambulatorFileListInfo() const;
+
+   //prints the suffix map (suffix -> source time, source spin) of the ordinary perambulator files to stdout;
+   //throws an error if setPerambulatorFileList was not called
+   void outputPerambulatorSuffixMap();
+
         // compute generalized perambulators
 
    //clears the list with the info regarding the individual computations
@@ -1165,13 +1260,16 @@ class GenPerambulatorHandler
     *
     * Parses a @c \<ComputationSet\> block in @p xmlcmp.  Shared parameters:
     *   - @c \<NumSinksBeforeProject\>  — number of sources inverted together in one batch before
-    *                                     the contraction (between 1 and 4*nev).
+    *                                     the contraction and the projection (between 1 and 4*nev).
+    *   - @c \<NumSinksInProjectBatch\> — (required) ordinary perambulators: number of solutions
+    *                                     laphSinkProject() projects at a time (1..NumSinksBeforeProject),
+    *                                     same meaning as for LAPH_QUARK_PERAMBULATORS.
+    *   - @c \<NumEigsInProjectBatch\>  — (required) ordinary perambulators: number of LapH
+    *                                     eigenvectors per laphSinkProject() tile (1..nev).
     *   - @c \<UseMultiSrcInverter\>    — @c "yes" (default) uses invertMultiSrcQuda();
     *                                     any other value uses invertQuda() one source at a time.
     *   - @c \<InsertionGammas\>        — (optional here) if present it must coincide with the
     *                                     list given to the constructor.
-    *   - @c \<NumSinksInProjectBatch\>, @c \<NumEigsInProjectBatch\> — accepted but ignored
-    *                                     (no laphSinkProject is used here).
     *
     * Each @c \<Computation\> child specifies
     *   - @c \<SourceTime\> (t_i) and @c \<SinkTime\> (t_f),
@@ -1194,16 +1292,23 @@ class GenPerambulatorHandler
     * Loads the gauge field, clover term and LapH eigenvectors once, optionally initialises a
     * multigrid preconditioner, then iterates over every GenPerambComputation registered via
     * setComputationSet().  For each computation the sink leg (4*nev inversions from t_f) is
-    * computed lazily (only if some record is missing) or taken from the cache, then the source
-    * leg is inverted in batches, contracted with the sink leg on the insertion time slices for
-    * every Dirac matrix, and written to the output files specified by the FileListInfo.
+    * computed lazily (only if some generalized record is missing) or taken from the cache, then
+    * the source leg is inverted in batches, contracted with the sink leg on the insertion time
+    * slices for every Dirac matrix, and written to the output files specified by the FileListInfo.
+    *
+    * The same source-leg solutions are also projected onto the LapH eigenvectors of every time
+    * slice and written as ordinary perambulators (source time t_i) to the files given by
+    * setPerambulatorFileList(); when the sink leg is inverted, its solutions give the ordinary
+    * perambulators for source time t_f (all eigenvectors) in the same way.  A source is inverted
+    * if its generalized OR its ordinary perambulator records are missing (or the corresponding
+    * file list is in overwrite mode), and only the missing kind is written.
     *
     * @param extra_soln_check  If @c true, verifies each solution via MatQuda.
     * @param print_coeffs      If @c true, prints all computed matrix elements to stdout.
     * @param report_gflops     If @c true, reports QUDA inversion throughput in Gflop/s.
     *
-    * @throws errorLaph if not in @c Compute mode, if info or inverter have not been set, or if
-    *         a sink-leg inversion fails to converge.
+    * @throws errorLaph if not in @c Compute mode, if info, inverter or the perambulator file list
+    *         (setPerambulatorFileList()) have not been set, or if a sink-leg inversion fails to converge.
     */
    void computeGenPerambulators(bool extra_soln_check=false,
                                 bool print_coeffs=false,
@@ -1291,21 +1396,31 @@ class GenPerambulatorHandler
     *
     * Inverts all 4*nev sources gamma_4 (v_n(t_f) (x) e_s), s = 1..4, n = 0..nev-1, in batches, and keeps
     * only the time slices in @p ins_times owned by this rank (in #sinkSlices).  Any previous
-    * cache is discarded.
+    * cache is discarded.  Since these are exactly the ordinary perambulator solves for source
+    * time t_f, each batch is also projected onto the LapH eigenvectors and written as ordinary
+    * perambulators (FileKey (t_f, s), source eigvec n) by projectAndWritePerambulators(), for
+    * the sources whose records are still needed (see perambulatorNeeded()).
+    *
+    * @param print_coeffs  If @c true, the ordinary perambulator coefficients are printed to stdout.
     *
     * @throws errorLaph if any sink-leg inversion fails to converge (J would be incomplete).
     */
    void computeSinkLeg(int snk_time, const std::vector<int>& ins_times,
                        const std::vector<void*>& evList, bool extra_soln_check,
-                       bool report_gflops, GenTimers& timers);
+                       bool report_gflops, bool print_coeffs, GenTimers& timers);
 
    /**
-    * @brief Computes and writes the generalized perambulators for one GenPerambComputation.
+    * @brief Computes and writes the generalized AND the ordinary perambulators for one GenPerambComputation.
     *
-    * Loops over source spins b (one output file per (t_i, t_f, b)) and over the requested source
-    * eigenvector indices in batches; records already on file are skipped unless the file mode is
-    * overwrite.  The sink leg is computed (or taken from the cache) only if needed.  Each converged
-    * batch of source-leg solutions is passed to contractAndWrite().
+    * Loops over source spins b (one generalized output file per (t_i, t_f, b), one ordinary
+    * perambulator file per (t_i, b)) and over the requested source eigenvector indices in batches.
+    * For each source (k, b) two independent decisions are taken:
+    *   - generalized records needed: some record (a, t, k, g) is missing, or overwrite mode;
+    *   - ordinary records needed: see perambulatorNeeded().
+    * A source whose records of both kinds are already done is skipped (no inversion).  The sink leg
+    * is computed (or taken from the cache) only if the generalized records of some source are needed.
+    * After the inversion of each batch, the converged solutions that need generalized records go to
+    * contractAndWrite(), and those that need ordinary records go to projectAndWritePerambulators().
     */
    void computeGenPerambulators(const GenPerambComputation& comp,
                                 const std::vector<void*>& evList, bool print_coeffs,
@@ -1331,6 +1446,52 @@ class GenPerambulatorHandler
                          const std::vector<const LattField*>& solutions,
                          const std::vector<int>& srcev_inds, bool print_coeffs,
                          GenTimers& timers);
+
+   /**
+    * @brief Tells whether the ordinary perambulator records of one source still have to be written.
+    *
+    * The source is (source time @p src_time, source spin @p srcspin, source eigvec @p srcev_ind);
+    * its records live in the file FileKey(src_time, srcspin) and are RecordKey(a, t', srcev_ind)
+    * for all sink spins a = 1..4 and sink times t' = 0..T-1.  Returns
+    *   - @c false if this source was already written during the current computeGenPerambulators() call
+    *     (it appears in #perambWritten);
+    *   - otherwise @c true if the perambulator file list is in overwrite mode;
+    *   - otherwise @c true if and only if at least one of its 4*T records is missing on file.
+    *
+    * The answer only depends on file contents, which all MPI ranks see identically, so all ranks
+    * take the same decision (needed because the projection is a collective operation).
+    */
+   bool perambulatorNeeded(int src_time, int srcspin, int srcev_ind);
+
+   /**
+    * @brief Projects quark solutions onto the LapH eigenvectors and writes them as ordinary perambulators.
+    *
+    * Solution i must be M⁻¹ γ4 (v_{srcev_inds[i]}(src_time) ⊗ e_{srcspins[i]}), i.e. what
+    * PerambulatorHandler::make_source() + inversion produce.  One call to QUDA's laphSinkProject()
+    * computes, for all solutions i, all sink times t', sink spins a and sink eigvecs n,
+    *    qudaRes(a-1, t', n, i) = Σ_{x in slice t'} Σ_c v_n(x)_c^* [solution_i(x)]_{a c},
+    * and the record RecordKey(a, t', srcev_inds[i]) of file FileKey(src_time, srcspins[i]) is
+    *    rec[n] = r · qudaRes(a-1, t', n, i) = [τ(t',src_time) γ4]_{a, srcspins[i]}^{n, srcev_inds[i]},
+    * with r = QuarkActionInfo::getSolutionRescaleFactor() — exactly as in
+    * PerambulatorHandler::computePerambulatorsMS().  A record already on file is skipped unless the
+    * file list is in overwrite mode (writing an existing key would otherwise abort in IOMap::put).
+    * Every written source is added to #perambWritten and all touched files are flushed.
+    * The solutions may have different source spins (needed for the sink leg).
+    *
+    * @param src_time      Source time of all the solutions (t_i for the source leg, t_f for the sink leg).
+    * @param solutions     Pointers to the (converged) solution fields; not modified.
+    * @param srcspins      Source spin (1..4) of each solution.
+    * @param srcev_inds    Source eigenvector index of each solution.
+    * @param evList        Host pointers to the LapH eigenvector fields (all nev).
+    * @param print_coeffs  If @c true, prints the records to stdout.
+    * @param timers        Accumulated timings (evproj and perambwrite updated in place).
+    */
+   void projectAndWritePerambulators(int src_time,
+                                     const std::vector<const LattField*>& solutions,
+                                     const std::vector<int>& srcspins,
+                                     const std::vector<int>& srcev_inds,
+                                     const std::vector<void*>& evList,
+                                     bool print_coeffs, GenTimers& timers);
 
    /**
     * @brief Constructs the distillation source vector for one time slice and Dirac spin.

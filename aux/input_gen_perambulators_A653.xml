@@ -84,12 +84,22 @@
            <clovCoeff>2.0668577</clovCoeff>
            <TimeBC> antiperiodic </TimeBC>
          </QuarkActionInfo>
-        <!-- use a stub DIFFERENT from the ordinary perambulator files -->
+        <!-- generalized perambulator files: use a stub DIFFERENT from the ordinary perambulator files -->
         <FileListInfo>
            <FileNameStub>/latticeQCD/raid4/laph/cls21_A653_r000/quark_sinks/1/quark_gen_perambs_test</FileNameStub>
            <MinFileNumber>0</MinFileNumber>
            <MaxFileNumber>1000</MaxFileNumber>
         </FileListInfo>
+        <!-- ordinary perambulator files (required): they are computed with the same inversions,
+             for source time = SourceTime (requested eigvecs) and source time = SinkTime (all eigvecs);
+             same format as LAPH_QUARK_PERAMBULATORS, so this list may be shared with that task -->
+        <PerambulatorFileListInfo>
+           <FileListInfo>
+              <FileNameStub>/latticeQCD/raid4/laph/cls21_A653_r000/quark_sinks/1/quark_perambs_test</FileNameStub>
+              <MinFileNumber>0</MinFileNumber>
+              <MaxFileNumber>1000</MaxFileNumber>
+           </FileListInfo>
+        </PerambulatorFileListInfo>
         <InverterInfo>
            <Name>GCR_MULTIGRID</Name>
         </InverterInfo>
@@ -97,8 +107,13 @@
      </QuarkPerambulatorInfo>
      <ComputationSet>
         <UseMultiSrcInverter>yes</UseMultiSrcInverter>
-        <!-- number of sources inverted together before contracting (1..4*nev) -->
+        <!-- number of sources inverted together before contracting and projecting (1..4*nev) -->
         <NumSinksBeforeProject>8</NumSinksBeforeProject>
+        <!-- LapH projection of the ordinary perambulators (QUDA laphSinkProject), as in
+             LAPH_QUARK_PERAMBULATORS: solutions per tile (1..NumSinksBeforeProject) and
+             eigenvectors per tile (1..nev) -->
+        <NumSinksInProjectBatch>8</NumSinksInProjectBatch>
+        <NumEigsInProjectBatch>8</NumEigsInProjectBatch>
         <!-- each <Gamma> is a left-to-right product of: 1 gamma1 gamma2 gamma3 gamma4 gamma5
              gammax gammay gammaz gammat gamma0(=gamma4); Dirac-Pauli basis,
              gamma5 = gamma4 gamma1 gamma2 gamma3.  The order defines the gamma index in the files. -->
@@ -109,7 +124,8 @@
         </InsertionGammas>
         <!-- the two computations below share the sink time, and the insertion times of the
              second are contained in those of the first, so the 4*nev sink-leg inversions
-             are done only once -->
+             are done only once.  Ordinary perambulators written: source time 0 with eigvecs
+             0-31 (from the two source legs) and source time 12 with all eigvecs (sink leg) -->
         <Computation>
            <SourceTime>0</SourceTime>
            <SinkTime>12</SinkTime>

@@ -1791,7 +1791,7 @@ std::vector<std::string> GenPerambulatorHandler::parseInsertionGammas(XMLHandler
 GenPerambulatorHandler::GenPerambulatorHandler()
           : uPtr(0), gSmearPtr(0), qSmearPtr(0), qactionPtr(0),
             fPtr(0), invertPtr(0), mode(ReadOnly), preconditioner(0),
-            cachedSinkTime(-1), DHputPtr(0), DHgetPtr(0)  {}
+            cachedSinkTime(-1), DHputPtr(0), DHgetPtr(0), perambPtr(0)  {}
 
 
 //initialize the class
@@ -1803,7 +1803,8 @@ GenPerambulatorHandler::GenPerambulatorHandler(const GaugeConfigurationInfo& gau
                                                const string& smeared_quark_filestub,
                                                const vector<string>& insertion_gammas,
                                                Mode in_mode, const string& gauge_str)
-          : invertPtr(0), preconditioner(0), cachedSinkTime(-1), DHputPtr(0), DHgetPtr(0)
+          : invertPtr(0), preconditioner(0), cachedSinkTime(-1), DHputPtr(0), DHgetPtr(0),
+            perambPtr(0)   // the ordinary perambulator writer is created by setPerambulatorFileList()
 {
  set_info(gaugeinfo,gluonsmear,quarksmear,quark,flist,
           smeared_quark_filestub,insertion_gammas,gauge_str,in_mode);
@@ -1891,6 +1892,10 @@ void GenPerambulatorHandler::clear()
     delete invertPtr;
     if (preconditioner){
        destroyMultigridQuda(preconditioner);}
+       // delete the writer of the ordinary perambulators: through its data handler
+       // (~DataPutHandlerMF -> ~IOMap) this writes the record maps and closes its
+       // files; deleting a null pointer is a no-op in C++
+    delete perambPtr;
     clearComputationSet();}
  catch(const std::exception& xp){
     errorLaph("abort");}
@@ -1900,6 +1905,8 @@ void GenPerambulatorHandler::clear()
  qactionPtr=0;
  fPtr=0;
  invertPtr=0;
+ perambPtr=0;
+ perambWritten.clear();
  mode=ReadOnly;
  preconditioner=0;
  gammaNames.clear();
@@ -1992,6 +1999,67 @@ const InverterInfo& GenPerambulatorHandler::getInverterInfo() const
 }
 
 
+  // ********************************
+  // *
+  // *    output files of the ordinary perambulators computed alongside
+  // *
+  // ********************************
+
+//creates the writer of the ordinary perambulators, a PerambulatorHandler in Merge mode for the
+//file list `peramb_flist`; throws an error unless in Compute mode, if the info is not set, or if
+//the file stub coincides with the one of the generalized perambulator files
+void GenPerambulatorHandler::setPerambulatorFileList(const FileListInfo& peramb_flist)
+{
+ if (mode!=Compute){
+    errorLaph("Cannot setPerambulatorFileList in GenPerambulatorHandler unless in compute mode");}
+ if (!isInfoSet()){
+    errorLaph("Cannot setPerambulatorFileList in GenPerambulatorHandler unless info is set");}
+
+     // the two kinds of files have different formats (different file IDs and headers):
+     // with the same stub they would compete for the same file names stub.0, stub.1, ...
+ if (peramb_flist.getFileStub()==fPtr->getFileStub()){
+    errorLaph(make_strf("The ordinary perambulator files must have a FileNameStub different from the one "
+              "of the generalized perambulator files (both are '%s')",fPtr->getFileStub()));}
+
+     // replace any previous writer (normally there is none); note that, as for any
+     // PerambulatorHandler, its destructor also frees the clover term on the device
+     // if present (it is then simply reloaded by computeGenPerambulators)
+ delete perambPtr; perambPtr=0;
+ perambWritten.clear();
+
+ try{
+       // Merge mode: the PerambulatorHandler only creates its output data handler
+       // (DHputPtr), which scans the existing files of `peramb_flist` and checks that
+       // their headers match (gauge config, smearings, quark action, 4 spins); it does
+       // NOT load the gauge field, the eigenvectors or the clover term (that happens
+       // only in its Compute mode).  Arguments: same infos as this handler; empty
+       // smeared-quark file stub (not used in Merge mode);
+       // upper_spin_components_only=false, i.e. Nspin=4 as required here.
+    perambPtr = new PerambulatorHandler(*uPtr,*gSmearPtr,*qSmearPtr,*qactionPtr,peramb_flist,
+                                        "",false,PerambulatorHandler::Merge);}
+ catch(const std::exception& xp){
+    errorLaph(make_strf("allocation problem in GenPerambulatorHandler::setPerambulatorFileList: %s",xp.what()));}
+}
+
+//return the file list of the ordinary perambulators; throws an error if setPerambulatorFileList was not called
+const FileListInfo& GenPerambulatorHandler::getPerambulatorFileListInfo() const
+{
+ if (perambPtr==0){
+    errorLaph("error in GenPerambulatorHandler: must setPerambulatorFileList before calling getPerambulatorFileListInfo");}
+ return perambPtr->getFileListInfo();
+}
+
+//prints the suffix map of the ordinary perambulator files to stdout; throws an error if
+//setPerambulatorFileList was not called
+void GenPerambulatorHandler::outputPerambulatorSuffixMap()
+{
+ if (perambPtr==0){
+    errorLaph("error in GenPerambulatorHandler: must setPerambulatorFileList before calling outputPerambulatorSuffixMap");}
+ printLaph("\nOrdinary perambulator files (computed alongside the generalized ones):");
+ perambPtr->outputSuffixMap();   // public method of PerambulatorHandler (uses its DHputPtr in Merge mode)
+}
+
+
 //clears the list with the info regarding the individual computations
 void GenPerambulatorHandler::clearComputationSet()
 {
@@ -2026,14 +2094,26 @@ void GenPerambulatorHandler::setComputationSet(const XMLHandler& xmlin)
  if ((multisrc_reply=="YES")||(multisrc_reply=="Y")||(multisrc_reply=="Yes")||(multisrc_reply=="y")){
     multisrc_reply="yes";}
  if (multisrc_reply!="yes") multisrc_reply="no";
- uint nSinkLaphBatch;
+ uint nSinkLaphBatch,nSinkQudaBatch,nEigQudaBatch;
  xmlread(xmlrd,"NumSinksBeforeProject",nSinkLaphBatch,"LAPH_GENER_PERAMBULATORS");
+     // the next two tags control the projection of the solutions onto the LapH
+     // eigenvectors (QUDA laphSinkProject) for the ORDINARY perambulators that are
+     // computed alongside: number of solutions and of eigenvectors handled at a
+     // time on the GPU.  Same meaning and limits as in LAPH_QUARK_PERAMBULATORS.
+ xmlread(xmlrd,"NumSinksInProjectBatch",nSinkQudaBatch,"LAPH_GENER_PERAMBULATORS");
+ xmlread(xmlrd,"NumEigsInProjectBatch",nEigQudaBatch,"LAPH_GENER_PERAMBULATORS");
  if ((nSinkLaphBatch > nEigs*Nspin) || (nSinkLaphBatch == 0)){
     errorLaph(make_strf("Invalid value %d for <NumSinksBeforeProject>: must be between 1 and nEigs*Nspin=%d",
               nSinkLaphBatch,nEigs*Nspin));}
- if ((xml_tag_count(xmlrd,"NumSinksInProjectBatch")>0)||(xml_tag_count(xmlrd,"NumEigsInProjectBatch")>0)){
-    printLaph("Note: <NumSinksInProjectBatch> and <NumEigsInProjectBatch> are ignored for generalized perambulators");}
+ if ((nEigQudaBatch > nEigs) || (nEigQudaBatch == 0)){
+    errorLaph(make_strf("Invalid value %d for <NumEigsInProjectBatch>: must be between 1 and nEigs=%d",
+              nEigQudaBatch,nEigs));}
+ if ((nSinkQudaBatch > nSinkLaphBatch) || (nSinkQudaBatch == 0)){
+    errorLaph(make_strf("Invalid value %d for <NumSinksInProjectBatch>: must be between 1 and %d",
+              nSinkQudaBatch,nSinkLaphBatch));}
  genComps.nSinkLaphBatch=nSinkLaphBatch;
+ genComps.nSinkQudaBatch=nSinkQudaBatch;
+ genComps.nEigQudaBatch=nEigQudaBatch;
  genComps.useMultiSrcInverter=(multisrc_reply=="yes")?true:false;
 
      // if the Dirac matrices are also given here, they must agree with those of the handler
@@ -2113,7 +2193,12 @@ void GenPerambulatorHandler::setComputationSet(const XMLHandler& xmlin)
             *double(LayoutInfo::getLattExtents()[2]);
  printLaph("\nLAPH_GENER_PERAMBULATORS computations:\n");
  printLaph(make_strf("  NumSinksBeforeProject = %d",genComps.nSinkLaphBatch));
+ printLaph(make_strf(" NumSinksInProjectBatch = %d",genComps.nSinkQudaBatch));
+ printLaph(make_strf("  NumEigsInProjectBatch = %d",genComps.nEigQudaBatch));
  printLaph(make_strf("    UseMultiSrcInverter = %s\n",multisrc_reply));
+ printLaph(" Ordinary perambulators are computed alongside: source time = <SourceTime> with the");
+ printLaph(" requested source eigvecs (source leg), and source time = <SinkTime> with all eigvecs");
+ printLaph(" (sink leg, whenever it is inverted).\n");
  printLaph(" Inserted Dirac matrices (gamma index: name):");
  for (uint g=0;g<gammaNames.size();++g){
     printLaph(make_strf("   %d: %s",g,gammaNames[g]));}
@@ -2389,6 +2474,11 @@ void GenPerambulatorHandler::computeGenPerambulators(bool extra_soln_check, bool
  if ((!isInfoSet())||(invertPtr==0)||(mode!=Compute)){
     errorLaph(make_str("cannot computeGenPerambulators in GenPerambulatorHandler until info ",
               "and inverter set and in compute mode"));}
+     // the ordinary perambulators are always computed together with the generalized
+     // ones, so their output files must have been given
+ if (perambPtr==0){
+    errorLaph(make_str("cannot computeGenPerambulators in GenPerambulatorHandler until the ordinary ",
+              "perambulator files are set with setPerambulatorFileList"));}
  StopWatch totaltime; totaltime.start();
 
      // check temporal boundary conditions in InverterInfo and GaugeConfigurationInfo
@@ -2452,6 +2542,7 @@ void GenPerambulatorHandler::computeGenPerambulators(bool extra_soln_check, bool
  int count=0;
  int ncomp=genComps.computations.size();
  cachedSinkTime=-1; cachedInsTimes.clear(); sinkSlices.clear();
+ perambWritten.clear();   // no ordinary perambulator written yet in this run
 
  //// Loop over the different generalized perambulator computations ////
 
@@ -2466,8 +2557,9 @@ void GenPerambulatorHandler::computeGenPerambulators(bool extra_soln_check, bool
     computeGenPerambulators(*it,evList,print_coeffs,extra_soln_check,report_gflops,timers);
     }
 
-    // release the sink-leg cache
+    // release the sink-leg cache and the bookkeeping of this run
  cachedSinkTime=-1; cachedInsTimes.clear(); sinkSlices.clear();
+ perambWritten.clear();
 
  //// Info print to stdout ////
 
@@ -2485,7 +2577,10 @@ void GenPerambulatorHandler::computeGenPerambulators(bool extra_soln_check, bool
  printLaph(make_str("           Total time in inverter = ",timers.inv," seconds"));
  printLaph(make_str("  Time slice extraction time      = ",timers.extract," seconds"));
  printLaph(make_str("  Contraction (incl. MPI) time    = ",timers.contract," seconds"));
- printLaph(make_str("          Total file writing time = ",timers.write," seconds\n\n"));
+ printLaph(make_str("          Total file writing time = ",timers.write," seconds"));
+ printLaph(" Ordinary perambulators (computed alongside, same inversions):");
+ printLaph(make_str("Projection onto LapH eigvecs time = ",timers.evproj," seconds"));
+ printLaph(make_str("          Total file writing time = ",timers.perambwrite," seconds\n\n"));
 }
 
 
@@ -2588,10 +2683,11 @@ bool GenPerambulatorHandler::sinkLegCached(int snk_time, const vector<int>& ins_
 
 
 //computes the sink leg for sink time `snk_time`: all 4*nev inversions from t_f, keeping
-//only the insertion time slices `ins_times` owned by this rank (in `sinkSlices`)
+//only the insertion time slices `ins_times` owned by this rank (in `sinkSlices`); the same
+//solutions are also written as ordinary perambulators with source time t_f (if still needed)
 void GenPerambulatorHandler::computeSinkLeg(int snk_time, const vector<int>& ins_times,
                                             const vector<void*>& evList, bool extra_soln_check,
-                                            bool report_gflops, GenTimers& timers)
+                                            bool report_gflops, bool print_coeffs, GenTimers& timers)
 {
  printLaph("\n Computing the sink leg (4*nev inversions from the sink time)");
  printLaph(make_strf(" Sink time = %d",snk_time));
@@ -2650,6 +2746,23 @@ void GenPerambulatorHandler::computeSinkLeg(int snk_time, const vector<int>& ins
                                 st->first-mytmin);}}
        bulova.stop();
        timers.extract+=bulova.getTimeInSeconds();
+
+          // By-product: the sink-leg source gamma_4 (v_n(t_f) (x) e_spin) is exactly the
+          // source PerambulatorHandler uses for source time t_f, eigvec n, spin `spin`, so
+          // each (full, 4D) solution also gives the ordinary perambulator tau(t',t_f) for
+          // all t'.  Collect the solutions whose records are still needed (all of them
+          // converged, see the check above) and project/write them; no extra inversion.
+       vector<const LattField*> psols;   // pointers to the solutions to project
+       vector<int> pspins, pevs;         // their source spin and source eigvec index
+       for (int i=0;i<iBatch;++i){
+          int pspin=batchInds[i]/nEigs+1;   // column a = (spin-1)*nEigs + n
+          int pev=batchInds[i]%nEigs;
+          if (perambulatorNeeded(snk_time,pspin,pev)){
+             psols.push_back(&sinkBatchData[i]);
+             pspins.push_back(pspin);
+             pevs.push_back(pev);}}
+       if (!psols.empty()){
+          projectAndWritePerambulators(snk_time,psols,pspins,pevs,evList,print_coeffs,timers);}
        iBatch=0;}}
 
  cachedSinkTime=snk_time;
@@ -2661,8 +2774,10 @@ void GenPerambulatorHandler::computeSinkLeg(int snk_time, const vector<int>& ins
 
     //  do the source-leg inversions for one computation (all source spins,
     //  requested source eigvec indices), contract with the sink leg and write
+    //  the generalized perambulators; project the same solutions onto the LapH
+    //  eigenvectors and write the ordinary perambulators (source time t_i)
 
-//computes and writes the generalized perambulators for one computation `comp`;
+//computes and writes the generalized and the ordinary perambulators for one computation `comp`;
 //records already on file are skipped unless the file mode is overwrite
 void GenPerambulatorHandler::computeGenPerambulators(const GenPerambComputation& comp,
                                                      const vector<void*>& evList, bool print_coeffs,
@@ -2672,7 +2787,7 @@ void GenPerambulatorHandler::computeGenPerambulators(const GenPerambComputation&
 
  //// (1) Initialize variables, allocate space, print initial info ////
 
- printLaph("\nGeneralized perambulator computation for one source time, one sink time,");
+ printLaph("\nGeneralized (and ordinary) perambulator computation for one source time, one sink time,");
  printLaph(" one set of source eigvec indices beginning");
  printLaph(make_strf(" Source time = %d   Sink time = %d",comp.src_time,comp.snk_time));
 
@@ -2682,15 +2797,23 @@ void GenPerambulatorHandler::computeGenPerambulators(const GenPerambComputation&
  vector<LattField> srcBatchData(nBatch,FieldSiteType::ColorSpinVector);
  vector<LattField> sinkBatchData(nBatch,FieldSiteType::ColorSpinVector);
  vector<int> batchInds(nBatch);
+     // what each source of the current batch still needs (at least one of the two is
+     // true, otherwise the source is not put in the batch):
+     //   batchGenNeeded[i]    -> generalized perambulator records (contractAndWrite)
+     //   batchPerambNeeded[i] -> ordinary perambulator records (projectAndWritePerambulators)
+ vector<bool> batchGenNeeded(nBatch,false);
+ vector<bool> batchPerambNeeded(nBatch,false);
  vector<bool> converged;
  StopWatch bulova;
  int ninv=comp.src_lapheigvec_indices.size();
 
- //// (2) Loop over the source spin (one file per source spin) ////
+ //// (2) Loop over the source spin (one generalized file per source spin) ////
 
  for (int srcspin=1;srcspin<=Nspin;++srcspin){
 
-     // get the file key and open file for writing
+     // get the file key and open the generalized perambulator file for writing;
+     // the ordinary perambulator file FileKey(t_i,srcspin) is addressed explicitly
+     // by key in perambulatorNeeded/projectAndWritePerambulators (no "current file")
   GenFileKey fkey(comp.src_time,comp.snk_time,srcspin);
   DHputPtr->open(fkey);
   int invcount=0;
@@ -2701,28 +2824,44 @@ void GenPerambulatorHandler::computeGenPerambulators(const GenPerambComputation&
   for (set<int>::const_iterator vt=comp.src_lapheigvec_indices.begin();
        vt!=comp.src_lapheigvec_indices.end();++vt,++invcount){
 
-   // Check if all records for this source are already on file to avoid recomputation //
+   // Check which records of this source are already on file to avoid recomputation //
 
     int srcev_ind=*vt;
     printLaph(make_strf("\nStarting source number %d (with %d as last) with source spin %d",
               invcount,ninv-1,srcspin));
-    bool doneflag=true;
-    for (uint jt=0;(jt<comp.ins_times.size())&&doneflag;++jt)
-    for (int snkspin=1;(snkspin<=Nspin)&&doneflag;++snkspin)
-    for (int g=0;(g<nGammas)&&doneflag;++g){
-       if (!DHputPtr->queryData(GenRecordKey(snkspin,comp.ins_times[jt],srcev_ind,g))){
-          doneflag=false;}}
 
-    if ((!fPtr->isModeOverwrite())&&(doneflag)){
-       printLaph("warning: these generalized perambulators already computed...");
-       printLaph("  skip re-computing since fileMode not overwrite");}
+       // (a) generalized perambulators: are all records (snk spin, ins time, gamma) there?
+    bool gendone=true;
+    for (uint jt=0;(jt<comp.ins_times.size())&&gendone;++jt)
+    for (int snkspin=1;(snkspin<=Nspin)&&gendone;++snkspin)
+    for (int g=0;(g<nGammas)&&gendone;++g){
+       if (!DHputPtr->queryData(GenRecordKey(snkspin,comp.ins_times[jt],srcev_ind,g))){
+          gendone=false;}}
+    bool genNeeded=(fPtr->isModeOverwrite())||(!gendone);
+
+       // the sink leg is computed only when (and if) generalized records are needed;
+       // it is done BEFORE the check (b) below because, if t_i == t_f, the sink leg
+       // itself writes the ordinary perambulators of this source (source time t_f)
+    if ((genNeeded)&&(!sinkLegCached(comp.snk_time,comp.ins_times))){
+       computeSinkLeg(comp.snk_time,comp.ins_times,evList,extra_soln_check,report_gflops,
+                      print_coeffs,timers);}
+
+       // (b) ordinary perambulators of the same source (t_i, srcspin, srcev_ind)
+    bool perambNeeded=perambulatorNeeded(comp.src_time,srcspin,srcev_ind);
+
+    if ((!genNeeded)&&(!perambNeeded)){
+       printLaph("warning: these generalized and ordinary perambulators already computed...");
+       printLaph("  skip re-computing (on file and fileMode not overwrite, or already done in this run)");}
     else{
 
-          // the sink leg is computed only when (and if) it is needed
-       if (!sinkLegCached(comp.snk_time,comp.ins_times)){
-          computeSinkLeg(comp.snk_time,comp.ins_times,evList,extra_soln_check,report_gflops,timers);}
+          // tell what this inversion is for, when only one kind of output is needed
+       if (!genNeeded){
+          printLaph(" generalized perambulators of this source already on file: inverting for the ordinary perambulators only");}
+       if (!perambNeeded){
+          printLaph(" ordinary perambulators of this source already done: inverting for the generalized perambulators only");}
 
-          //  initialize source (include gamma_4) in Dirac-Pauli basis
+          //  initialize source (include gamma_4) in Dirac-Pauli basis: this is the same
+          //  source as in PerambulatorHandler, so the solution serves both purposes
        bulova.reset(); bulova.start();
        make_source(srcBatchData[iBatch],evList[srcev_ind],comp.src_time,srcspin);
        bulova.stop();
@@ -2730,22 +2869,42 @@ void GenPerambulatorHandler::computeGenPerambulators(const GenPerambComputation&
        printLaph(make_str(" fermion source set up in Dirac-Pauli basis in ",addsrctime," seconds"));
        timers.makesrc+=addsrctime;
        batchInds[iBatch]=srcev_ind;
+       batchGenNeeded[iBatch]=genNeeded;
+       batchPerambNeeded[iBatch]=perambNeeded;
        iBatch++;}
 
-    //// (3) Invert the batch, contract with the sink leg, write ////
+    //// (3) Invert the batch, then use the solutions twice ////
 
     if ((iBatch==int(nBatch))||((invcount==(ninv-1))&&(iBatch>0))){
        solveBatch(srcBatchData,sinkBatchData,iBatch,extra_soln_check,report_gflops,converged,timers);
-       vector<const LattField*> solutions;
-       vector<int> solInds;
+
+          // split the converged solutions according to what they are needed for
+          // (a solution can be in both lists: the pointers refer to the same field).
+          // For the ordinary perambulators the need is checked again: if t_i == t_f, a
+          // sink leg computed after this source entered the batch may have written them.
+       vector<const LattField*> genSolutions, perambSolutions;
+       vector<int> genInds, perambInds;
        for (int i=0;i<iBatch;++i){
-          if (converged[i]){
-             solutions.push_back(&sinkBatchData[i]);
-             solInds.push_back(batchInds[i]);}
-          else{
-             printLaph(make_strf("Source-leg solution for eigvec %d NOT WRITTEN to file",batchInds[i]));}}
-       if (!solutions.empty()){
-          contractAndWrite(comp,srcspin,solutions,solInds,print_coeffs,timers);}
+          if (!converged[i]){
+             printLaph(make_strf("Source-leg solution for eigvec %d NOT WRITTEN to file",batchInds[i]));
+             continue;}
+          if (batchGenNeeded[i]){
+             genSolutions.push_back(&sinkBatchData[i]);
+             genInds.push_back(batchInds[i]);}
+          if ((batchPerambNeeded[i])&&(perambulatorNeeded(comp.src_time,srcspin,batchInds[i]))){
+             perambSolutions.push_back(&sinkBatchData[i]);
+             perambInds.push_back(batchInds[i]);}}
+
+          // (3a) generalized perambulators: contract with the sink leg on the insertion slices
+       if (!genSolutions.empty()){
+          contractAndWrite(comp,srcspin,genSolutions,genInds,print_coeffs,timers);}
+
+          // (3b) ordinary perambulators: project the same solutions on the LapH eigenvectors
+          //      of all time slices (all solutions of this batch have source spin srcspin)
+       if (!perambSolutions.empty()){
+          vector<int> perambSpins(perambSolutions.size(),srcspin);
+          projectAndWritePerambulators(comp.src_time,perambSolutions,perambSpins,perambInds,
+                                       evList,print_coeffs,timers);}
        iBatch=0;
        DHputPtr->flush();}}}   // batch end, src_ind loop end, src_spin loop end
 }
@@ -2859,6 +3018,146 @@ void GenPerambulatorHandler::contractAndWrite(const GenPerambComputation& comp, 
  double otime=bulova.getTimeInSeconds();
  printLaph(make_str(" Output of this batch to file took ",otime," seconds"));
  timers.write+=otime;
+}
+
+
+// ***************************************************************************
+
+    //  Ordinary perambulators computed alongside the generalized ones.
+    //
+    //  The files are those of the internal PerambulatorHandler *perambPtr (Merge
+    //  mode), accessed through its data handler perambPtr->DHputPtr (allowed by
+    //  the "friend class GenPerambulatorHandler" declaration in PerambulatorHandler).
+    //  Keys and layout are exactly those of PerambulatorHandler:
+    //     file   key  PerambulatorHandler::FileKey(source time, source spin)
+    //     record key  PerambulatorHandler::RecordKey(sink spin, sink time, source eigvec)
+    //     record      nev complex<double>, entry n = sink eigvec index
+    //  All accesses use the explicit-key versions queryData(fkey,rkey) and
+    //  putData(fkey,rkey,data), so no "current file" has to be kept consistent
+    //  between the source leg (source time t_i) and the sink leg (source time t_f).
+
+
+//returns true if the ordinary perambulator records of source (src_time, srcspin, srcev_ind)
+//still have to be (re)written: false if already written in this run, true in overwrite mode,
+//otherwise true if and only if at least one of its 4*T records is missing
+bool GenPerambulatorHandler::perambulatorNeeded(int src_time, int srcspin, int srcev_ind)
+{
+     // already (re)written during this computeGenPerambulators() call: all its records
+     // are on file and up to date (count() returns how many equal elements the set has)
+ if (perambWritten.count(std::make_tuple(src_time,srcspin,srcev_ind))>0) return false;
+
+     // overwrite mode (FileMode = overwrite in the perambulator FileListInfo):
+     // recompute even if the records exist (but only once per run, see above)
+ if (perambPtr->DHputPtr->getFileListInfo().isModeOverwrite()) return true;
+
+     // protect mode: needed if any record (sink spin, sink time) of this source is missing;
+     // queryData(fkey,rkey) returns false also if the file itself does not exist yet
+ int Textent=uPtr->getTimeExtent();
+ PerambulatorHandler::FileKey fkey(src_time,srcspin);
+ for (int snk_time=0;snk_time<Textent;++snk_time){
+    for (int snkspin=1;snkspin<=4;++snkspin){
+       PerambulatorHandler::RecordKey rkey(snkspin,snk_time,srcev_ind);
+       if (!perambPtr->DHputPtr->queryData(fkey,rkey)) return true;}}
+ return false;
+}
+
+
+//projects the solutions onto the LapH eigenvectors with QUDA laphSinkProject and writes the
+//ordinary perambulator records [tau(t',src_time) gamma_4] of every solution (source spin
+//srcspins[i], source eigvec srcev_inds[i]) for all sink times t' and sink spins; records already
+//on file are kept unless the perambulator file list is in overwrite mode
+void GenPerambulatorHandler::projectAndWritePerambulators(int src_time,
+                                     const vector<const LattField*>& solutions,
+                                     const vector<int>& srcspins,
+                                     const vector<int>& srcev_inds,
+                                     const vector<void*>& evList,
+                                     bool print_coeffs, GenTimers& timers)
+{
+ int nSol=solutions.size();
+ if (nSol==0) return;
+ if ((int(srcspins.size())!=nSol)||(int(srcev_inds.size())!=nSol)){
+    errorLaph("inconsistent argument sizes in GenPerambulatorHandler::projectAndWritePerambulators");}
+
+ //// (1) Projection onto the LapH eigenvectors (same call as in PerambulatorHandler) ////
+
+ StopWatch bulova; bulova.start();
+ const int Nspin=4;
+ int Textent=uPtr->getTimeExtent();
+ int nEigs=qSmearPtr->getNumberOfLaplacianEigenvectors();
+ double soln_rescale=qactionPtr->getSolutionRescaleFactor();   // same QUDA normalization factor r
+
+     // QUDA wants an array of untyped host pointers (void**) to the quark fields.
+     // laphSinkProject only reads them, so dropping the "const" here is safe.
+ vector<void*> solList(nSol);
+ for (int i=0;i<nSol;++i){
+    solList[i]=(void*)(solutions[i]->getDataConstPtr());}
+ void** sols_ptr=solList.data();
+ void** evs_ptr=(void**)evList.data();
+
+     // Result array.  Array is column-major (the FIRST index runs fastest), so
+     // qudaRes(spin,t,n,i) is stored at offset ((i*nEigs+n)*Textent+t)*4+spin: this is
+     // exactly the [quark i][eigvec n][time t][spin] ordering in which laphSinkProject
+     // writes its output (it always uses 4 spin components).
+ Array<dcmplx> qudaRes(Nspin,Textent,nEigs,nSol);
+ __complex__ double* qudaResPtr=(__complex__ double*)(&qudaRes(0,0,0,0));
+ int nSinksBatch=std::min(nSol,int(genComps.nSinkQudaBatch));   // solutions per GPU tile
+
+ printLaph(make_strf(" projecting %d solutions onto LapH eigenvectors (ordinary perambulators, source time %d)",
+           nSol,src_time));
+
+ //
+ // ! -> call to QUDA laphSinkProject: for every solution i, eigenvector n, time t (global)
+ //      and spin a it computes  sum_{x in slice t} sum_color conj(v_n(x)) solution_i(x)_a
+ //      (summed over all MPI ranks).  Collective: called identically on all ranks.
+ //
+ laphSinkProject(qudaResPtr,sols_ptr,nSol,nSinksBatch,evs_ptr,nEigs,
+                 genComps.nEigQudaBatch,&quda_inv_param,LayoutInfo::getRankLattExtents().data());
+
+ bulova.stop();
+ double addevprojtime=bulova.getTimeInSeconds();
+ printLaph(make_str(" this batch of projections onto Laph evs took ",addevprojtime," seconds"));
+ timers.evproj+=addevprojtime;
+
+ //// (2) Rearrange the data and write the records ////
+
+ bulova.reset(); bulova.start();
+ bool overwrite=perambPtr->DHputPtr->getFileListInfo().isModeOverwrite();
+ set<int> touchedSpins;          // source spins (= files) written to, flushed at the end
+ int nwritten=0, nkept=0;
+ for (int i=0;i<nSol;++i){
+    PerambulatorHandler::FileKey fkey(src_time,srcspins[i]);
+    for (int t=0;t<Textent;++t){
+       for (int iSpin=0;iSpin<Nspin;++iSpin){
+          PerambulatorHandler::RecordKey rkey(iSpin+1,t,srcev_inds[i]);
+             // in protect mode an existing record must not be put again (IOMap::put
+             // would abort with "key already in map"): keep the one on file
+          if ((!overwrite)&&(perambPtr->DHputPtr->queryData(fkey,rkey))){
+             nkept++; continue;}
+             // rec[n] = r * <v_n(t) | solution_i(t)>_{spin a}  =  [tau(t,src_time) gamma_4]_{a b}^{n k}
+          vector<dcmplx> quark_sink(nEigs);
+          for (int iEv=0;iEv<nEigs;++iEv){
+             quark_sink[iEv]=soln_rescale*qudaRes(iSpin,t,iEv,i);}
+          perambPtr->DHputPtr->putData(fkey,rkey,quark_sink);   // opens (or creates) the file if needed
+          nwritten++;
+          if (print_coeffs){
+             printLaph(make_strf("perambulator: src time = %d, src spin = %d, srcev_index = %d, snk spin = %d, snk time = %d",
+                       src_time,srcspins[i],srcev_inds[i],iSpin+1,t));
+             for (int n=0;n<nEigs;n++){
+                printLaph(make_strf("coef for eigenlevel %d = (%14.8f, %14.8f)",
+                          n,real(quark_sink[n]),imag(quark_sink[n])));}}}}
+    touchedSpins.insert(srcspins[i]);
+       // remember that this source is done in this run (see perambulatorNeeded)
+    perambWritten.insert(std::make_tuple(src_time,srcspins[i],srcev_inds[i]));}
+
+     // write the record maps to disk, so that the files are safe even if the job dies later
+ for (set<int>::const_iterator st=touchedSpins.begin();st!=touchedSpins.end();++st){
+    perambPtr->DHputPtr->flush(PerambulatorHandler::FileKey(src_time,*st));}
+
+ bulova.stop();
+ double otime=bulova.getTimeInSeconds();
+ printLaph(make_strf(" ordinary perambulators: %d records written, %d already on file kept",nwritten,nkept));
+ printLaph(make_str(" Output of this batch of perambulators to file took ",otime," seconds"));
+ timers.perambwrite+=otime;
 }
 
 
