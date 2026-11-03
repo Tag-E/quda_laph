@@ -1,0 +1,99 @@
+NOTE: why the sink-leg inversions of LAPH_GENER_PERAMBULATORS are ordinary perambulator solves
+==============================================================================================
+
+Question
+--------
+The generalized perambulator uses gamma_5-hermiticity on the sink side. Is there an extra
+gamma_5 in the sink-leg inversion that makes it different from the source leg (and hence
+from an ordinary perambulator)?
+
+Short answer
+------------
+No. The gamma_5's never enter the linear system that is solved. They are applied before
+and after the solve:
+  - one of them only relabels the source spin (1<->3, 2<->4);
+  - the other is a local 4x4 spin matrix applied in the contraction.
+The sink leg solves exactly the same system as LAPH_QUARK_PERAMBULATORS with
+SourceTime = t_f. That is why its solutions also give tau(.,t_f).
+
+Notation (Dirac-Pauli basis, as in the code)
+--------------------------------------------
+  S = M^{-1}                         quark propagator (QUDA)
+  eta_{n,s}(t) = v_n(t) (x) e_s      LapH eigvec n on time slice t, spin s
+  gamma_4 = diag(1,1,-1,-1),         eps_s = +1 (s=1,2), -1 (s=3,4)
+  gamma_5 = [[0,1],[1,0]] (2x2 blocks): gamma_5 e_s = e_sbar,
+            sbar = s+2 (s=1,2), sbar = s-2 (s=3,4)
+
+The problem the gamma_5 solves
+------------------------------
+  J_G(t_f,t,t_i) = V^dag(t_f) S(t_f,t) G S(t,t_i) V(t_i)
+
+  - S(t,t_i) V(t_i): a forward solve from t_i (source leg).
+  - V^dag(t_f) S(t_f;x): propagation FROM every point x of the insertion slice TO t_f,
+    which would require a solve from every x.
+gamma_5-hermiticity, S(t_f;x) = gamma_5 S(x;t_f)^dag gamma_5, turns it into a forward
+propagator from t_f:
+
+  eta_{n,a}(t_f)^dag S(t_f;x) = eta_{n,a}^dag gamma_5 S(x;t_f)^dag gamma_5
+                              = [ gamma_5 S(x;t_f) gamma_5 eta_{n,a} ]^dag
+
+Where the two gamma_5's go
+--------------------------
+  (1) gamma_5 next to the source: gamma_5 eta_{n,a} = eta_{n,abar}. This is the same
+      distillation source with the spin relabelled. All 4 spins are solved anyway, so no
+      new source is needed. Using eta = eps * gamma_4 eta:
+
+         S eta_{n,abar} = eps_abar * S gamma_4 eta_{n,abar} = eps_abar * B_{n,abar}
+
+  (2) gamma_5 at the point x: a local spin matrix, multiplied in during the contraction
+      (as P*Gamma with P = gamma_5, i.e. Gamma with rows 1<->3, 2<->4 swapped).
+
+  Result:   eta_{n,a}(t_f)^dag S(t_f;x) = eps_abar * B_{n,abar}(x)^dag gamma_5
+
+What is actually solved
+-----------------------
+  B_{n,s} = S gamma_4 eta_{n,s}(t_f),   n = 0..nev-1, s = 1..4
+
+This is exactly the ordinary perambulator solve with source time t_f: same make_source
+(with gamma_4), same QUDA parameters. Projecting B onto V^dag(t') for every t' gives
+[tau(t',t_f) gamma_4], i.e. the records LAPH_QUARK_PERAMBULATORS would write.
+
+Where to look in the code (source/perambulator_handler.cc)
+----------------------------------------------------------
+  - GenPerambulatorHandler::computeSinkLeg:
+        make_source(srcBatchData[iBatch],evList[n],snk_time,spin)
+    is the same call as the source leg in computeGenPerambulators(comp,...):
+        make_source(srcBatchData[iBatch],evList[srcev_ind],comp.src_time,srcspin)
+    only the time differs.
+  - All gamma_5 bookkeeping is in GenPerambulatorHandler::contractAndWrite:
+        PG[g][4*r+c]=gammaMats[g][4*(r^2)+c]       // P*Gamma: spin rows swapped
+        int partner=(snkspin<=2)?(snkspin+2):(snkspin-2);   // abar
+        double eps=(partner<=2)?1.0:-1.0;          // eps_abar
+
+Consequences
+------------
+  - The tau(.,t_f) by-product does NOT rely on gamma_5-hermiticity: it is just the
+    projection of plain forward solutions. gamma_5-hermiticity (true for Wilson-clover)
+    is needed only to glue the generalized perambulator J_G.
+  - An "extra gamma_5 in the solve" would only appear in other approaches: a sequential
+    source, or inverting M^dag instead of M. Here M^dag = gamma_5 M gamma_5, so
+    (M^dag)^{-1} = gamma_5 M^{-1} gamma_5. The gamma_5's sit outside the inverse, and only
+    M itself is ever inverted.
+
+Numerical check
+---------------
+On a toy lattice with a random gamma_5-hermitian operator and the code's conventions, the
+stored records R = [tau gamma_4] satisfy, to ~1e-14,
+
+  R(t_f,t_i)_{a b}^{n k} = - eps_a eps_b * conj( R(t_i,t_f)_{bbar abar}^{k n} )
+
+The left side comes from the source-leg file (t_i, b) at sink time t_f. The right side
+comes from the sink-leg file (t_f, abar) at sink time t_i. The check therefore confirms that
+the sink-side solves and the spin relabelling are consistent. The same relation is a good
+test on real data from one LAPH_GENER_PERAMBULATORS run.
+
+References
+----------
+  - doc_gen_per.pdf, Sec. 2.2 (Eqs. 5-8): two-sided method and gamma_5 gluing.
+  - doc_peramb_with_gen_per.pdf, Sec. 2.3 (why one inversion serves both) and
+    Sec. 2.5 (Eq. 6, the gamma_5 relation above).
