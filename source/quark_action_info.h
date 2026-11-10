@@ -30,6 +30,9 @@ namespace LaphEnv {
 // *       <Tadpole>0.556</Tadpole> (default 1)                       *
 // *       <TimeBC> antiperiodic </TimeBC> (or periodic)              *
 // *       <ExponentialClover/> (optional; use exponentiated SW term) *
+// *         or <ExponentialClover>true</ExponentialClover> (same);   *
+// *         <ExponentialClover>false</ExponentialClover> or no tag   *
+// *         gives the usual linear SW term (default)                 *
 // *    </QuarkActionInfo>                                            *
 // *                                                                  *
 // ********************************************************************                           

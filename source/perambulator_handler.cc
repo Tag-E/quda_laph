@@ -278,8 +278,10 @@ void PerambulatorHandler::setInverter(const InverterInfo& invinfo)
  invertPtr->setQudaInvertParam(quda_inv_param,*qactionPtr);
 
      // check that Dirac-Pauli basis is used
+     // (errorLaph, as everywhere in quda_laph: it prints the message on every
+     //  rank, then laph_abort() releases the GPU resources before aborting)
  if (quda_inv_param.gamma_basis!=QUDA_DIRAC_PAULI_GAMMA_BASIS){
-    errorQuda("The Dirac-Pauli basis must be used");}
+    errorLaph("The Dirac-Pauli basis must be used");}
 }
 
 //return a reference to the `InverterInfo` class instance stored in the class; throws an error if the inverter is not set
@@ -295,6 +297,49 @@ const InverterInfo& PerambulatorHandler::getInverterInfo() const
 void PerambulatorHandler::clearComputationSet()
 {
  perambComps.computations.clear();
+}
+
+
+/**
+ * @brief Validates the source LapH eigenvector index range given by the
+ *        @c \<SourceLaphEigvecIndexMin\> and @c \<SourceLaphEigvecIndexMax\> tags of a
+ *        computation (or check) block, adjusting it into [0, nEigs-1] where possible.
+ *
+ * Shared by LAPH_PERAMBULATORS, LAPH_CHECK_PERAMBULATORS and LAPH_GENER_PERAMBULATORS.
+ * The adjustments are the same ones these tasks always made, but each is now
+ * reported with a warning (printed on the primary rank) instead of happening silently:
+ *   - Min < 0       : Min is set to 0;
+ *   - Max >= nEigs  : Max is set to nEigs-1;
+ *   - Max < Min     : Max is set to Min, so the single index Min is used.
+ * Min >= nEigs is an error: no valid index is left in the range.  (Before, that index
+ * was used anyway and pointed past the end of the eigenvector list `evList`.)  This
+ * matches the explicit @c \<SourceLaphEigvecIndices\> list, where an index outside
+ * [0, nEigs-1] is also an error.
+ *
+ * @param[in,out] sevmin   lower end of the range (inclusive), as read from the input
+ * @param[in,out] sevmax   upper end of the range (inclusive), as read from the input
+ * @param[in]     nEigs    number of LapH eigenvectors (valid indices are 0..nEigs-1)
+ * @param[in]     taskname name of the calling task, used in the messages
+ */
+static void check_srcev_index_range(int& sevmin, int& sevmax, int nEigs, const string& taskname)
+{
+    // keep the values as given in the input, so that the messages quote them
+ const int inmin=sevmin, inmax=sevmax;
+ if (sevmin>=nEigs){
+    errorLaph(make_strf("%s: SourceLaphEigvecIndexMin = %d is not a valid index (there are %d LapH eigenvectors, indices 0..%d)",
+                        taskname,inmin,nEigs,nEigs-1));}
+ if (sevmin<0){
+    printLaph(make_strf("WARNING (%s): SourceLaphEigvecIndexMin = %d is negative; using 0",
+                        taskname,inmin));
+    sevmin=0;}
+ if (sevmax>=nEigs){
+    printLaph(make_strf("WARNING (%s): SourceLaphEigvecIndexMax = %d is beyond the last LapH eigenvector index %d; using %d",
+                        taskname,inmax,nEigs-1,nEigs-1));
+    sevmax=nEigs-1;}
+ if (sevmax<sevmin){
+    printLaph(make_strf("WARNING (%s): SourceLaphEigvecIndexMax = %d is below SourceLaphEigvecIndexMin = %d; using only index %d",
+                        taskname,inmax,inmin,sevmin));
+    sevmax=sevmin;}
 }
 
 
@@ -341,7 +386,7 @@ void PerambulatorHandler::setComputationSet(const XMLHandler& xmlin)
  perambComps.nSinkLaphBatch=nSinkLaphBatch;
  perambComps.nSinkQudaBatch=nSinkQudaBatch;
  perambComps.nEigQudaBatch=nEigQudaBatch;
- perambComps.useMultiSrcInverter=(multisrc_reply=="yes")?true:false;
+ perambComps.useMultiSrcInverter=(multisrc_reply=="yes");   // the comparison is already a bool
 
  // Reading of the different sink times and eigenvec indices for the different computations //
 
@@ -364,9 +409,8 @@ void PerambulatorHandler::setComputationSet(const XMLHandler& xmlin)
        int sevmin=-1, sevmax=-1;
        xmlread(*it,"SourceLaphEigvecIndexMin",sevmin,"LAPH_PERAMBULATORS");
        xmlread(*it,"SourceLaphEigvecIndexMax",sevmax,"LAPH_PERAMBULATORS");
-       if (sevmin<0) sevmin=0;
-       if (sevmax>=int(nEigs)) sevmax=nEigs-1;
-       if (sevmax<sevmin) sevmax=sevmin;
+          // bring the range into [0, nEigs-1] with a warning for each change; error if Min >= nEigs
+       check_srcev_index_range(sevmin,sevmax,int(nEigs),"LAPH_PERAMBULATORS");
        for (int ev=sevmin;ev<=sevmax;++ev){
           srcev_indices.insert(ev);}}
     else{
@@ -1372,9 +1416,8 @@ void PerambulatorHandler::setChecks(const XMLHandler& xmlin)
        int sevmin=-1, sevmax=-1;
        xmlread(*it,"SourceLaphEigvecIndexMin",sevmin,"LAPH_CHECK_PERAMBULATORS");
        xmlread(*it,"SourceLaphEigvecIndexMax",sevmax,"LAPH_CHECK_PERAMBULATORS");
-       if (sevmin<0) sevmin=0;
-       if (sevmax>=int(nEigs)) sevmax=nEigs-1;
-       if (sevmax<sevmin) sevmax=sevmin;
+          // bring the range into [0, nEigs-1] with a warning for each change; error if Min >= nEigs
+       check_srcev_index_range(sevmin,sevmax,int(nEigs),"LAPH_CHECK_PERAMBULATORS");
        for (int ev=sevmin;ev<=sevmax;++ev){
           srcev_indices.insert(ev);}}
     else{
@@ -1986,8 +2029,10 @@ void GenPerambulatorHandler::setInverter(const InverterInfo& invinfo)
 
      // check that Dirac-Pauli basis is used (the gamma_5 trick and the
      // Dirac matrices of the insertion assume it)
+     // (errorLaph, as everywhere in quda_laph: it prints the message on every
+     //  rank, then laph_abort() releases the GPU resources before aborting)
  if (quda_inv_param.gamma_basis!=QUDA_DIRAC_PAULI_GAMMA_BASIS){
-    errorQuda("The Dirac-Pauli basis must be used");}
+    errorLaph("The Dirac-Pauli basis must be used");}
 }
 
 //return a reference to the `InverterInfo` class instance stored in the class; throws an error if the inverter is not set
@@ -2114,7 +2159,7 @@ void GenPerambulatorHandler::setComputationSet(const XMLHandler& xmlin)
  genComps.nSinkLaphBatch=nSinkLaphBatch;
  genComps.nSinkQudaBatch=nSinkQudaBatch;
  genComps.nEigQudaBatch=nEigQudaBatch;
- genComps.useMultiSrcInverter=(multisrc_reply=="yes")?true:false;
+ genComps.useMultiSrcInverter=(multisrc_reply=="yes");   // the comparison is already a bool
 
      // if the Dirac matrices are also given here, they must agree with those of the handler
  if (xml_tag_count(xmlrd,"InsertionGammas")==1){
@@ -2173,9 +2218,8 @@ void GenPerambulatorHandler::setComputationSet(const XMLHandler& xmlin)
        int sevmin=-1, sevmax=-1;
        xmlread(*it,"SourceLaphEigvecIndexMin",sevmin,"LAPH_GENER_PERAMBULATORS");
        xmlread(*it,"SourceLaphEigvecIndexMax",sevmax,"LAPH_GENER_PERAMBULATORS");
-       if (sevmin<0) sevmin=0;
-       if (sevmax>=int(nEigs)) sevmax=nEigs-1;
-       if (sevmax<sevmin) sevmax=sevmin;
+          // bring the range into [0, nEigs-1] with a warning for each change; error if Min >= nEigs
+       check_srcev_index_range(sevmin,sevmax,int(nEigs),"LAPH_GENER_PERAMBULATORS");
        for (int ev=sevmin;ev<=sevmax;++ev){
           srcev_indices.insert(ev);}}
     else{

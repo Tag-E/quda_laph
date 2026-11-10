@@ -14,6 +14,11 @@ namespace LaphEnv {
 //
 //    rvalues[0] =  factor to multiply solution by (if want
 //                   normalization different from quda)
+//
+// The entries after these (ivalues[2], ... and rvalues[1], ...) are
+// action-specific and are documented with each action below; e.g. for
+// WILSON_CLOVER, ivalues[2] is the exponentiated-clover flag (0 = usual
+// linear SW term, 1 = exponentiated SW term).
 
 // ************************************************************
 
@@ -163,9 +168,44 @@ void QuarkActionInfo::set_info_wilson_clover(XMLHandler& xmlr)
        ivalues[1]=0;}
     else{
        xmlreadfail(xmlr,"QuarkActionInfo","Invalid temporal boundary condition");}}
+
+    // Optional <ExponentialClover> tag: selects the exponentiated clover (SW) term.
+    // The tag's value is read, not just its presence, so that "false" really
+    // switches the exponentiated term off.  Accepted forms:
+    //   no tag                                      -> linear SW term (default)
+    //   <ExponentialClover/>             (empty tag) -> exponentiated SW term
+    //   <ExponentialClover>true</ExponentialClover>  -> exponentiated SW term
+    //   <ExponentialClover>false</ExponentialClover> -> linear SW term
+    // Anything else is an input error.  The "true" form is also what
+    // output_wilson_clover() writes into the file headers, and those headers
+    // are read back through this constructor (and compared with checkEqual),
+    // so the empty tag, "true" and a missing tag must keep their meaning.
  ivalues[2]=0;
- if (xml_tag_count(xmlr,"ExponentialClover")>0){
-    ivalues[2]=1;}
+ int nexpclov=xml_tag_count(xmlr,"ExponentialClover");  // occurrences in <QuarkActionInfo> and its direct children
+ if (nexpclov>1){
+    xmlreadfail(xmlr,"QuarkActionInfo","At most one <ExponentialClover> tag is allowed");}
+ if (nexpclov==1){
+       // XMLHandler(handler, tag) builds a handler rooted at that tag.  The tag
+       // name is passed as a std::string on purpose: that overload searches only
+       // the root and its direct children (as xml_tag_count above does), while
+       // the const char* overload would search the whole subtree.
+    XMLHandler xmlec(xmlr,string("ExponentialClover"));
+       // The empty tag <ExponentialClover/> has no text child.  It must be
+       // detected before calling xmlread, because xmlread runs with exceptions on
+       // and XMLHandler::get_text_content() throws for an element without text.
+    string expclov;   // stays "" for the empty tag
+    if (!xmlec.is_empty_tag()){
+       xmlread(xmlr,"ExponentialClover",expclov,"QuarkActionInfo");}
+       // tidyString strips tabs, newlines and leading/trailing blanks, so a
+       // whitespace-only value counts as the empty tag
+    expclov=tidyString(expclov);
+    if ((expclov.empty())||(expclov=="true")){
+       ivalues[2]=1;}
+    else if (expclov=="false"){
+       ivalues[2]=0;}
+    else{
+       xmlreadfail(xmlr,"QuarkActionInfo",
+                   "Invalid <ExponentialClover> value: must be empty, true or false");}}
 }
 
 
