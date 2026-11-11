@@ -109,16 +109,25 @@ namespace LaphEnv {
 // *       Q.setInfo(...);                                         *
 // *       Q.getData(...);                                         *
 // *                                                               *
-// *  Usually all of the perambulators for all source ev indices   *
-// *  cannot be done in a single run, and so for safety, the       *
-// *  data for different sets of source ev indices will get saved  *
-// *  into separate files.  These then need to be combined into    *
-// *  a single file for subsequent reading to compute the pion     *
-// *  and nucleon correlator.  The method                          *
+// *  DEFAULT: FULL SET.  In Compute mode every source time gets   *
+// *  the complete perambulator: all sink times, all sink and      *
+// *  source spins, all nev sink AND all nev source eigvecs, i.e.  *
+// *  T x nev x nev x Nspin x Nspin numbers per source time.  A    *
+// *  subset of source eigvec indices can be selected only in      *
+// *  testing mode (<TestingMode>true</TestingMode> in the task),  *
+// *  see setComputationSet.                                       *
+// *                                                               *
+// *  A run that stops before the end (e.g. job time limit) can    *
+// *  simply be restarted with the same input: records already on  *
+// *  file are not recomputed (unless the file mode is overwrite). *
+// *  Results of separate runs saved into separate file sets       *
+// *  (e.g. different source times, or, in testing mode, different *
+// *  sets of source ev indices) can be combined into a single     *
+// *  file set with the method                                     *
 // *                                                               *
 // *     mergeData(...)                                            *
 // *                                                               *
-// *  is provided to accomplish this.                              *
+// *  (task LAPH_MERGE_PERAMBULATORS).                             *
 // *                                                               *
 // *****************************************************************
 
@@ -432,10 +441,15 @@ class PerambulatorHandler
     *
     * Parses a @c \<ComputationSet\> block in @p xmlcmp and populates the internal
     * PerambComputations record.  Each @c \<Computation\> child specifies a source time slice
-    * and a set of source LapH eigenvector indices; the index set can be given as:
+    * and, optionally, a set of source LapH eigenvector indices:
+    *   - (absent)  — DEFAULT: all indices 0..nev-1, so that every source time gets the complete
+    *                 perambulator, T x nev x nev x Nspin x Nspin numbers (the sink side always
+    *                 has all nev eigenvectors);
     *   - @c \<SourceLaphEigvecIndices\>  — an explicit list of integers,
-    *   - @c \<SourceLaphEigvecIndexMin\> / @c \<SourceLaphEigvecIndexMax\> — an inclusive range, or
-    *   - (absent)  — all indices 0..nev-1.
+    *   - @c \<SourceLaphEigvecIndexMin\> / @c \<SourceLaphEigvecIndexMax\> — an inclusive range.
+    * The last two select a subset, which is allowed only if @p testing_mode is @c true
+    * (task tag @c \<TestingMode\>true\</TestingMode\>).  Without testing mode they are accepted
+    * only if they select all nev eigenvectors (e.g. Min = 0, Max = nev-1); otherwise errorLaph.
     *
     * Required parameters inside @c \<ComputationSet\>:
     *   - @c \<NumSinksBeforeProject\>  — quark solutions to accumulate before LapH projection (max nev × Nspin).
@@ -444,12 +458,18 @@ class PerambulatorHandler
     *   - @c \<UseMultiSrcInverter\>    — @c "yes" (default) uses invertMultiSrcQuda();
     *                                     any other value uses invertQuda() one source at a time.
     *
-    * @param xmlcmp  XML handler containing a @c \<ComputationSet\> block.
+    * @param xmlcmp        XML handler containing a @c \<ComputationSet\> block.
+    * @param testing_mode  If @c true, subsets of source eigenvectors may be selected (default
+    *                      @c false: the full set is required; the default argument keeps old
+    *                      calls with one argument valid).
     *
     * @throws errorLaph unless in @c Compute mode, if the class is uninitialized, if the
-    *         @c \<ComputationSet\> tag is absent, or if any index or batching parameter is invalid.
+    *         @c \<ComputationSet\> tag is absent, if any index or batching parameter is invalid,
+    *         if a selection tag is repeated or only one of Min/Max is given (this would
+    *         otherwise silently give the full set), or if a subset of source eigenvectors is
+    *         selected without testing mode.
     */
-   void setComputationSet(const XMLHandler& xmlcmp);
+   void setComputationSet(const XMLHandler& xmlcmp, bool testing_mode=false);
 
    /**
     * @brief Executes the full perambulator computation for all entries in the computation set.
@@ -719,13 +739,35 @@ class PerambulatorHandler
 // *      enum Mode { ReadOnly, Compute };                                              *
 // *                                                                                    *
 // *  --------------------------------------------------------------------------------  *
+// *  DEFAULT: THE FULL SET (subsets only in testing mode)                              *
+// *  --------------------------------------------------------------------------------  *
+// *                                                                                    *
+// *  For each computation (t_i, t_f) everything that needs no further inversion is     *
+// *  computed by default:                                                              *
+// *   - all nev source eigvecs k (the sink side always has all nev eigvecs n),         *
+// *   - all insertion times between source and sink, t = min(t_i,t_f)..max(t_i,t_f)    *
+// *     (both included, no wrap-around): |t_f - t_i| + 1 times,                        *
+// *   - all 16 Dirac matrices G_g = gamma1^i gamma2^j gamma3^k gamma4^l,               *
+// *     i,j,k,l = 0,1, gamma index g = i + 2j + 4k + 8l (see defaultInsertionGammas),  *
+// *   - all 4 source spins b and 4 sink spins a.                                       *
+// *  The generalized perambulator of one (t_i, t_f) then has                           *
+// *     (|t_f - t_i| + 1) x 16 x nev x nev x 4 x 4  complex numbers.                   *
+// *  The cost in inversions does not change (4*nev from t_f, 4*nev from t_i); the      *
+// *  contraction cost and the file size grow as (#times) x (#gammas), and the host     *
+// *  memory of the sink-leg cache as (#times), see "Cost" below.                       *
+// *  Subsets (<SourceLaphEigvecIndices>, <SourceLaphEigvecIndexMin/Max>,               *
+// *  <InsertionTimes>, <InsertionTimeMin/Max>, <InsertionGammas>) are honoured only    *
+// *  with <TestingMode>true</TestingMode> in the task; without it these tags must      *
+// *  select exactly the default set (otherwise the task aborts).                       *
+// *                                                                                    *
+// *  --------------------------------------------------------------------------------  *
 // *  METHOD ("two-sided" inversions, paper Sec. II C)                                  *
 // *  --------------------------------------------------------------------------------  *
 // *                                                                                    *
 // *  Notation: S = M^{-1} (QUDA, Dirac-Pauli basis), eta_{k,b}(t) = v_k(t) (x) e_b,    *
 // *  eps_s = +1 for s=1,2 and -1 for s=3,4 (so gamma_4 e_s = eps_s e_s in DP).         *
 // *                                                                                    *
-// *   - source leg: from t_i, requested source eigvecs k, all 4 source spins b:        *
+// *   - source leg: from t_i, source eigvecs k (all by default), all 4 source spins b: *
 // *        F_{k,b} = S gamma_4 eta_{k,b}(t_i)       (same solves as perambulators)     *
 // *   - sink leg:   from t_f, ALL nev eigvecs n, all 4 spins s:                        *
 // *        B_{n,s} = S gamma_4 eta_{n,s}(t_f)                                          *
@@ -748,12 +790,17 @@ class PerambulatorHandler
 // *  gamma_4 = diag(1,1,-1,-1), so to get J_G itself flip the sign of all              *
 // *  entries with source spin b = 3,4.                                                 *
 // *                                                                                    *
-// *  Cost: 4*nev inversions per sink time t_f (cached between consecutive              *
-// *  computations with the same t_f) plus 4*|K| per source time, independent of        *
-// *  the number of G's and insertion times.  Only the insertion time slices of the     *
-// *  sink leg are kept in host memory:                                                 *
-// *     16 bytes * 12 * (spatial volume) * (#insertion times) * 4*nev   (total over    *
+// *  Cost: 4*nev inversions per sink time t_f plus 4*|K| per computation (t_i, t_f)    *
+// *  (|K| = nev by default), independent of the number of G's and insertion times.     *
+// *  The computations are sorted by sink time, and the sink leg of t_f keeps the       *
+// *  union of the insertion times of all the computations with that t_f, so it is      *
+// *  inverted once for all of them (if some have t_i < t_f and others t_i > t_f, the   *
+// *  union spans both sides: put them in separate tasks to limit memory).  Only these  *
+// *  insertion time slices of the sink leg are kept in host memory:                    *
+// *     16 bytes * 12 * (spatial volume) * (#kept slices) * 4*nev   (total over        *
 // *  all MPI ranks; each rank stores only the slices it owns).                         *
+// *  E.g. 24^3 x 48, nev = 32: 0.34 GB per slice; 96^3 x 192, nev = 768: 0.52 TB       *
+// *  per slice.  The contraction costs per source batch one zgemm per (slice, G).      *
 // *  Requires all 4 spin components (no UpperSpinComponentsOnly).                      *
 // *                                                                                    *
 // *  --------------------------------------------------------------------------------  *
@@ -767,8 +814,9 @@ class PerambulatorHandler
 // *     [tau(t',t0) gamma_4]_{a b}^{n k}   for all sink times t', sink spins a and     *
 // *     sink eigvecs n,  tau(t',t0) = V^dag(t') M^{-1}(t',t0) V(t0),                   *
 // *  into a SECOND file list, in exactly the PerambulatorHandler file format:          *
-// *   - from the source leg: source time t0 = t_i, the requested source eigvecs k,     *
-// *     all 4 source spins b  (what LAPH_QUARK_PERAMBULATORS would compute);           *
+// *   - from the source leg: source time t0 = t_i, the computed source eigvecs k       *
+// *     (all nev by default), all 4 source spins b  (what LAPH_QUARK_PERAMBULATORS     *
+// *     would compute);                                                                *
 // *   - from the sink leg (whenever it is inverted): source time t0 = t_f, ALL nev     *
 // *     eigvecs, all 4 spins  (a free by-product: no extra inversion).                 *
 // *  The projection onto the LapH eigenvectors uses QUDA's laphSinkProject, as in      *
@@ -790,11 +838,28 @@ class PerambulatorHandler
 // *     gamma_4 = diag(1, 1, -1, -1)                       (Euclidean time)            *
 // *     gamma_5 = gamma_4 gamma_1 gamma_2 gamma_3 = [[0, 1],[1, 0]]                    *
 // *                                                                                    *
-// *  In the input, each <Gamma> is a product of the space-separated factors            *
+// *  DEFAULT list (no <InsertionGammas> in the input): the 16 products                 *
+// *     G_g = gamma1^i gamma2^j gamma3^k gamma4^l,   g = i + 2j + 4k + 8l,             *
+// *  i.e. bit (mu-1) of g tells whether gamma_mu is a factor (left-to-right product):  *
+// *     g : name                        g : name                                       *
+// *     0 : 1                           8 : gamma4                                     *
+// *     1 : gamma1                      9 : gamma1 gamma4                              *
+// *     2 : gamma2                     10 : gamma2 gamma4                              *
+// *     3 : gamma1 gamma2              11 : gamma1 gamma2 gamma4                       *
+// *     4 : gamma3                     12 : gamma3 gamma4                              *
+// *     5 : gamma1 gamma3              13 : gamma1 gamma3 gamma4                       *
+// *     6 : gamma2 gamma3              14 : gamma2 gamma3 gamma4                       *
+// *     7 : gamma1 gamma2 gamma3       15 : gamma1 gamma2 gamma3 gamma4                *
+// *  They form a basis of the 4x4 matrices (Tr(G_g^dag G_h) = 4 delta_gh), so any      *
+// *  local Dirac structure is +-1 or +-i times one of them; e.g. gamma_5 = -G_15.      *
+// *                                                                                    *
+// *  In testing mode a list can be given instead: each <Gamma> is a product of the     *
+// *  space-separated factors                                                           *
 // *     1 | gamma1 gamma2 gamma3 gamma4 gamma5 | gammax gammay gammaz gammat |         *
 // *     gamma0 (= gamma4, time direction)                                              *
 // *  multiplied left to right, e.g.  <Gamma>gamma3 gamma5</Gamma>  is  gamma_3 gamma_5.*
-// *  The resulting 4x4 matrices are also written into every file header.               *
+// *  The list (names and 4x4 matrices) is also written into every file header; the     *
+// *  position in the list is the gamma index g of the record keys.                     *
 // *                                                                                    *
 // *  --------------------------------------------------------------------------------  *
 // *  FILE STRUCTURE AND CONTENTS                                                       *
@@ -843,10 +908,14 @@ class PerambulatorHandler
 // *     (word0 has exactly the layout of the ordinary perambulator key, with the       *
 // *      sink time replaced by the insertion time.)                                    *
 // *                                                                                    *
-// *  Suggested numpy tensor (0-based spins):                                           *
-// *     Jg4[i_ti, i_tf, g, i_t, a, b, n, k] = rec[n] of file (t_i,t_f,b+1),            *
-// *                                           key (a+1, t, k, g)                       *
+// *  Suggested numpy tensor for one (t_i, t_f) with the default full set (0-based      *
+// *  spins; tmin = min(t_i,t_f), nT = |t_f - t_i| + 1):                                *
+// *     Jg4[g, t - tmin, a, b, n, k] = rec[n] of file (t_i,t_f,b+1), key (a+1,t,k,g)   *
+// *     shape (16, nT, 4, 4, nev, nev)                                                 *
 // *     and J = Jg4 with the b = 2,3 entries multiplied by -1.                         *
+// *  The file set of a run holds 4 files per (t_i, t_f), each with 4*nT*nev*16         *
+// *  records of nev complex numbers.  Gen. files written with another gamma list       *
+// *  (e.g. an older 3-matrix test list) do not match the header check: use a new stub. *
 // *                                                                                    *
 // **************************************************************************************
 
@@ -857,16 +926,19 @@ class PerambulatorHandler
  *
  * Sibling class of PerambulatorHandler: most members are duplicated from there so that the
  * existing (tested) perambulator code is not modified.  The generalized perambulator is computed
- * with the two-sided method: inversions from the source time t_i (requested source eigenvectors)
- * and from the sink time t_f (all eigenvectors), glued together with γ5-hermiticity by a local
- * contraction on each requested insertion time slice t, for each requested Dirac matrix Γ.
+ * with the two-sided method: inversions from the source time t_i (source eigenvectors) and from
+ * the sink time t_f (all eigenvectors), glued together with γ5-hermiticity by a local
+ * contraction on each insertion time slice t, for each Dirac matrix Γ.
+ * By default the full set is computed: all nev source eigenvectors, all insertion times
+ * min(t_i,t_f)..max(t_i,t_f) and all 16 Γ_g = γ1^i γ2^j γ3^k γ4^l (g = i+2j+4k+8l); subsets
+ * only in testing mode (see setComputationSet()).
  * The stored records are [J_Γ(t_f,t,t_i) γ4]_{αβ}^{nk} (same γ4 convention as PerambulatorHandler).
  * See the banner comment above for the full formulae and the byte-by-byte file format.
  *
  * Because the inversions dominate the cost and both legs are ordinary perambulator solves, in
  * @c Compute mode the handler ALSO writes the ordinary perambulators [τ(t',t0) γ4] (all sink times t')
  * into a second file list (see setPerambulatorFileList()), in the PerambulatorHandler format:
- * for t0 = t_i (requested source eigenvectors, from the source leg) and for t0 = t_f (all
+ * for t0 = t_i (computed source eigenvectors, all by default, from the source leg) and for t0 = t_f (all
  * eigenvectors, from the sink leg, whenever the latter is inverted).  No extra inversion is needed.
  *
  * The handler operates in one of two modes (see Mode):
@@ -1033,6 +1105,12 @@ class GenPerambulatorHandler
    std::vector<int> cachedInsTimes;
    std::map<int,std::vector<std::complex<double>>> sinkSlices;
 
+       // time slices the sink leg keeps, per sink time: the union (sorted, unique) of
+       // the insertion times of all computations with that sink time.  Set up by
+       // setComputationSet, so that the sink leg of t_f is inverted once for all the
+       // (consecutive, since sorted) computations with sink time t_f.
+   std::map<int,std::vector<int>> sinkLegInsTimes;
+
        // necessary quda data
    QudaInvertParam quda_inv_param;
 
@@ -1097,9 +1175,11 @@ class GenPerambulatorHandler
     * @param flist                      List of output files (stub and integer suffixes).
     * @param smeared_quark_filestub     File stub for the LapH eigenvector data,
     *                                   used to locate eigenvectors in @c Compute mode.
-    * @param insertion_gammas           Names of the inserted Dirac matrices (see parseInsertionGammas());
-    *                                   their order defines the gamma index g stored in the record keys,
-    *                                   and existing files are accepted only if they have the same list.
+    * @param insertion_gammas           Names of the inserted Dirac matrices; normally
+    *                                   defaultInsertionGammas() (all 16), another list (see
+    *                                   parseInsertionGammas()) only in testing mode.  Their order
+    *                                   defines the gamma index g stored in the record keys, and
+    *                                   existing files are accepted only if they have the same list.
     * @param in_mode                    Handler mode (default @c ReadOnly).
     * @param gauge_str                  Registry label for the gauge field handler
     *                                   (default @c "default_gauge_field"); only relevant in @c Compute mode.
@@ -1166,6 +1246,38 @@ class GenPerambulatorHandler
 
    //returns the 4x4 Dirac-Pauli matrix (row-major) corresponding to the (canonical or not) name `name`
    static SpinMatrix gammaMatrixFromName(const std::string& name);
+
+   /**
+    * @brief Returns the canonical names of the 16 default inserted Dirac matrices.
+    *
+    * Γ_g = γ1^i γ2^j γ3^k γ4^l with i,j,k,l ∈ {0,1} and gamma index g = i + 2j + 4k + 8l
+    * (bit μ−1 of g set ⇔ γ_μ is a factor; factors multiplied left to right):
+    * g = 0 → "1", 1 → "gamma1", 2 → "gamma2", 3 → "gamma1 gamma2", 4 → "gamma3", …,
+    * 8 → "gamma4", …, 15 → "gamma1 gamma2 gamma3 gamma4".
+    * The 16 matrices are a basis of the 4×4 complex matrices (Tr(Γ_g† Γ_h) = 4 δ_gh), so any
+    * local Dirac structure is ±1 or ±i times one of them (e.g. γ5 = γ4γ1γ2γ3 = −Γ_15).
+    * This is the list used by LAPH_GENER_PERAMBULATORS unless testing mode selects another one;
+    * pass it to the constructor to read files written with the default list.
+    */
+   static std::vector<std::string> defaultInsertionGammas();
+
+   /**
+    * @brief Returns the default insertion times of a computation: all times between source and sink.
+    *
+    * The times min(src_time,snk_time), …, max(src_time,snk_time) in increasing order (both ends
+    * included, no wrap-around through the time boundary), i.e. |snk_time − src_time| + 1 values.
+    */
+   static std::vector<int> defaultInsertionTimes(int src_time, int snk_time);
+
+   /**
+    * @brief Returns the list of inserted Dirac matrices to use for a @c \<ComputationSet\>.
+    *
+    * If @p xmlcmp (root or direct child) has no @c \<InsertionGammas\> tag, returns
+    * defaultInsertionGammas().  Otherwise returns parseInsertionGammas(xmlcmp); unless
+    * @p testing_mode is @c true, that list must be exactly the default one (same names in the
+    * same order, since the position is the gamma index g), otherwise errorLaph.
+    */
+   static std::vector<std::string> selectInsertionGammas(XMLHandler& xmlcmp, bool testing_mode);
 
    // Getters //
 
@@ -1258,6 +1370,16 @@ class GenPerambulatorHandler
    /**
     * @brief Configures the set of generalized perambulator computations, from an XML specification.
     *
+    * By default every computation covers the FULL set: all nev source eigenvectors, all
+    * insertion times defaultInsertionTimes(t_i,t_f) = min(t_i,t_f)..max(t_i,t_f) and all 16
+    * defaultInsertionGammas().  The tags selecting subsets (listed below) are honoured only if
+    * @p testing_mode is @c true; without it they are accepted only if they select exactly the
+    * default set, otherwise errorLaph.  The same holds for the handler's list of Dirac matrices.
+    *
+    * After parsing, the computations are stably sorted by sink time, and for every sink time the
+    * union of the insertion times of its computations is stored in #sinkLegInsTimes, so that the
+    * sink leg is inverted only once per sink time.
+    *
     * Parses a @c \<ComputationSet\> block in @p xmlcmp.  Shared parameters:
     *   - @c \<NumSinksBeforeProject\>  — number of sources inverted together in one batch before
     *                                     the contraction and the projection (between 1 and 4*nev).
@@ -1273,18 +1395,22 @@ class GenPerambulatorHandler
     *
     * Each @c \<Computation\> child specifies
     *   - @c \<SourceTime\> (t_i) and @c \<SinkTime\> (t_f),
-    *   - the insertion times, either @c \<InsertionTimes\> (explicit list) or
-    *     @c \<InsertionTimeMin\> / @c \<InsertionTimeMax\> (inclusive range); required,
-    *   - the source LapH eigenvector indices, exactly as for PerambulatorHandler:
-    *     @c \<SourceLaphEigvecIndices\>, or @c \<SourceLaphEigvecIndexMin\>/@c \<SourceLaphEigvecIndexMax\>,
-    *     or absent (all indices 0..nev-1).
+    *   - the insertion times (testing mode only), either @c \<InsertionTimes\> (explicit list) or
+    *     @c \<InsertionTimeMin\> / @c \<InsertionTimeMax\> (inclusive range), any times in 0..T-1;
+    *     absent: DEFAULT, all times between source and sink (|t_f − t_i| + 1 values),
+    *   - the source LapH eigenvector indices (testing mode only), exactly as for PerambulatorHandler:
+    *     @c \<SourceLaphEigvecIndices\>, or @c \<SourceLaphEigvecIndexMin\>/@c \<SourceLaphEigvecIndexMax\>;
+    *     absent: DEFAULT, all indices 0..nev-1.
     *
-    * @param xmlcmp  XML handler containing a @c \<ComputationSet\> block.
+    * @param xmlcmp        XML handler containing a @c \<ComputationSet\> block.
+    * @param testing_mode  If @c true, subsets may be selected (default @c false: full set required).
     *
     * @throws errorLaph unless in @c Compute mode, if the class is uninitialized, if the
-    *         @c \<ComputationSet\> tag is absent, or if any time, index or batching parameter is invalid.
+    *         @c \<ComputationSet\> tag is absent, if any time, index or batching parameter is invalid,
+    *         if a selection tag is repeated or only one of Min/Max is given, or if a subset is
+    *         selected (or the handler has a non-default gamma list) without testing mode.
     */
-   void setComputationSet(const XMLHandler& xmlcmp);
+   void setComputationSet(const XMLHandler& xmlcmp, bool testing_mode=false);
 
    /**
     * @brief Executes the full generalized perambulator computation for all entries in the computation set.
@@ -1395,7 +1521,9 @@ class GenPerambulatorHandler
     * @brief Computes the sink leg for sink time @p snk_time and stores its insertion time slices.
     *
     * Inverts all 4*nev sources gamma_4 (v_n(t_f) (x) e_s), s = 1..4, n = 0..nev-1, in batches, and keeps
-    * only the time slices in @p ins_times owned by this rank (in #sinkSlices).  Any previous
+    * only the time slices in @p ins_times owned by this rank (in #sinkSlices).  The caller passes
+    * the union of the insertion times of all computations with this sink time (#sinkLegInsTimes),
+    * so that they can all use the cache.  Any previous
     * cache is discarded.  Since these are exactly the ordinary perambulator solves for source
     * time t_f, each batch is also projected onto the LapH eigenvectors and written as ordinary
     * perambulators (FileKey (t_f, s), source eigvec n) by projectAndWritePerambulators(), for
@@ -1413,7 +1541,7 @@ class GenPerambulatorHandler
     * @brief Computes and writes the generalized AND the ordinary perambulators for one GenPerambComputation.
     *
     * Loops over source spins b (one generalized output file per (t_i, t_f, b), one ordinary
-    * perambulator file per (t_i, b)) and over the requested source eigenvector indices in batches.
+    * perambulator file per (t_i, b)) and over the source eigenvector indices (all by default) in batches.
     * For each source (k, b) two independent decisions are taken:
     *   - generalized records needed: some record (a, t, k, g) is missing, or overwrite mode;
     *   - ordinary records needed: see perambulatorNeeded().

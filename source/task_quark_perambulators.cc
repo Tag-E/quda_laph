@@ -1,10 +1,76 @@
 #include "tasks.h"
 #include "perambulator_handler.h"
 #include "stop_watch.h"
+#include <algorithm>   // std::transform (lower-casing the <TestingMode> value)
+#include <cctype>      // std::tolower
 
 using namespace std;
 
 namespace LaphEnv {
+
+
+/**
+ * @brief Reads the optional task flag @c \<TestingMode\> (a direct child of @c \<Task\>).
+ *
+ * The perambulator tasks compute the FULL set by default (all source LapH eigenvectors, and for
+ * LAPH_GENER_PERAMBULATORS also all insertion times between source and sink and all 16 inserted
+ * Dirac matrices).  Selecting subsets of these is allowed only in testing mode:
+ * @code
+ *   <Task>
+ *      <Name>LAPH_GENER_PERAMBULATORS</Name>
+ *      <TestingMode>true</TestingMode>
+ *      ...
+ * @endcode
+ * Accepted values (case insensitive, surrounding blanks ignored):
+ *   - @c true, @c yes, @c y, @c 1, or an empty tag @c \<TestingMode/\>  -> testing mode ON;
+ *   - @c false, @c no, @c n, @c 0                                      -> OFF (same as no tag).
+ * Anything else, or more than one @c \<TestingMode\> tag, is an error (a typo must not silently
+ * switch the mode).
+ *
+ * @param xmltask   the @c \<Task\> XML element
+ * @param taskname  task name, used in the messages
+ * @return @c true if testing mode is on
+ */
+static bool read_testing_mode(XMLHandler& xmltask, const string& taskname)
+{
+     // xml_tag_count counts the root (<Task>) and its direct children only
+ int ntags=xml_tag_count(xmltask,"TestingMode");
+ if (ntags==0) return false;                       // default: no testing mode
+ if (ntags>1){
+    errorLaph(make_str(taskname,": more than one <TestingMode> tag"));}
+     // new handler rooted at the <TestingMode> element; the third argument "true" restricts
+     // the search to the root and its direct children (as for xml_tag_count above)
+ XMLHandler xmlt(xmltask,string("TestingMode"),true);
+ string value;
+ if (xmlt.is_simple_element()){
+       // the element has exactly one text child: take it, without tabs/newlines and
+       // leading/trailing blanks (tidyString), and in lower case (std::transform applies
+       // std::tolower to each character, writing the result in place)
+    value=tidyString(xmlt.get_text_content());
+    std::transform(value.begin(),value.end(),value.begin(),
+                   [](unsigned char c){return char(std::tolower(c));});}
+ else if (!xmlt.is_empty_tag()){
+       // neither text nor empty (e.g. it contains other tags)
+    errorLaph(make_str(taskname,": <TestingMode> must contain true or false"));}
+     // an empty tag <TestingMode/> (or <TestingMode></TestingMode>) means "on",
+     // like the other flags of the tasks (<PrintCoefficients/>, <ExtraSolutionChecks/>)
+ if ((value.empty())||(value=="true")||(value=="yes")||(value=="y")||(value=="1")) return true;
+ if ((value=="false")||(value=="no")||(value=="n")||(value=="0")) return false;
+ errorLaph(make_str(taskname,": invalid value '",value,"' in <TestingMode>: use true or false"));
+ return false;   // not reached (errorLaph aborts); avoids a "missing return" warning
+}
+
+
+//prints a prominent notice when testing mode is on, so that it cannot go unnoticed in the log
+static void print_testing_mode_banner(const string& taskname, const string& what)
+{
+ printLaph("\n ###########################################################################");
+ printLaph(make_str(" #  ",taskname,": TESTING MODE is ON"));
+ printLaph(make_str(" #  Subsets of ",what," may be selected in the input,"));
+ printLaph(" #  so the output files may NOT contain the full set.  Do not use this");
+ printLaph(" #  mode for production runs.");
+ printLaph(" ###########################################################################\n");
+}
 
 	
 // *****************************************************************************************
@@ -56,19 +122,31 @@ namespace LaphEnv {
 // *            <NumSinksInProjectBatch> 4 </NumSinksInProjectBatch>                       *
 // *            <NumEigsInProjectBatch>  4 </NumEigsInProjectBatch>                        *
 // *            <Computation>                                                              *
-// *               <SourceTime>8</SourceTime>                                              *
-// *               <SourceLaphEigvecIndices>12 17 23 24 25</SourceLaphEigvecIndices>       *
+// *               <SourceTime>8</SourceTime>          (all source eigvecs: the default)   *
 // *            </Computation>                                                             *
 // *            <Computation>                                                              *
 // *               <SourceTime>12</SourceTime>                                             *
-// *               <SourceLaphEigvecIndexMin>24</SourceLaphEigvecIndexMin>                 *
-// *               <SourceLaphEigvecIndexMax>32</SourceLaphEigvecIndexMax>                 *
 // *            </Computation>                                                             *
 // *         </ComputationSet>                                                             *
 // *         <Verbosity>full</Verbosity>  (optional: override default)                     *
 // *         <PrintCoefficients/>  (optional)                                              *
 // *         <ReportGflops/>  (optional)                                                   *
+// *         <TestingMode>false</TestingMode>  (optional: false default, see below)        *
 // *      </Task>                                                                          *
+// *                                                                                       *
+// *   By default every <Computation> computes the FULL perambulator of its source time:   *
+// *   all sink times, all sink and source spins, all nev sink AND all nev source LapH     *
+// *   eigvecs, i.e. T x nev x nev x Nspin x Nspin complex numbers per source time.        *
+// *                                                                                       *
+// *   TESTING MODE: with <TestingMode>true</TestingMode> a subset of source eigvecs may   *
+// *   be selected in a <Computation>, with either of                                      *
+// *               <SourceLaphEigvecIndices>12 17 23 24 25</SourceLaphEigvecIndices>       *
+// *               <SourceLaphEigvecIndexMin>24</SourceLaphEigvecIndexMin>                 *
+// *               <SourceLaphEigvecIndexMax>31</SourceLaphEigvecIndexMax>                 *
+// *   Without testing mode these tags are accepted only if they select all nev eigvecs    *
+// *   (e.g. Min 0, Max nev-1); a real subset aborts the task.  A repeated tag, or only    *
+// *   one of Min/Max, also aborts (it would silently give all eigvecs).  (Values of       *
+// *   <TestingMode>: true/yes/1 or empty tag = on; false/no/0 = off.)                     *
 // *                                                                                       *
 // *   If the tag <SmearedQuarkFileStub> is set, then the LapH eigenvectors will be read   *
 // *   from file.  Otherwise, this task expects that the LapH eigenvectors already         *
@@ -89,11 +167,12 @@ namespace LaphEnv {
 // *   If the <PrintCoefficients/> is present, then the coefficients are printed           *
 // *   to standard output.                                                                 *
 // *                                                                                       *
-// *   Often, all of the perambulators for all source Laph eigenvector indices cannot be   *
-// *   done in a single run, and so for safety, the data for different sets of source ev   *
-// *   indices will get saved into separate files.  These then need to be combined into    *
-// *   a single file for subsequent reading to compute correlators.  The <Merge> task      *
-// *   is needed to accomplish this.                                                       *
+// *   If a run stops before the end (e.g. job time limit), it can simply be restarted     *
+// *   with the same input: the records already on file are not recomputed (unless the     *
+// *   file mode is overwrite).  Results of separate runs saved into separate file sets    *
+// *   (e.g. different source times, or, in testing mode, different sets of source ev      *
+// *   indices) can be combined into a single file set for subsequent reading to compute   *
+// *   correlators with the LAPH_MERGE_PERAMBULATORS task.                                 *
 // *                                                                                       *
 // *****************************************************************************************
 
@@ -132,6 +211,9 @@ void doLaphQuarkPerambulators(XMLHandler& xmltask)
  bool report_gflops=false;
  if (xml_tag_count(xmltask,"ReportGflops")>0){
     report_gflops=true;}
+    // testing mode: only then may a subset of source LapH eigvecs be selected
+    // (by default all nev are computed for every source time)
+ bool testing_mode=read_testing_mode(xmltask,"LAPH_QUARK_PERAMBULATORS");
  PerambulatorHandler::Mode mode=PerambulatorHandler::Compute;
 
  // print banner and info-class summaries to stdout //
@@ -143,6 +225,8 @@ void doLaphQuarkPerambulators(XMLHandler& xmltask)
  printLaph(" *              and write to file                          *");
  printLaph(" *                                                         *");
  printLaph(" ***********************************************************\n");
+ if (testing_mode){
+    print_testing_mode_banner("LAPH_QUARK_PERAMBULATORS","source LapH eigenvectors");}
  printLaph(make_strf("\n%s\n",gaugeinfo.output()));
  printLaph(make_strf("\n\nGluon Smearing:\n%s\n",gSmear.output()));
  printLaph(make_strf("\n\nQuark Smearing:\n%s\n",qSmear.output()));
@@ -161,10 +245,10 @@ void doLaphQuarkPerambulators(XMLHandler& xmltask)
  PerambulatorHandler Q(gaugeinfo,gSmear,qSmear,quark,files,
                        smeared_quark_filestub,upper_spin_only,mode);
 
-    // read the set of computations (time sources, src eigvec indices)
-    // as well as the batching parameters
+    // read the set of computations (time sources, src eigvec indices: all by default,
+    // a subset only in testing mode) as well as the batching parameters
  XMLHandler xmlcmp(xmltask,"ComputationSet");
- Q.setComputationSet(xmlcmp);
+ Q.setComputationSet(xmlcmp,testing_mode);
 
      // set the inverter info
 
@@ -197,8 +281,30 @@ void doLaphQuarkPerambulators(XMLHandler& xmltask)
 // *   The ORDINARY perambulators tau(t',t0) = V^dag(t') M^{-1}(t',t0) V(t0) are ALWAYS    *
 // *   computed alongside, reusing the same inversions (no extra inversion), and written   *
 // *   to the files of <PerambulatorFileListInfo> in the LAPH_QUARK_PERAMBULATORS format:  *
-// *    - t0 = <SourceTime>, for the requested source eigvecs (source-leg inversions);     *
+// *    - t0 = <SourceTime>, for the computed source eigvecs (all of them by default;      *
+// *      source-leg inversions);                                                          *
 // *    - t0 = <SinkTime>, for all eigvecs (sink-leg inversions, whenever these are done). *
+// *                                                                                       *
+// *   DEFAULT = FULL SET.  For each <Computation> (t_i = <SourceTime>, t_f = <SinkTime>)  *
+// *   everything that needs no further inversion is computed:                             *
+// *    - all nev source eigvecs (and, as always, all nev sink eigvecs),                   *
+// *    - all insertion times t = min(t_i,t_f) ... max(t_i,t_f)  (|t_f-t_i|+1 times,       *
+// *      both ends included, no wrap-around through the time boundary),                   *
+// *    - all 16 inserted Dirac matrices G_g = gamma1^i gamma2^j gamma3^k gamma4^l,        *
+// *      i,j,k,l = 0,1, gamma index g = i + 2j + 4k + 8l (Dirac-Pauli basis; the list     *
+// *      with the 4x4 matrices is written into every file header),                        *
+// *   i.e. (|t_f-t_i|+1) x 16 x nev x nev x 4 x 4 complex numbers per computation.        *
+// *   The inversions do not depend on the number of times and G's, but the sink-leg host  *
+// *   memory grows with the number of times (it is printed in the log).                   *
+// *                                                                                       *
+// *   TESTING MODE: with <TestingMode>true</TestingMode> subsets may be selected with     *
+// *   <InsertionGammas> (in <ComputationSet>), <InsertionTimes> or <InsertionTimeMin>/    *
+// *   <InsertionTimeMax>, and <SourceLaphEigvecIndices> or <SourceLaphEigvecIndexMin>/    *
+// *   <SourceLaphEigvecIndexMax> (in a <Computation>), see the commented lines below.     *
+// *   Without testing mode these tags are accepted only if they select exactly the        *
+// *   default set; otherwise the task aborts.  A repeated tag, or only one of a Min/Max   *
+// *   pair, also aborts (it would silently give the default set).                         *
+// *                                                                                       *
 // *   The input XML is expected to have the following form:                               *
 // *                                                                                       *
 // *      <Task>                                                                           *
@@ -229,26 +335,31 @@ void doLaphQuarkPerambulators(XMLHandler& xmltask)
 // *            <NumSinksBeforeProject>  8 </NumSinksBeforeProject> (inversion batch size) *
 // *            <NumSinksInProjectBatch> 8 </NumSinksInProjectBatch> (see below)           *
 // *            <NumEigsInProjectBatch>  8 </NumEigsInProjectBatch>  (see below)           *
+// *            (testing mode only:                                                        *
 // *            <InsertionGammas>                                                          *
 // *               <Gamma>gamma4</Gamma>                                                   *
 // *               <Gamma>gamma3 gamma5</Gamma>                                            *
 // *               <Gamma>1</Gamma>                                                        *
-// *            </InsertionGammas>                                                         *
+// *            </InsertionGammas>               default: the 16 gamma1^i..gamma4^l)       *
 // *            <Computation>                                                              *
 // *               <SourceTime>0</SourceTime>                                              *
 // *               <SinkTime>12</SinkTime>                                                 *
+// *               (testing mode only:                                                     *
 // *               <InsertionTimes>2 4 6 8 10</InsertionTimes>                             *
-// *                 (or <InsertionTimeMin>1</InsertionTimeMin>                            *
-// *                     <InsertionTimeMax>11</InsertionTimeMax>)                          *
+// *                 or <InsertionTimeMin>1</InsertionTimeMin>                             *
+// *                    <InsertionTimeMax>11</InsertionTimeMax>                            *
+// *                                             default: all times 0..12)                 *
+// *               (testing mode only:                                                     *
 // *               <SourceLaphEigvecIndices>0 1 2 3</SourceLaphEigvecIndices>              *
-// *                 (or <SourceLaphEigvecIndexMin>/<SourceLaphEigvecIndexMax>,            *
-// *                  or absent for all eigvecs)                                           *
+// *                 or <SourceLaphEigvecIndexMin>/<SourceLaphEigvecIndexMax>              *
+// *                                             default: all eigvecs)                     *
 // *            </Computation>                                                             *
 // *               ....                                                                    *
 // *         </ComputationSet>                                                             *
 // *         <Verbosity>full</Verbosity> (optional: override default)                      *
 // *         <PrintCoefficients/> (optional)                                               *
 // *         <ReportGflops/> (optional)                                                    *
+// *         <TestingMode>false</TestingMode> (optional: false default)                    *
 // *      </Task>                                                                          *
 // *                                                                                       *
 // *   Notes:                                                                              *
@@ -260,8 +371,11 @@ void doLaphQuarkPerambulators(XMLHandler& xmltask)
 // *      exactly as in LAPH_QUARK_PERAMBULATORS                                           *
 // *    - a source is inverted if its generalized OR its ordinary perambulator records are *
 // *      missing (or the file mode is overwrite); only the missing kind is written        *
-// *    - consecutive computations with the same <SinkTime> (and insertion times           *
-// *      contained in those of the first one) reuse the 4*nev sink-leg inversions         *
+// *    - the computations are sorted by <SinkTime>; the 4*nev sink-leg inversions are     *
+// *      done once per sink time and reused by all its computations (the sink leg keeps   *
+// *      the union of their insertion times)                                              *
+// *    - generalized perambulator files written with another list of Dirac matrices       *
+// *      (e.g. an older 3-matrix test list) do not match: use a new <FileNameStub>        *
 // *****************************************************************************************
 
 //reads GaugeConfigurationInfo, GluonSmearingInfo, QuarkSmearingInfo, QuarkActionInfo, the two FileListInfos (generalized
@@ -317,14 +431,20 @@ void doLaphGenerPerambulators(XMLHandler& xmltask)
  bool report_gflops=false;
  if (xml_tag_count(xmltask,"ReportGflops")>0){
     report_gflops=true;}
+    // testing mode: only then may subsets of source eigvecs, insertion times and
+    // inserted Dirac matrices be selected (by default the full set is computed)
+ bool testing_mode=read_testing_mode(xmltask,"LAPH_GENER_PERAMBULATORS");
  GenPerambulatorHandler::Mode mode=GenPerambulatorHandler::Compute;
 
     // the inserted Dirac matrices are needed already when the handler is created
-    // (their list is part of the file headers and is checked against existing files)
+    // (their list is part of the file headers and is checked against existing files):
+    // by default all 16 gamma1^i gamma2^j gamma3^k gamma4^l (gamma index g = i+2j+4k+8l);
+    // an <InsertionGammas> list in <ComputationSet> is used instead only in testing mode
+    // (without it, such a list must be exactly the default one)
  if (xml_tag_count(xmltask,"ComputationSet")!=1){
     errorLaph("Must have one <ComputationSet> tag");}
  XMLHandler xmlcmp(xmltask,"ComputationSet");
- vector<string> insertion_gammas(GenPerambulatorHandler::parseInsertionGammas(xmlcmp));
+ vector<string> insertion_gammas(GenPerambulatorHandler::selectInsertionGammas(xmlcmp,testing_mode));
 
  // print banner and info-class summaries to stdout //
 
@@ -335,6 +455,9 @@ void doLaphGenerPerambulators(XMLHandler& xmltask)
  printLaph(" *              and write to file                               *");
  printLaph(" *                                                              *");
  printLaph(" ****************************************************************\n");
+ if (testing_mode){
+    print_testing_mode_banner("LAPH_GENER_PERAMBULATORS",
+                              "source LapH eigenvectors, insertion times and inserted Dirac matrices");}
  printLaph(make_strf("\n%s\n",gaugeinfo.output()));
  printLaph(make_strf("\n\nGluon Smearing:\n%s\n",gSmear.output()));
  printLaph(make_strf("\n\nQuark Smearing:\n%s\n",qSmear.output()));
@@ -356,9 +479,9 @@ void doLaphGenerPerambulators(XMLHandler& xmltask)
      // inversions (checks the headers of existing files in that list)
  Q.setPerambulatorFileList(peramb_files);
 
-    // read the set of computations (source/sink/insertion times, src eigvec indices)
-    // as well as the batching parameters
- Q.setComputationSet(xmlcmp);
+    // read the set of computations (source/sink/insertion times, src eigvec indices;
+    // full set by default, subsets only in testing mode) as well as the batching parameters
+ Q.setComputationSet(xmlcmp,testing_mode);
 
      // set the inverter info
 
@@ -431,6 +554,10 @@ void doLaphGenerPerambulators(XMLHandler& xmltask)
 // *         <LogFileStub>/path/logfilestub</LogFileStub>                                  *
 // *         <VerboseOutput/> (optional)                                                   *
 // *      </Task>                                                                          *
+// *                                                                                       *
+// *   Without <SourceLaphEigvecIndices> or <SourceLaphEigvecIndexMin/Max> a <Check>       *
+// *   covers all nev source eigvecs.  Unlike the computing tasks, a subset can be         *
+// *   checked without <TestingMode> (this task only reads the files).                     *
 // *                                                                                       *
 // *****************************************************************************************
 

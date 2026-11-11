@@ -110,13 +110,21 @@ void doLaphQuarkLineEnds(XMLHandler& xmltask);
  * eigenvectors are read from file; otherwise they must already reside in
  * HostGlobal (an error results if not) — the perambulators themselves are
  * never stored in HostGlobal. The @c \<ComputationSet\> block selects which
- * source time slices and source LapH eigenvector indices to compute, along
- * with batching parameters for the projection step.
+ * source time slices to compute, along with batching parameters for the
+ * projection step.
  *
- * Since all perambulators for all source eigenvector indices often cannot be
- * computed in a single run, results from separate runs get saved to separate
- * files; the @c LAPH_MERGE_PERAMBULATORS task (doLaphMergePerambulators)
- * combines these into a single file for subsequent correlator construction.
+ * By default every source time gets the FULL perambulator: all nev source and
+ * all nev sink LapH eigenvectors, all sink times and spins, i.e.
+ * T x nev x nev x Nspin x Nspin complex numbers per source time.  A subset of
+ * source eigenvector indices (@c \<SourceLaphEigvecIndices\> or
+ * @c \<SourceLaphEigvecIndexMin\>/@c \<SourceLaphEigvecIndexMax\> in a
+ * @c \<Computation\>) is honoured only with @c \<TestingMode\>true\</TestingMode\>
+ * in the task; without it these tags must select all nev eigenvectors.
+ *
+ * A run that stops early can be restarted with the same input (records on file
+ * are not recomputed).  Results of separate runs saved to separate file sets can
+ * be combined with the @c LAPH_MERGE_PERAMBULATORS task (doLaphMergePerambulators)
+ * for subsequent correlator construction.
  *
  * Expected XML input:
  * @code
@@ -139,13 +147,15 @@ void doLaphQuarkLineEnds(XMLHandler& xmltask);
  *       <NumEigsInProjectBatch>  4 </NumEigsInProjectBatch>
  *       <Computation>
  *          <SourceTime>8</SourceTime>
- *          <SourceLaphEigvecIndices>12 17 23 24 25</SourceLaphEigvecIndices>
+ *          <SourceLaphEigvecIndices>12 17 23 24 25</SourceLaphEigvecIndices>  (testing mode only;
+ *                                                         absent = all eigvecs, the default)
  *       </Computation>
  *       ...
  *    </ComputationSet>
  *    <Verbosity>full</Verbosity>  (optional: override default)
  *    <PrintCoefficients/>  (optional)
  *    <ReportGflops/>  (optional)
+ *    <TestingMode>true</TestingMode>  (optional: false default; allows subsets)
  * </Task>
  * @endcode
  *
@@ -158,14 +168,23 @@ void doLaphQuarkPerambulators(XMLHandler& xmltask);
  *
  * Computes J_Γ(t_f,t,t_i) = V†(t_f) M⁻¹(t_f,t) Γ M⁻¹(t,t_i) V(t_i) (Peardon et al., Eq. 22) for
  * local, zero-momentum Dirac matrices Γ inserted on time slice t, with the two-sided method:
- * inversions from the source time t_i (requested source eigenvectors, 4 spins) and from the
+ * inversions from the source time t_i (source eigenvectors, 4 spins) and from the
  * sink time t_f (all nev eigenvectors, 4 spins), glued by γ5-hermiticity with a contraction on
  * each insertion time slice.  The stored records are [J_Γ γ4]_{αβ}^{nk}, i.e. the same γ4
  * convention as the ordinary perambulator files.
  *
+ * By default each computation (t_i, t_f) covers the FULL set, which needs no extra inversion:
+ * all nev source eigenvectors, all insertion times t = min(t_i,t_f)..max(t_i,t_f)
+ * (|t_f − t_i| + 1 values, no wrap-around) and all 16 Γ_g = γ1^i γ2^j γ3^k γ4^l
+ * (i,j,k,l ∈ {0,1}, gamma index g = i + 2j + 4k + 8l), i.e. (|t_f − t_i| + 1) × 16 × nev × nev × 4 × 4
+ * complex numbers.  Subsets (@c \<InsertionGammas\>, @c \<InsertionTimes\>/@c \<InsertionTimeMin\>/
+ * @c \<InsertionTimeMax\>, @c \<SourceLaphEigvecIndices\>/@c \<SourceLaphEigvecIndexMin\>/
+ * @c \<SourceLaphEigvecIndexMax\>) are honoured only with @c \<TestingMode\>true\</TestingMode\>
+ * in the task; without it these tags must select exactly the default set.
+ *
  * The ORDINARY perambulators τ(t',t0) = V†(t') M⁻¹(t',t0) V(t0) are always computed alongside,
  * with the same inversions (no extra inversion, since the inversions dominate the cost):
- * for t0 = t_i and the requested source eigenvectors (source leg), and for t0 = t_f and all
+ * for t0 = t_i and the computed source eigenvectors (source leg, all by default), and for t0 = t_f and all
  * eigenvectors (sink leg, whenever it is inverted).  They are written to the files of
  * @c \<PerambulatorFileListInfo\> in exactly the LAPH_QUARK_PERAMBULATORS format, so that
  * LAPH_CHECK_PERAMBULATORS, LAPH_MERGE_PERAMBULATORS and PerambulatorHandler can use them.
@@ -178,11 +197,12 @@ void doLaphQuarkPerambulators(XMLHandler& xmltask);
  * GenPerambulatorHandler is driven in @c Compute mode.  If the optional @c \<SmearedQuarkFileStub\>
  * tag is set, the LapH eigenvectors are read from file; otherwise they must already reside in HostGlobal.
  *
- * Each @c \<Computation\> needs a @c \<SourceTime\>, a @c \<SinkTime\>, the insertion times
- * (@c \<InsertionTimes\> list or @c \<InsertionTimeMin\>/@c \<InsertionTimeMax\>), and optionally
- * the source eigenvector indices (as for the perambulators; all if absent).
- * Consecutive computations with the same sink time (and insertion times contained in those of
- * the first) reuse the 4*nev sink-leg inversions.  A source is inverted if its generalized or
+ * Each @c \<Computation\> needs a @c \<SourceTime\> and a @c \<SinkTime\>; in testing mode it may
+ * also give the insertion times (@c \<InsertionTimes\> list or @c \<InsertionTimeMin\>/
+ * @c \<InsertionTimeMax\>) and the source eigenvector indices (as for the perambulators).
+ * The computations are sorted by sink time and the 4*nev sink-leg inversions are done once per
+ * sink time (the sink leg keeps the union of the insertion times of the computations with that
+ * sink time; its host memory is printed in the log).  A source is inverted if its generalized or
  * its ordinary perambulator records are missing, and only the missing kind is written; records
  * already on file are kept unless the file mode of their file list is overwrite.
  * @c \<NumSinksInProjectBatch\> and @c \<NumEigsInProjectBatch\> (required) are the tile sizes of
@@ -220,22 +240,23 @@ void doLaphQuarkPerambulators(XMLHandler& xmltask);
  *       <NumSinksBeforeProject>  8 </NumSinksBeforeProject>  (sources per inversion batch)
  *       <NumSinksInProjectBatch> 8 </NumSinksInProjectBatch> (laphSinkProject: solutions per tile)
  *       <NumEigsInProjectBatch>  8 </NumEigsInProjectBatch>  (laphSinkProject: eigvecs per tile)
- *       <InsertionGammas>
+ *       <InsertionGammas>                 (testing mode only; absent = the 16 default matrices)
  *          <Gamma>gamma4</Gamma>          (factors: 1 gamma1..gamma5 gammax/y/z/t gamma0=gamma4)
  *          <Gamma>gamma3 gamma5</Gamma>   (product left to right)
  *       </InsertionGammas>
  *       <Computation>
  *          <SourceTime>0</SourceTime>
  *          <SinkTime>12</SinkTime>
- *          <InsertionTimes>2 4 6 8 10</InsertionTimes>
- *          <SourceLaphEigvecIndexMin>0</SourceLaphEigvecIndexMin>
- *          <SourceLaphEigvecIndexMax>15</SourceLaphEigvecIndexMax>
+ *          <InsertionTimes>2 4 6 8 10</InsertionTimes>             (testing mode only; absent = 0..12)
+ *          <SourceLaphEigvecIndexMin>0</SourceLaphEigvecIndexMin>  (testing mode only;
+ *          <SourceLaphEigvecIndexMax>15</SourceLaphEigvecIndexMax>  absent = all eigvecs)
  *       </Computation>
  *       ...
  *    </ComputationSet>
  *    <Verbosity>full</Verbosity>  (optional: override default)
  *    <PrintCoefficients/>  (optional)
  *    <ReportGflops/>  (optional)
+ *    <TestingMode>true</TestingMode>  (optional: false default; allows subsets)
  * </Task>
  * @endcode
  *

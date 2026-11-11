@@ -85,13 +85,14 @@
            <TimeBC> antiperiodic </TimeBC>
          </QuarkActionInfo>
         <!-- generalized perambulator files: use a stub DIFFERENT from the ordinary perambulator files -->
+        <!-- (new stub: files written with the old 3-matrix gamma list have a different header) -->
         <FileListInfo>
-           <FileNameStub>/latticeQCD/raid4/laph/cls21_A653_r000/quark_sinks/1/quark_gen_perambs_test</FileNameStub>
+           <FileNameStub>/latticeQCD/raid4/laph/cls21_A653_r000/quark_sinks/1/quark_gen_perambs_test_full</FileNameStub>
            <MinFileNumber>0</MinFileNumber>
            <MaxFileNumber>1000</MaxFileNumber>
         </FileListInfo>
         <!-- ordinary perambulator files (required): they are computed with the same inversions,
-             for source time = SourceTime (requested eigvecs) and source time = SinkTime (all eigvecs);
+             for source time = SourceTime (all eigvecs by default) and source time = SinkTime (all eigvecs);
              same format as LAPH_QUARK_PERAMBULATORS, so this list may be shared with that task -->
         <PerambulatorFileListInfo>
            <FileListInfo>
@@ -114,37 +115,52 @@
              eigenvectors per tile (1..nev) -->
         <NumSinksInProjectBatch>8</NumSinksInProjectBatch>
         <NumEigsInProjectBatch>8</NumEigsInProjectBatch>
-        <!-- each <Gamma> is a left-to-right product of: 1 gamma1 gamma2 gamma3 gamma4 gamma5
+        <!-- DEFAULT (production): no <InsertionGammas>, no insertion times, no source eigvecs.
+             Each computation then covers the full set:
+               - all 16 Dirac matrices gamma1^i gamma2^j gamma3^k gamma4^l (gamma index g = i+2j+4k+8l),
+               - all insertion times between SourceTime and SinkTime (here 0..12: 13 times),
+               - all 32 source eigvecs (the sink side always has all 32),
+             i.e. 13 x 16 x 32 x 32 x 4 x 4 complex numbers of generalized perambulators, plus the
+             full ordinary perambulators of source times 0 and 12 (48 x 32 x 32 x 4 x 4 each).
+             Sink-leg host memory: 13 slices x 0.34 GB = 4.4 GB (summed over the ranks). -->
+        <Computation>
+           <SourceTime>0</SourceTime>
+           <SinkTime>12</SinkTime>
+        </Computation>
+        <!-- A second computation with the same sink time would reuse the 4*nev sink-leg inversions
+             (the computations are sorted by sink time, and the sink leg keeps the union of their
+             insertion times; here 4..12 is inside 0..12, so no extra memory either):
+        <Computation>
+           <SourceTime>4</SourceTime>
+           <SinkTime>12</SinkTime>
+        </Computation>
+        -->
+        <!-- TESTING MODE ONLY (needs <TestingMode>true</TestingMode> below): subsets can be selected.
+             Each <Gamma> is a left-to-right product of: 1 gamma1 gamma2 gamma3 gamma4 gamma5
              gammax gammay gammaz gammat gamma0(=gamma4); Dirac-Pauli basis,
-             gamma5 = gamma4 gamma1 gamma2 gamma3.  The order defines the gamma index in the files. -->
+             gamma5 = gamma4 gamma1 gamma2 gamma3.  The order defines the gamma index in the files.
         <InsertionGammas>
            <Gamma>gamma4</Gamma>
            <Gamma>gamma3 gamma5</Gamma>
            <Gamma>1</Gamma>
         </InsertionGammas>
-        <!-- the two computations below share the sink time, and the insertion times of the
-             second are contained in those of the first, so the 4*nev sink-leg inversions
-             are done only once.  Ordinary perambulators written: source time 0 with eigvecs
-             0-31 (from the two source legs) and source time 12 with all eigvecs (sink leg) -->
         <Computation>
            <SourceTime>0</SourceTime>
            <SinkTime>12</SinkTime>
            <InsertionTimeMin>2</InsertionTimeMin>
            <InsertionTimeMax>10</InsertionTimeMax>
+           (or <InsertionTimes>2 4 6 8 10</InsertionTimes>)
            <SourceLaphEigvecIndexMin>0</SourceLaphEigvecIndexMin>
            <SourceLaphEigvecIndexMax>15</SourceLaphEigvecIndexMax>
+           (or <SourceLaphEigvecIndices>0 1 2 3</SourceLaphEigvecIndices>)
         </Computation>
-        <Computation>
-           <SourceTime>0</SourceTime>
-           <SinkTime>12</SinkTime>
-           <InsertionTimes>2 4 6 8 10</InsertionTimes>
-           <SourceLaphEigvecIndexMin>16</SourceLaphEigvecIndexMin>
-           <SourceLaphEigvecIndexMax>31</SourceLaphEigvecIndexMax>
-        </Computation>
+        Without testing mode these tags are accepted only if they select exactly the default set.
+        -->
      </ComputationSet>
      <Verbosity>low</Verbosity>
    <!-- <PrintCoefficients/> -->
    <!-- <ReportGflops/> -->
+   <!-- <TestingMode>true</TestingMode>   (default false: full set only) -->
   </Task>
 
 </QudaLaph>

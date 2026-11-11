@@ -343,9 +343,81 @@ static void check_srcev_index_range(int& sevmin, int& sevmax, int nEigs, const s
 }
 
 
-//initialize the class attribute containing the computation to perform `perambComps`, from `xmlin`
+/**
+ * @brief Enforces the "full set unless testing mode" input policy of the perambulator tasks.
+ *
+ * LAPH_QUARK_PERAMBULATORS and LAPH_GENER_PERAMBULATORS compute the FULL set by default:
+ *   - all source LapH eigenvectors 0..nev-1 (both tasks; the sink side always has all nev),
+ *   - for the generalized perambulators also all insertion times between source and sink
+ *     and all 16 inserted Dirac matrices gamma1^i gamma2^j gamma3^k gamma4^l.
+ * The input tags that select a subset (<SourceLaphEigvecIndices>, <SourceLaphEigvecIndexMin/Max>,
+ * <InsertionTimes>, <InsertionTimeMin/Max>, <InsertionGammas>) are honoured only when the
+ * <Task> contains <TestingMode>true</TestingMode>.
+ *
+ * Without testing mode the tags are still ACCEPTED when they select exactly the full default
+ * set: older production inputs (e.g. aux/input_perambulators_E250.xml, which writes
+ * SourceLaphEigvecIndexMin=0 and SourceLaphEigvecIndexMax=nev-1) keep working unchanged.
+ * A real subset is an ERROR: computing less than the full set without asking for it would
+ * silently produce incomplete output files.
+ *
+ * The selection itself (parsing the tags, range checks) is done by the caller; this function
+ * only takes the decision.  errorLaph prints the message on every MPI rank and aborts; all
+ * ranks read the same input, so they all take the same decision.
+ *
+ * @param is_full       true if the selection read from the input equals the full default set
+ * @param testing_mode  true if <TestingMode> is on for this task
+ * @param what          what was selected, e.g. "source LapH eigenvectors" (used in the message)
+ * @param details       short description of the selection, e.g. "5 of 32 selected, source time 8"
+ * @param taskname      name of the calling task (used in the message)
+ */
+static void require_full_selection(bool is_full, bool testing_mode, const string& what,
+                                   const string& details, const string& taskname)
+{
+     // nothing to enforce: either the full set is computed, or subsets are explicitly allowed
+ if ((is_full)||(testing_mode)) return;
+     // make_str (stream based) instead of make_strf: make_strf uses a fixed 1024-byte buffer
+ errorLaph(make_str(taskname,": the input selects a subset of the ",what," (",details,
+                    ").  Selecting a subset is only allowed in testing mode: add ",
+                    "<TestingMode>true</TestingMode> to the <Task>, or remove the selection ",
+                    "tags to compute the full set (the default)."));
+}
+
+
+/**
+ * @brief Rejects malformed selection tags in one @c \<Computation\> block.
+ *
+ * A selection is given either by a list tag (e.g. @c \<SourceLaphEigvecIndices\>) or by a
+ * Min/Max pair (e.g. @c \<SourceLaphEigvecIndexMin\> and @c \<SourceLaphEigvecIndexMax\>).
+ * The parsers only look at a tag when it appears exactly once, and fall back to the full
+ * default set otherwise.  A repeated tag, or only one end of a range, is therefore an input
+ * mistake that would SILENTLY start the full (expensive) computation, e.g. in testing mode
+ * when a subset was intended.  Both are errors here.  (If both a list and a range are given,
+ * the list is used, as it always was.)
+ *
+ * @param xmlc      the @c \<Computation\> element (xml_tag_count looks at it and its direct children)
+ * @param listtag   name of the list tag
+ * @param mintag    name of the lower-end tag of the range
+ * @param maxtag    name of the upper-end tag of the range
+ * @param taskname  name of the calling task (used in the messages)
+ */
+static void check_selection_tags(XMLHandler& xmlc, const string& listtag, const string& mintag,
+                                 const string& maxtag, const string& taskname)
+{
+ int nlist=xml_tag_count(xmlc,listtag);
+ int nmin=xml_tag_count(xmlc,mintag);
+ int nmax=xml_tag_count(xmlc,maxtag);
+ if ((nlist>1)||(nmin>1)||(nmax>1)){
+    errorLaph(make_str(taskname,": each of <",listtag,">, <",mintag,"> and <",maxtag,
+                       "> may appear at most once in a <Computation>"));}
+ if (nmin!=nmax){
+    errorLaph(make_str(taskname,": <",mintag,"> and <",maxtag,"> must be given together"));}
+}
+
+
+//initialize the class attribute containing the computation to perform `perambComps`, from `xmlin`;
+//by default all source LapH eigvecs are used; a subset is allowed only if `testing_mode` is true;
 //throws an error if not in compute mode, if the class is uninitialized or if `xmlin` lacks info
-void PerambulatorHandler::setComputationSet(const XMLHandler& xmlin)
+void PerambulatorHandler::setComputationSet(const XMLHandler& xmlin, bool testing_mode)
 {
  
  // Initialization and input check //
@@ -388,14 +460,25 @@ void PerambulatorHandler::setComputationSet(const XMLHandler& xmlin)
  perambComps.nEigQudaBatch=nEigQudaBatch;
  perambComps.useMultiSrcInverter=(multisrc_reply=="yes");   // the comparison is already a bool
 
- // Reading of the different sink times and eigenvec indices for the different computations //
+ // Reading of the different source times and eigenvec indices for the different computations //
 
+     // Source LapH eigenvector indices of each computation:
+     //   - DEFAULT (no selection tag): all nev eigenvectors 0..nev-1, so that the
+     //     perambulator of each source time is complete: T x nev x nev x Nspin x Nspin
+     //     numbers (the sink side always has all nev eigenvectors: one record = nev values);
+     //   - <SourceLaphEigvecIndices> (list) or <SourceLaphEigvecIndexMin>/<...Max> (range):
+     //     a subset, honoured only in testing mode (<TestingMode>true</TestingMode> in the
+     //     <Task>); without it, these tags must select the full set (see require_full_selection).
  list<XMLHandler> xmlcs(xmlrd.find("Computation"));
  for (list<XMLHandler>::iterator it=xmlcs.begin();it!=xmlcs.end();++it){
     int source_time;
     xmlread(*it,"SourceTime",source_time,"LAPH_PERAMBULATORS");
     if ((source_time<0)||(source_time>=int(Textent))){
        errorLaph(make_strf("Invalid source time %d",source_time));}
+       // a repeated tag or a lone Min/Max would silently give the full set: abort instead
+    check_selection_tags(*it,"SourceLaphEigvecIndices","SourceLaphEigvecIndexMin",
+                         "SourceLaphEigvecIndexMax","LAPH_QUARK_PERAMBULATORS");
+       // std::set keeps the indices sorted and without repetitions
     set<int> srcev_indices;
     if (xml_tag_count(*it,"SourceLaphEigvecIndices")==1){
        vector<int> srcev_inds;
@@ -414,10 +497,19 @@ void PerambulatorHandler::setComputationSet(const XMLHandler& xmlin)
        for (int ev=sevmin;ev<=sevmax;++ev){
           srcev_indices.insert(ev);}}
     else{
+          // default: all the source LapH eigenvectors (no selection tag at all:
+          // a lone Min or Max tag was rejected by check_selection_tags above)
        for (int ev=0;ev<int(nEigs);++ev){
           srcev_indices.insert(ev);}}
     if (srcev_indices.empty()){
        errorLaph("Empty src laph eigvec indices set");}
+       // all indices are in [0,nEigs-1] and unique (checked above), so the set is the
+       // full set if and only if it has nEigs elements; a subset needs testing mode
+    require_full_selection(srcev_indices.size()==size_t(nEigs),testing_mode,
+                           "source LapH eigenvectors",
+                           make_strf("%d of %d selected, source time %d",
+                                     int(srcev_indices.size()),int(nEigs),source_time),
+                           "LAPH_QUARK_PERAMBULATORS");
     perambComps.computations.push_back(
           PerambComputation(source_time,srcev_indices));}
 
@@ -428,7 +520,10 @@ void PerambulatorHandler::setComputationSet(const XMLHandler& xmlin)
  printLaph(make_strf(" NumSinksInProjectBatch = %d",perambComps.nSinkQudaBatch));
  printLaph(make_strf("  NumEigsInProjectBatch = %d\n",perambComps.nEigQudaBatch));
  printLaph(make_strf("    UseMultiSrcInverter = %s\n",multisrc_reply));
- printLaph(make_strf(" Number of computations = %d",perambComps.computations.size()));
+ printLaph(make_strf("            TestingMode = %s",testing_mode?"yes (subsets of source eigvecs allowed)":"no"));
+ printLaph(make_strf("  Default per source time: all %d source eigvecs -> T x nev x nev x Nspin x Nspin = %d x %d x %d x %d x %d numbers\n",
+           int(nEigs),int(Textent),int(nEigs),int(nEigs),int(Nspin),int(Nspin)));
+ printLaph(make_strf(" Number of computations = %d",int(perambComps.computations.size())));   // int: %d needs an int
  int count=0;
  for (list<PerambComputation>::const_iterator it=perambComps.computations.begin();
       it!=perambComps.computations.end();count++,it++){
@@ -1827,6 +1922,71 @@ std::vector<std::string> GenPerambulatorHandler::parseInsertionGammas(XMLHandler
 }
 
 
+//returns the canonical names of the 16 DEFAULT inserted Dirac matrices
+//   Gamma_g = gamma1^i gamma2^j gamma3^k gamma4^l,   i,j,k,l = 0,1,   g = i + 2j + 4k + 8l
+//(bit mu-1 of g tells whether gamma_mu is a factor; factors multiplied left to right)
+std::vector<std::string> GenPerambulatorHandler::defaultInsertionGammas()
+{
+     // These 16 products form a basis of the 4x4 complex matrices (they are the
+     // Clifford-algebra basis, orthogonal w.r.t. Tr(A^dag B) = 4 delta), so every local
+     // Dirac structure (gamma_5, gamma_mu gamma_5, sigma_munu, ...) is +-1 or +-i times
+     // exactly one of them: computing all 16 gives the generalized perambulator for ANY
+     // Gamma, at no extra inversion cost.
+     // The names are built directly in canonical form (factors in increasing mu order,
+     // separated by single spaces, "1" for the identity), so canonicalGammaName() returns
+     // them unchanged and checkHeader() compares them correctly with the file headers.
+ vector<string> names;
+ names.reserve(16);
+ for (int g=0;g<16;++g){
+    string name;
+    for (int mu=1;mu<=4;++mu){
+       if ((g>>(mu-1))&1){                  // bit (mu-1) of g set -> factor gamma_mu present
+          if (!name.empty()) name+=" ";
+          name+="gamma"+make_string(mu);}}
+    if (name.empty()) name="1";             // g = 0: no factor, the identity matrix
+    names.push_back(name);}
+ return names;
+}
+
+
+//returns the DEFAULT insertion times of a computation with source time `src_time` and sink time
+//`snk_time`: all times between them, min..max (both ends included, no wrap-around through the
+//time boundary), i.e. |snk_time - src_time| + 1 values, in increasing order
+std::vector<int> GenPerambulatorHandler::defaultInsertionTimes(int src_time, int snk_time)
+{
+     // std::min/std::max (from <algorithm>) also cover the case snk_time < src_time
+     // (backward propagation): the insertion times are then snk_time..src_time
+ int tmin=std::min(src_time,snk_time);
+ int tmax=std::max(src_time,snk_time);
+ vector<int> times;
+ times.reserve(tmax-tmin+1);
+ for (int t=tmin;t<=tmax;++t){
+    times.push_back(t);}
+ return times;
+}
+
+
+//returns the list of inserted Dirac matrices for a <ComputationSet>: the 16 defaults if no
+//<InsertionGammas> is given; otherwise the given list, which (unless `testing_mode`) must be
+//exactly the default list in the default order
+std::vector<std::string> GenPerambulatorHandler::selectInsertionGammas(XMLHandler& xmlcmp, bool testing_mode)
+{
+ vector<string> defaults(defaultInsertionGammas());
+     // xml_tag_count looks at the root of xmlcmp and its direct children
+ if (xml_tag_count(xmlcmp,"InsertionGammas")==0){
+    return defaults;}
+     // validates the names, rejects repetitions, returns canonical names
+ vector<string> names(parseInsertionGammas(xmlcmp));
+     // vector== compares size and every element in order: the order matters because the
+     // position in the list is the gamma index g stored in the record keys
+ require_full_selection(names==defaults,testing_mode,"inserted Dirac matrices",
+                        make_strf("%d matrices given in <InsertionGammas>, which is not the list of the 16 "
+                                  "default ones in the default order",int(names.size())),
+                        "LAPH_GENER_PERAMBULATORS");
+ return names;
+}
+
+
 // *************************************************************************
 
 
@@ -2106,15 +2266,19 @@ void GenPerambulatorHandler::outputPerambulatorSuffixMap()
 
 
 //clears the list with the info regarding the individual computations
+//(and the sink-leg insertion times derived from it)
 void GenPerambulatorHandler::clearComputationSet()
 {
  genComps.computations.clear();
+ sinkLegInsTimes.clear();
 }
 
 
 //initialize the class attribute containing the computations to perform `genComps`, from `xmlin`;
+//by default all source eigvecs, all insertion times between source and sink and all 16 Dirac
+//matrices are used; subsets are allowed only if `testing_mode` is true;
 //throws an error if not in compute mode, if the class is uninitialized or if `xmlin` lacks info
-void GenPerambulatorHandler::setComputationSet(const XMLHandler& xmlin)
+void GenPerambulatorHandler::setComputationSet(const XMLHandler& xmlin, bool testing_mode)
 {
 
  // Initialization and input check //
@@ -2167,6 +2331,16 @@ void GenPerambulatorHandler::setComputationSet(const XMLHandler& xmlin)
     if (gnames!=gammaNames){
        errorLaph("<InsertionGammas> in <ComputationSet> differ from those given to the GenPerambulatorHandler");}}
 
+     // The list of Dirac matrices is fixed when the handler is created (it is part of the
+     // file headers).  Unless in testing mode it must be the default list of all 16
+     // gamma1^i gamma2^j gamma3^k gamma4^l (doLaphGenerPerambulators builds it with
+     // selectInsertionGammas, which already enforces this; the check here also covers
+     // other code that creates the handler directly with its own list).
+ require_full_selection(gammaNames==defaultInsertionGammas(),testing_mode,"inserted Dirac matrices",
+                        make_strf("the handler has %d matrices, not the list of the 16 default ones in the default order",
+                                  int(gammaNames.size())),
+                        "LAPH_GENER_PERAMBULATORS");
+
  // Reading of the times and eigenvec indices for the different computations //
 
  list<XMLHandler> xmlcs(xmlrd.find("Computation"));
@@ -2181,7 +2355,19 @@ void GenPerambulatorHandler::setComputationSet(const XMLHandler& xmlin)
     if ((sink_time<0)||(sink_time>=int(Textent))){
        errorLaph(make_strf("Invalid sink time %d",sink_time));}
 
-       // insertion times (required): explicit list or inclusive range
+       // insertion times:
+       //   - DEFAULT (no tag): all the times between source and sink, min(t_i,t_f)..max(t_i,t_f),
+       //     both included and without wrap-around, i.e. |t_f - t_i| + 1 values;
+       //   - <InsertionTimes> (explicit list) or <InsertionTimeMin>/<InsertionTimeMax>
+       //     (inclusive range): any times in 0..T-1, honoured only in testing mode; without
+       //     it they must give exactly the default times (see require_full_selection)
+    const vector<int> default_times(defaultInsertionTimes(source_time,sink_time));
+       // a repeated tag or a lone Min/Max would silently give the default set: abort instead
+       // (checked here for both selections of this <Computation>)
+    check_selection_tags(*it,"InsertionTimes","InsertionTimeMin","InsertionTimeMax",
+                         "LAPH_GENER_PERAMBULATORS");
+    check_selection_tags(*it,"SourceLaphEigvecIndices","SourceLaphEigvecIndexMin",
+                         "SourceLaphEigvecIndexMax","LAPH_GENER_PERAMBULATORS");
     set<int> instimes;
     if (xml_tag_count(*it,"InsertionTimes")==1){
        vector<int> tins;
@@ -2200,11 +2386,22 @@ void GenPerambulatorHandler::setComputationSet(const XMLHandler& xmlin)
        for (int t=tmin;t<=tmax;++t){
           instimes.insert(t);}}
     else{
-       errorLaph("Each <Computation> needs <InsertionTimes> or <InsertionTimeMin>/<InsertionTimeMax>");}
+          // default: all the times between source and sink (no selection tag at all:
+          // a lone Min or Max tag was rejected by check_selection_tags above)
+       instimes.insert(default_times.begin(),default_times.end());}
     if (instimes.empty()){
        errorLaph("Empty insertion times set");}
+       // a subset (or other times) needs testing mode; instimes is a sorted std::set, so
+       // comparing it, as a vector, with the (sorted) default list checks equality of the sets
+    require_full_selection(vector<int>(instimes.begin(),instimes.end())==default_times,testing_mode,
+                           "insertion times",
+                           make_strf("%d times selected, the default is %d..%d (%d times) for source time %d, sink time %d",
+                                     int(instimes.size()),default_times.front(),default_times.back(),
+                                     int(default_times.size()),source_time,sink_time),
+                           "LAPH_GENER_PERAMBULATORS");
 
-       // source laph eigvec indices (same as for the ordinary perambulators)
+       // source laph eigvec indices (same as for the ordinary perambulators):
+       // DEFAULT all nev; a subset only in testing mode
     set<int> srcev_indices;
     if (xml_tag_count(*it,"SourceLaphEigvecIndices")==1){
        vector<int> srcev_inds;
@@ -2223,30 +2420,71 @@ void GenPerambulatorHandler::setComputationSet(const XMLHandler& xmlin)
        for (int ev=sevmin;ev<=sevmax;++ev){
           srcev_indices.insert(ev);}}
     else{
+          // default: all the source LapH eigenvectors (no selection tag at all, see
+          // check_selection_tags above)
        for (int ev=0;ev<int(nEigs);++ev){
           srcev_indices.insert(ev);}}
     if (srcev_indices.empty()){
        errorLaph("Empty src laph eigvec indices set");}
+       // indices are unique and in [0,nEigs-1]: full set <=> nEigs elements
+    require_full_selection(srcev_indices.size()==size_t(nEigs),testing_mode,
+                           "source LapH eigenvectors",
+                           make_strf("%d of %d selected, source time %d, sink time %d",
+                                     int(srcev_indices.size()),int(nEigs),source_time,sink_time),
+                           "LAPH_GENER_PERAMBULATORS");
     genComps.computations.push_back(
           GenPerambComputation(source_time,sink_time,vector<int>(instimes.begin(),instimes.end()),
                                srcev_indices));}
+
+ // Group the computations by sink time, and collect the sink-leg insertion times //
+
+     // The sink leg (4*nev inversions from t_f) is cached for ONE sink time at a time, and a
+     // computation reuses it if the cache holds all its insertion times (sinkLegCached).
+     // With the default insertion times (all times between t_i and t_f), computations with
+     // the same t_f but different t_i have different time ranges, so two things are done:
+     //  (1) the list is sorted by sink time.  std::list::sort is a STABLE sort (computations
+     //      with equal sink time keep their input order), and takes a "less than" function,
+     //      here a lambda (an unnamed inline function).  Computations with the same t_f thus
+     //      become consecutive; the results do not depend on the order of the computations.
+     //  (2) for every sink time, the union of the insertion times of all its computations is
+     //      stored in sinkLegInsTimes; computeSinkLeg keeps exactly these slices, so the
+     //      sink leg is inverted once for all the computations with that sink time.  For the
+     //      default ranges with t_i <= t_f all ranges end at t_f, so the union is simply the
+     //      widest range (no extra memory compared with the widest computation alone).
+     //      Memory caveats (the amount is printed below for every sink time): if some
+     //      computations have t_i < t_f and others t_i > t_f with the same t_f, the union
+     //      spans both sides; the union also includes computations already complete on
+     //      file.  Computations put in separate <Task>s do not share the sink leg (each
+     //      task has its own handler), which is the way to trade inversions for memory.
+ genComps.computations.sort([](const GenPerambComputation& a, const GenPerambComputation& b)
+                            {return a.snk_time<b.snk_time;});
+ sinkLegInsTimes.clear();
+ {map<int,set<int>> unions;   // sink time -> set of insertion times (std::set: sorted, unique)
+ for (list<GenPerambComputation>::const_iterator it=genComps.computations.begin();
+      it!=genComps.computations.end();++it){
+    unions[it->snk_time].insert(it->ins_times.begin(),it->ins_times.end());}
+ for (map<int,set<int>>::const_iterator ut=unions.begin();ut!=unions.end();++ut){
+    sinkLegInsTimes[ut->first]=vector<int>(ut->second.begin(),ut->second.end());}}
 
  // Print computation info to stdout //
 
  double vol3=double(LayoutInfo::getLattExtents()[0])*double(LayoutInfo::getLattExtents()[1])
             *double(LayoutInfo::getLattExtents()[2]);
+ int nGammas=gammaNames.size();
  printLaph("\nLAPH_GENER_PERAMBULATORS computations:\n");
  printLaph(make_strf("  NumSinksBeforeProject = %d",genComps.nSinkLaphBatch));
  printLaph(make_strf(" NumSinksInProjectBatch = %d",genComps.nSinkQudaBatch));
  printLaph(make_strf("  NumEigsInProjectBatch = %d",genComps.nEigQudaBatch));
- printLaph(make_strf("    UseMultiSrcInverter = %s\n",multisrc_reply));
+ printLaph(make_strf("    UseMultiSrcInverter = %s",multisrc_reply));
+ printLaph(make_strf("            TestingMode = %s\n",
+           testing_mode?"yes (subsets of source eigvecs, insertion times and Dirac matrices allowed)":"no"));
  printLaph(" Ordinary perambulators are computed alongside: source time = <SourceTime> with the");
- printLaph(" requested source eigvecs (source leg), and source time = <SinkTime> with all eigvecs");
- printLaph(" (sink leg, whenever it is inverted).\n");
+ printLaph(" computed source eigvecs (source leg; all of them unless in testing mode), and source");
+ printLaph(" time = <SinkTime> with all eigvecs (sink leg, whenever it is inverted).\n");
  printLaph(" Inserted Dirac matrices (gamma index: name):");
  for (uint g=0;g<gammaNames.size();++g){
-    printLaph(make_strf("   %d: %s",g,gammaNames[g]));}
- printLaph(make_strf("\n Number of computations = %d",genComps.computations.size()));
+    printLaph(make_strf("   %d: %s",int(g),gammaNames[g]));}
+ printLaph(make_strf("\n Number of computations = %d (sorted by sink time)",int(genComps.computations.size())));
  int count=0;
  for (list<GenPerambComputation>::const_iterator it=genComps.computations.begin();
       it!=genComps.computations.end();count++,it++){
@@ -2257,9 +2495,25 @@ void GenPerambulatorHandler::setComputationSet(const XMLHandler& xmlin)
     xmlout.put_child("InsertionTimes",int_set_range_string(tins));
     xmlout.put_child("SourceLaphEigvecIndices",int_set_range_string(it->src_lapheigvec_indices));
     printLaph(make_strf("\nComputation %d:",count));
-    printLaph(make_strf("%s",xmlout.output()));
-    double sinkmem=16.0*12.0*vol3*double(it->ins_times.size())*double(Nspin*nEigs)/1.0e9;
-    printLaph(make_strf(" Sink-leg memory for this computation (summed over all ranks) = %g GB",sinkmem));}
+    printLaph(xmlout.output());   // printed directly: make_strf has a 1024-character limit
+       // size of the generalized perambulator of this computation: insertion times x Dirac
+       // matrices x sink eigvecs x source eigvecs x sink spins x source spins complex numbers
+       // (double: the count can exceed the int range for large nev)
+    double nnumbers=double(it->ins_times.size())*double(nGammas)*double(nEigs)
+                   *double(it->src_lapheigvec_indices.size())*double(Nspin)*double(Nspin);
+    printLaph(make_strf(" Generalized perambulator: %d ins. times x %d gammas x %d x %d eigvecs x 4 x 4 spins = %.0f complex numbers (%g GB)",
+              int(it->ins_times.size()),nGammas,int(nEigs),int(it->src_lapheigvec_indices.size()),
+              nnumbers,16.0*nnumbers/1.0e9));}
+
+     // host memory of the sink-leg cache: one L x (4 nev) complex<double> matrix per kept
+     // time slice, L = 12 * spatial volume (summed over all ranks; each rank stores only the
+     // slices it owns)
+ printLaph("\n Sink-leg time slices kept in memory, per sink time (union of the insertion times of its computations):");
+ for (map<int,vector<int>>::const_iterator st=sinkLegInsTimes.begin();st!=sinkLegInsTimes.end();++st){
+    double sinkmem=16.0*12.0*vol3*double(st->second.size())*double(Nspin*nEigs)/1.0e9;
+    set<int> tset(st->second.begin(),st->second.end());
+    printLaph(make_str("   sink time ",st->first,": ",int(st->second.size())," slices (",
+                       int_set_range_string(tset),"), memory summed over all ranks = ",sinkmem," GB"));}
  printLaph("\n");
 }
 
@@ -2503,7 +2757,7 @@ bool GenPerambulatorHandler::setUpPreconditioning(QudaInvertParam& invParam)
     //  Generalized perambulator computation: for each computation (t_i, t_f,
     //  insertion times, source eigvec set) do the sink-leg inversions from t_f
     //  (if needed), the source-leg inversions from t_i, and the contractions
-    //  on the insertion time slices for all requested Dirac matrices.
+    //  on the insertion time slices for all the Dirac matrices (all 16 by default).
 
 
 //executes the full generalized perambulator computation for all entries in the computation set;
@@ -2817,7 +3071,7 @@ void GenPerambulatorHandler::computeSinkLeg(int snk_time, const vector<int>& ins
 
 
     //  do the source-leg inversions for one computation (all source spins,
-    //  requested source eigvec indices), contract with the sink leg and write
+    //  source eigvec indices, all by default), contract with the sink leg and write
     //  the generalized perambulators; project the same solutions onto the LapH
     //  eigenvectors and write the ordinary perambulators (source time t_i)
 
@@ -2885,9 +3139,15 @@ void GenPerambulatorHandler::computeGenPerambulators(const GenPerambComputation&
 
        // the sink leg is computed only when (and if) generalized records are needed;
        // it is done BEFORE the check (b) below because, if t_i == t_f, the sink leg
-       // itself writes the ordinary perambulators of this source (source time t_f)
+       // itself writes the ordinary perambulators of this source (source time t_f).
+       // It keeps the time slices of ALL computations with this sink time (union set up
+       // in setComputationSet), so that the following computations with the same sink
+       // time find it in the cache; if that union is missing (it should not be), only the
+       // times of this computation are kept.
     if ((genNeeded)&&(!sinkLegCached(comp.snk_time,comp.ins_times))){
-       computeSinkLeg(comp.snk_time,comp.ins_times,evList,extra_soln_check,report_gflops,
+       map<int,vector<int>>::const_iterator su=sinkLegInsTimes.find(comp.snk_time);
+       const vector<int>& legtimes=(su!=sinkLegInsTimes.end())?(su->second):(comp.ins_times);
+       computeSinkLeg(comp.snk_time,legtimes,evList,extra_soln_check,report_gflops,
                       print_coeffs,timers);}
 
        // (b) ordinary perambulators of the same source (t_i, srcspin, srcev_ind)

@@ -144,6 +144,10 @@
      </ComputationSet>
      <Verbosity>low</Verbosity> 
      <PrintCoefficients/> 
+     <!-- the computations above select SUBSETS of source eigvecs (a short test run): this is
+          allowed only in testing mode.  Remove this tag and the SourceLaphEigvec tags to compute
+          all eigvecs (the default, needed for production) -->
+     <TestingMode>true</TestingMode>
   </Task> 
 
   <Task>
@@ -222,6 +226,7 @@
      </ComputationSet>
      <Verbosity>none</Verbosity>  <!-- to override the default verbosity -->
      <PrintCoefficients/>         <!-- optional -->
+     <TestingMode>true</TestingMode>  <!-- subsets of source eigvecs above: testing mode only -->
   </Task> 
 
 </QudaLaph>
