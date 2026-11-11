@@ -1,0 +1,236 @@
+NOTE: reusing the LapH eigenvectors across jobs, and three proposed improvements (a), (b), (c)
+==============================================================================================
+
+Written 2026-11-11 against commit 5a27c74 (5a27c74991aba07e903bfa6eba5608b64f039868), branch
+private-work-gen-peramb, "Compute the full set of (generalized) perambulators by default; subsets
+only in testing mode".  All file:line references below are for that commit.  If the code has
+moved, look them up with  git show 5a27c74:source/<file>.
+
+STATUS: proposals only.  Nothing in this note is implemented.  The code at 5a27c74 already
+supports reuse across jobs (section 1).  The proposals make it robust and the input simpler.
+
+
+1. How reuse works at commit 5a27c74 (no code change needed)
+---------------------------------------------------------
+
+Where the eigenvectors live:
+  - SMEAR_QUARK_FIELD computes them (QUDA Lanczos) and stores them in HostGlobal
+    (quark_smearing_handler.cc:280).  It writes them to disk ONLY if <SmearedQuarkFileStub> is
+    set: one file per eigenvector, <stub>_level.0 ... <stub>_level.(nev-1), each holding all time
+    slices (quark_smearing_handler.cc:336-347).
+  - HostGlobal is a set of static variables (quda_laph.cc:229-234).  It survives from one <Task>
+    to the next within one run, and is lost when the process ends.
+  - LAPH_QUARK_PERAMBULATORS and LAPH_GENER_PERAMBULATORS never compute eigenvectors.  They create
+    a read-mode QuarkSmearingHandler with their own optional <SmearedQuarkFileStub>
+    (perambulator_handler.cc:241-249, 2152-2160) and call queryLaphEigenvectors()
+    (perambulator_handler.cc:805-816, 2817-2828).  The lookup order is
+    (quark_smearing_handler.cc:548-591):
+        1. HostGlobal, if its gauge and quark-smearing infos match;
+        2. the <stub>_level.* files, if the task has a stub;
+        3. otherwise abort: "Could not load the LapH eigenvectors".
+
+Recipe: use the same three-task input for every job (fill it in from a template, e.g. with
+envsubst, so that a new config or source time means changing one variable):
+    SMEAR_GAUGE_FIELD
+    SMEAR_QUARK_FIELD         with <SmearedQuarkFileStub>S</SmearedQuarkFileStub>
+    LAPH_GENER_PERAMBULATORS  with the SAME <SmearedQuarkFileStub>S</SmearedQuarkFileStub>
+                              inside <QuarkPerambulatorInfo>
+S must contain the config number (and preferably sigma and nev), e.g.
+    /scratch/.../eigvecs/${CFG}_s0.077_Nev768/lapheig_${CFG}
+because the config is NOT checked when the files are read (see (b)).
+
+What happens:
+                              first job on a config         later job, same config
+    SMEAR_GAUGE_FIELD         load + stout smear            load + smear (not needed, cheap)
+    SMEAR_QUARK_FIELD         eigensolve, write files,      a _level file exists -> returns at
+                              keep in HostGlobal            quark_smearing_handler.cc:232-239
+    LAPH_GENER_PERAMBULATORS  uses HostGlobal               reads the files via its own stub
+
+SMEAR_GAUGE_FIELD is only needed when the eigenvectors are computed, but the input cannot know in
+advance, so it stays in the template.
+
+Conditions for the reuse to work:
+  - <QuarkLaphSmearingInfo> identical to the one used for the files: LaphSigmaCutoff AND
+    NumberLaphEigvecs.  In read mode the header check uses the exact QuarkSmearingInfo::checkEqual
+    (quark_smearing_handler.cc:619-622, field_smearing_info.cc:142-149).
+  - <GluonStoutSmearingInfo> identical (quark_smearing_handler.cc:616-617).
+  - The file set is complete (see (a)).
+  - The perambulator task has the stub.  If SMEAR_QUARK_FIELD skipped, nothing is in HostGlobal.
+
+Perambulator records are reused in the same way.  With the same output FileNameStub, records
+already on file are skipped unless <FileMode>overwrite</FileMode> is set
+(perambulator_handler.cc:3131-3158 for the generalized task, 959-971 for the ordinary one).  One
+input per config with <Computation> blocks appended over time therefore works.
+
+
+2. Proposal (a): three-way check in SMEAR_QUARK_FIELD instead of "any file exists"
+--------------------------------------------------------------------------------
+
+Where: QuarkSmearingHandler::computeLaphEigenvectors, quark_smearing_handler.cc:232-239
+(doc comment at :212-217 and quark_smearing_handler.h:270-275).
+
+Problems now:
+  - It returns if ANY <stub>_level.v exists.  A set left incomplete by a killed job counts as done.
+    Every later job then skips the eigensolve and aborts in the perambulator task, with
+    "DataGetHandlerMF could not find requested file key".  The fix is a manual rm.
+  - In the skip case nothing is put in HostGlobal, so the perambulator task must have its own stub.
+  - In the skip case the smeared gauge field (from SMEAR_GAUGE_FIELD) stays in HostGlobal host
+    memory for the whole perambulator task.  The compute path frees it at :349.
+  - With an empty stub the check looks for "_level.v" in the working directory (:233-236).
+
+Proposal:
+  1. all nev files present and valid -> print "reusing eigenvectors from <stub>", READ them into
+     HostGlobal, free the smeared gauge (GB::clearSmearedGaugeConfigData()), return;
+  2. some present but not all, or invalid -> errorLaph with the list of missing/bad levels and
+     "remove <stub>_level.* and resubmit";
+  3. none present -> compute as now.
+  Do the check only if the stub is non-empty.
+
+After (a), the eigenvectors are always in HostGlobal after SMEAR_QUARK_FIELD, whether computed or
+read.  The perambulator tasks then don't need their own stub when SMEAR_QUARK_FIELD comes before
+them.  Keep the stub supported for inputs without SMEAR_QUARK_FIELD.
+
+Implementation notes:
+  - "Valid" cannot be checked without risking an abort by opening the records.  IOMap writes its
+    key map only when the file is closed or flushed (IOMap::close, io_map.h:565-572, map written
+    at :568), so a file killed mid-write cannot be opened.  Errors in IOFMHandler / DataGetHandlerMF are fatal
+    (io_fm_handler.h:73-75; DataGetHandlerMF::fail -> errorLaph, data_io_handler.h:492-534).
+    Recommended: a completion marker.  After the write loop (:343-347), the primary rank writes
+    <stub>_level.complete (a small text file with the info XML).  The set is complete when the
+    marker exists, all nev files exist, and every header matches.  Headers can be checked
+    without aborting with IOMap::peekHeader + checkHeader, as in the DataGetHandlerMF constructor
+    (data_io_handler.h:411-427).
+  - Sets written before the marker existed: accept "all nev files present + headers match" (and
+    optionally write the marker then).  Levels are written and closed one at a time (:343-347),
+    so only the last one (nev-1) can be truncated.  If it is, the later read aborts loudly; it
+    never silently returns bad data.
+  - Don't auto-delete a partial set; abort with a clear message.  Recomputing on top of a partial
+    set would fail anyway.  DataPutHandlerMF takes the first free file suffix
+    (filelist_info.cc:106-113, data_io_handler.h:925-944), and writeHeader requires
+    suffix == level (quark_smearing_handler.cc:595-599).
+  - Reading: loadLaphEigenvectors requires read mode (:569-570), and the quark-smearing header
+    check runs only in read mode (:619-622).  The handler in computeLaphEigenvectors is in write
+    mode, so use a temporary reader:
+        QuarkSmearingHandler reader(*gSmearPtr,*uPtr,*qSmearPtr,smearedQuarkFileStub,true);
+        reader.queryLaphEigenvectors();
+  - While there: the try/catch in loadLaphEigenvectors (:578-589) is never reached, because
+    DataGetHandlerMF aborts through errorLaph instead of throwing.  The message
+    "unable to read Laph eigenvectors from file(s)" is never printed.
+
+
+3. Proposal (b): re-enable the gauge-configuration check on the eigenvector file headers
+--------------------------------------------------------------------------------------
+
+Where: QuarkSmearingHandler::checkHeader, quark_smearing_handler.cc:609-634.  Lines 614-615 are
+commented out:
+    //GaugeConfigurationInfo gauge_check(xmlr);   //  TO MATCH USQCD CHANGE LATER!!
+    //uPtr->checkEqual(gauge_check);
+
+Problem: only the gluon and quark smearing parameters are compared.  A stub pointing to another
+config's eigenvectors (e.g. one template variable not updated) is accepted silently, and the
+perambulators come out wrong with no error.
+
+Why re-enabling is safe for files written by quda_laph:
+  - writeHeader (:595-606) writes the full GaugeConfigurationInfo through output()
+    (gauge_configuration_info.cc:113-125), and the XML constructor reads it back
+    (gauge_configuration_info.cc:21-43).
+  - GaugeConfigurationInfo::operator== (gauge_configuration_info.cc:94-100) compares ensemble name,
+    config type, config number, Markov chain number, anisotropy and fermion time BC.  It does NOT
+    compare FileName or FileFormat, so moving or renaming the config files does not break it.
+  - GluonSmearingHandler::checkHeader already does this check for smeared-gauge files
+    (gluon_smearing_handler.cc:275-284).
+
+USQCD caveat: the comment suggests the check was disabled to read eigenvector files from the USQCD
+(chroma_laph) code, whose header differs.  Proposed compromise:
+  - exactly one <GaugeConfigurationInfo> in the header and it parses -> compare; mismatch -> false;
+  - absent or unparsable -> print a warning ("gauge config not verified") and continue.
+
+(b) is also what makes the validity check in (a) meaningful.
+
+
+4. Proposal (c): SMEAR_QUARK_FIELD computes the smeared gauge field itself when needed
+------------------------------------------------------------------------------------
+
+Where: quark_smearing_handler.cc:253-266.  The GluonSmearingHandler there is read-only (constructor
+default readmode=true, gluon_smearing_handler.h:77-80).  querySmearedGaugeField() only looks in
+HostGlobal or in <SmearedGaugeFileName> (gluon_smearing_handler.cc:219-253).  Otherwise it hits
+errorLaph("Unable to get the smeared gauge field") at :262-263.  That is why SMEAR_GAUGE_FIELD
+must precede SMEAR_QUARK_FIELD at 5a27c74.
+
+Proposal: once (a) has decided that a computation is needed:
+    if (!gHandler.querySmearedGaugeField()){              // not in HostGlobal, not on file
+       GluonSmearingHandler gcomp(*gSmearPtr,*uPtr,"",false);   // write mode, no output file
+       gcomp.computeSmearedGaugeField();}                 // -> HostGlobal
+    gHandler.copyDataToDevice();                           // existing line :264
+computeSmearedGaugeField puts the field in HostGlobal (gluon_smearing_handler.cc:186-190) and
+removes it from the device (:205).  The read-mode gHandler then copies it back to the device as
+now.
+
+Pitfall: don't give the write-mode handler a file name that already exists.
+computeSmearedGaugeField returns early WITHOUT loading anything if the output file exists
+(gluon_smearing_handler.cc:143-146).  Try read mode first (it loads from the file); compute only
+if that fails.
+
+Result: SMEAR_GAUGE_FIELD becomes optional, and the stout smearing runs only when an eigensolve
+does.  With (a)+(c) the template is two tasks:
+    SMEAR_QUARK_FIELD (with stub)  +  LAPH_GENER_PERAMBULATORS.
+
+
+5. Documentation to update when (a)/(b)/(c) are implemented
+---------------------------------------------------------
+
+  - tasks.h:49-96          doSmearQuarkField doc (stub behaviour, reuse, SMEAR_GAUGE_FIELD optional)
+  - tasks.h:109-111        LAPH_QUARK_PERAMBULATORS: stub optional after SMEAR_QUARK_FIELD
+  - tasks.h:197-198        LAPH_GENER_PERAMBULATORS: same
+  - task_smear_quark_field.cc:10-67      task header comment (lines 49-59 in particular)
+  - quark_smearing_handler.cc:212-217    computeLaphEigenvectors comment
+  - quark_smearing_handler.h:13-76, 270-275   class doc and computeLaphEigenvectors doc
+  - task_quark_perambulators.cc:151-153, ~316, 384   stub comments of the two perambulator tasks
+  - aux/input_*.xml        the stub is commented out or absent in all samples; add a reuse example
+  - this note              mark what was done, with the commit hash
+
+
+6. Related points (not part of a/b/c, for later)
+----------------------------------------------
+
+  - host_global.h:315-319: theLaphEigvecsAreSet checks the gauge info twice and never checks the
+    gluon smearing.  Harmless: the following getLaphEigvecs (:229-240) checks it and throws.
+  - Subsets of eigenvectors: you cannot compute nev = 768 once and reuse only the first m < nev,
+    because the read-mode header check is exact.  A relaxed QuarkSmearingInfo::checkOK
+    (field_smearing_info.cc:159-165, stored nev >= requested) exists but is unused.  Supporting it
+    would mean using checkOK in checkHeader (:619-620) and reading only levels 0..m-1.  Note that
+    the HostGlobal key would then be the requested info, not the stored one.
+  - Concurrency: two jobs on the same config that start before the eigenvectors exist will both
+    compute and both write the same files.  Two jobs writing the same output FileNameStub at the
+    same time collide on file suffixes ("file collision", data_io_handler.h:961-966).
+    Workaround: chain the jobs for a new config (SLURM --dependency=afterok:<id>), and give truly
+    simultaneous jobs separate output stubs.  There is no merge/check task for
+    generalized-perambulator files yet (tasks.h:219).  A code fix would need a lock file created
+    exclusively by the primary rank.
+  - Fixed cost even when everything is already on file: the gauge load, clover term, multigrid
+    setup and eigenvector read in computeGenPerambulators (perambulator_handler.cc:2789-2837)
+    happen before the per-source skip check (:3131-3158).  Possible improvement: scan for missing
+    records first and return early if there are none.
+  - Disk size per config: T*L^3 * 3 colours * (16 B double | 8 B single) * nev.
+        E250 (96^3 x 192, nev 768, double):  ~8.2 GB per eigenvector, ~6.3 TB per config
+        A653 (24^3 x 48,  nev 32,  double):  ~1 GB per config
+    On large ensembles, reuse trades disk quota and read time against GPU time.  The host
+    precision is global (<QudaInfo><CPUPrecision>), so single-precision storage would also
+    change every other host field.
+
+
+7. How to test an implementation
+--------------------------------
+
+  Locally (no GPU): g++ -fsyntax-only against the QUDA headers, compared with a clean export of
+  5a27c74; see the local verification recipe.
+  On the cluster, small lattice (A653, nev 32):
+    1. job 1, new config: eigensolve runs, files plus marker are written, perambulators computed;
+    2. job 2, same input with another source time: no eigensolve, eigenvectors read, and the log
+       shows the reuse; check that the eigenvectors and the overlapping perambulator records are
+       identical to job 1;
+    3. kill a job during the eigenvector write, resubmit: (a) must stop with the clear
+       "incomplete set" message;
+    4. change ConfigNumber but keep the stub: (b) must reject the files;
+    5. (c): run without SMEAR_GAUGE_FIELD on a new config, and again on an existing one (no
+       smearing must run).
