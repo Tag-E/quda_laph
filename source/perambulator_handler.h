@@ -57,6 +57,14 @@ namespace LaphEnv {
 // *             ...                                               *
 // *             stub.N                                            *
 // *     The files included are specified in a FileListInfo.       *
+// *     The suffix N carries no meaning: the FileKey of a         *
+// *     file is read from its header (see below).  A key not      *
+// *     yet on file gets a new file with the first free           *
+// *     suffix, so runs done one after another with the same      *
+// *     stub and different source times never overwrite or        *
+// *     skip each other.  Jobs running at the SAME TIME must      *
+// *     use different stubs.  See the repository note             *
+// *     note_file_naming_multiple_runs.txt.                       *
 // *                                                               *
 // *   - The header info in each file has a common part and a      *
 // *     part that is specific to that one file:                   *
@@ -410,10 +418,17 @@ class PerambulatorHandler
    //if the class is initialised, writes the FileMap to `xmlout`
    void getFileMap(XMLHandler& xmlout) const;
 
-   //prints the suffix map to stdout
+   //prints the suffix map (suffix N of file stub.N -> FileKey (source time, source spin)) to stdout,
+   //on the primary rank only.  It lists the files found on disk when the handler was created plus,
+   //in Compute/Merge mode, the files created since (new file keys get a new file during the run).
+   //It only reads the data handler's in-memory file map: no file access, no MPI communication,
+   //so it is cheap enough to call before and after a computation (the tasks do so).
+   //CAUTION (existing behaviour): do not call it in Check mode; getSuffixMap() then uses the
+   //put handler DHputPtr, which is only created in Compute and Merge mode (null pointer)
    void outputSuffixMap();
 
-   //returns the suffix map of type <int, FileKey>
+   //returns the suffix map of type <int, FileKey> (in-memory, see outputSuffixMap);
+   //uses DHgetPtr in ReadOnly mode and DHputPtr otherwise (so not usable in Check mode)
    std::map<int,FileKey> getSuffixMap() const;
 
    //writes the suffix map to `xmlout`
@@ -869,6 +884,12 @@ class PerambulatorHandler
 // *     from the ordinary perambulator files: the file ID differs).                    *
 // *   - one file per GenFileKey = (source time t_i, sink time t_f, source spin b);     *
 // *     the key is stored in the XML header, NOT in the suffix.                        *
+// *     The suffix carries no meaning: when a handler is created, it reads the         *
+// *     headers of all existing files of the stub, and a key not yet on file gets      *
+// *     a new file with the first free suffix.  So runs done one after another with    *
+// *     the same stubs and different (t_i, t_f) never overwrite or skip each other;    *
+// *     jobs running at the SAME TIME must use different stubs (see the repository     *
+// *     note note_file_naming_multiple_runs.txt).                                      *
 // *   - XML header:                                                                    *
 // *        <GenPerambulatorHandlerDataFile>                                            *
 // *           <GaugeConfigurationInfo>, <GluonStoutSmearingInfo>,                      *
@@ -1311,10 +1332,14 @@ class GenPerambulatorHandler
    //if the class is initialised, writes the FileMap to `xmlout`
    void getFileMap(XMLHandler& xmlout) const;
 
-   //prints the suffix map to stdout
+   //prints the suffix map (suffix N of file stub.N -> GenFileKey (t_i, t_f, source spin)) to stdout,
+   //on the primary rank only.  It lists the files found on disk when the handler was created plus,
+   //in Compute mode, the files created since (new file keys get a new file during the run).
+   //It only reads the data handler's in-memory file map: no file access, no MPI communication,
+   //so it is cheap enough to call before and after a computation (the task does so)
    void outputSuffixMap();
 
-   //returns the suffix map of type <int, GenFileKey>
+   //returns the suffix map of type <int, GenFileKey> (in-memory, see outputSuffixMap)
    std::map<int,GenFileKey> getSuffixMap() const;
 
    //writes the suffix map to `xmlout`
@@ -1359,7 +1384,8 @@ class GenPerambulatorHandler
    const FileListInfo& getPerambulatorFileListInfo() const;
 
    //prints the suffix map (suffix -> source time, source spin) of the ordinary perambulator files to stdout;
-   //throws an error if setPerambulatorFileList was not called
+   //like outputSuffixMap() it only reads an in-memory map (files found at setPerambulatorFileList plus
+   //those created since), so it is cheap; throws an error if setPerambulatorFileList was not called
    void outputPerambulatorSuffixMap();
 
         // compute generalized perambulators

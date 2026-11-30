@@ -174,6 +174,17 @@ static void print_testing_mode_banner(const string& taskname, const string& what
 // *   indices) can be combined into a single file set for subsequent reading to compute   *
 // *   correlators with the LAPH_MERGE_PERAMBULATORS task.                                 *
 // *                                                                                       *
+// *   FILE NAMES AND REPEATED RUNS.  The files are FileNameStub.N, N = MinFileNumber ..   *
+// *   MaxFileNumber; N says nothing about the content.  The source time and source spin   *
+// *   of a file (its FileKey) are in its XML header.  When the task starts, it reads the  *
+// *   headers of all existing files of the stub; a FileKey not yet on file gets a new     *
+// *   file with the first free suffix N.  Hence runs done ONE AFTER ANOTHER with the same *
+// *   stub (e.g. one source time per run) never overwrite or skip each other's data.      *
+// *   Two jobs running AT THE SAME TIME must NOT share a FileNameStub (suffix race,       *
+// *   duplicated FileKeys): give each job its own stub.  The suffix map (suffix -> source *
+// *   time, source spin) is printed before and after the computation; the second print    *
+// *   also lists the files created by this run.  See note_file_naming_multiple_runs.txt.  *
+// *                                                                                       *
 // *****************************************************************************************
 
 
@@ -254,6 +265,10 @@ void doLaphQuarkPerambulators(XMLHandler& xmltask)
 
  Q.setInverter(invinfo);
  printLaph("Inverter initialized in PerambulatorHandler");
+    // suffix map = which file FileNameStub.N holds which FileKey (source time, source
+    // spin).  At this point it lists only the files that were already on disk when the
+    // handler was created (their headers are read by the constructor).
+ printLaph("\nSuffix map BEFORE the computation (files already on disk):");
  Q.outputSuffixMap();
 
      // now do the computations!
@@ -263,6 +278,19 @@ void doLaphQuarkPerambulators(XMLHandler& xmltask)
  // stop timer and report total time + success to stdout //
 
  outer.stop();
+
+    // Print the suffix map again.  A FileKey that was not on file gets a NEW file during
+    // computePerambulators (first free suffix N), and the output handler adds it to its
+    // in-memory file map.  This second print is therefore the only place in the log that
+    // says which suffix N holds the source times computed by this run (the file name
+    // itself does not contain the source time).  Cost: outputSuffixMap() only loops over
+    // that in-memory std::map (at most MaxFileNumber-MinFileNumber+1 entries) and prints on
+    // the primary rank; no file is opened and no MPI communication is done, so the run
+    // time is unaffected.  It is printed after outer.stop(), so the reported total time
+    // is that of the computation alone.
+ printLaph("\nSuffix map AFTER the computation (includes the files created by this run):");
+ Q.outputSuffixMap();
+
  printLaph(make_strf("LAPH_PERAMBULATORS: total time = %g secs",
            outer.getTimeInSeconds()));
  printLaph("LAPH_PERAMBULATORS: ran successfully\n"); 
@@ -376,6 +404,19 @@ void doLaphQuarkPerambulators(XMLHandler& xmltask)
 // *      the union of their insertion times)                                              *
 // *    - generalized perambulator files written with another list of Dirac matrices       *
 // *      (e.g. an older 3-matrix test list) do not match: use a new <FileNameStub>        *
+// *    - file names and repeated runs: the files are FileNameStub.N; the suffix N says    *
+// *      nothing about the content.  The key of a file, (t_i, t_f, source spin) for the   *
+// *      generalized and (t0, source spin) for the ordinary perambulators, is in its XML  *
+// *      header.  At start the headers of all existing files are read, and a key not yet  *
+// *      on file gets a new file with the first free suffix.  Hence runs done ONE AFTER   *
+// *      ANOTHER with the same stubs and different (t_i, t_f) never overwrite or skip     *
+// *      each other's data (only the ordinary perambulators of a t0 already on file are   *
+// *      not rewritten: they are the same data).  Two jobs running AT THE SAME TIME must  *
+// *      NOT share a FileNameStub (suffix race; a common t0 would give two files with the *
+// *      same key): give each job its own pair of stubs, e.g. with t_i and t_f in them.   *
+// *      Both suffix maps are printed before and after the computation (the second print  *
+// *      also lists the files created by this run).                                       *
+// *      See note_file_naming_multiple_runs.txt.                                          *
 // *****************************************************************************************
 
 //reads GaugeConfigurationInfo, GluonSmearingInfo, QuarkSmearingInfo, QuarkActionInfo, the two FileListInfos (generalized
@@ -487,6 +528,11 @@ void doLaphGenerPerambulators(XMLHandler& xmltask)
 
  Q.setInverter(invinfo);
  printLaph("Inverter initialized in GenPerambulatorHandler");
+    // suffix maps = which file FileNameStub.N holds which file key: (t_i, t_f, source
+    // spin) for the generalized and (t0, source spin) for the ordinary perambulators.
+    // At this point they list only the files that were already on disk when the
+    // output handlers were created (their headers are read by the constructors).
+ printLaph("\nSuffix maps BEFORE the computation (files already on disk):");
  Q.outputSuffixMap();               // generalized perambulator files
  Q.outputPerambulatorSuffixMap();   // ordinary perambulator files
 
@@ -497,6 +543,20 @@ void doLaphGenerPerambulators(XMLHandler& xmltask)
  // stop timer and report total time + success to stdout //
 
  outer.stop();
+
+    // Print both suffix maps again.  A file key that was not on file gets a NEW file
+    // during computeGenPerambulators (first free suffix N), and the output handler adds
+    // it to its in-memory file map.  This second print is therefore the only place in
+    // the log that says which suffix N holds the (t_i, t_f) and t0 computed by this run
+    // (the file names themselves do not contain the times).  Cost: each call only loops
+    // over that in-memory std::map (at most MaxFileNumber-MinFileNumber+1 entries) and
+    // prints on the primary rank; no file is opened and no MPI communication is done,
+    // so the run time is unaffected.  It is printed after outer.stop(), so the reported
+    // total time is that of the computation alone.
+ printLaph("\nSuffix maps AFTER the computation (include the files created by this run):");
+ Q.outputSuffixMap();               // generalized perambulator files
+ Q.outputPerambulatorSuffixMap();   // ordinary perambulator files
+
  printLaph(make_strf("LAPH_GENER_PERAMBULATORS: total time = %g secs",
            outer.getTimeInSeconds()));
  printLaph("LAPH_GENER_PERAMBULATORS: ran successfully\n");

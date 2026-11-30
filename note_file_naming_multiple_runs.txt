@@ -1,0 +1,259 @@
+NOTE: perambulator file names, repeated runs in the same folder, and the suffix map in the log
+==============================================================================================
+
+Written 2026-11-30 against commit 280f363 (280f363111b094ca5b458096aebcbd085645bcbd), branch
+private-work-gen-peramb, plus the change described in section 8.  Line references to
+perambulator_handler.cc, data_io_handler.h, filelist_info.cc and io_map.h are valid for that
+commit (the change does not touch these files); references to task_quark_perambulators.cc are
+for the changed file.
+
+Contents
+  1. The concern
+  2. Short answer
+  3. How the files are named and found
+  4. Worked example: three runs one after another with the same stubs
+  5. When records ARE skipped or overwritten
+  6. What is NOT safe: two jobs at the same time on the same stub
+  7. Other limits
+  8. What was changed in the code (suffix map printed after the run)
+  9. Why the file names were not changed in the code
+ 10. Finding which file holds what, without the log
+
+
+1. The concern
+--------------
+The binary file names do not contain the source time (ordinary perambulators), nor the source
+and sink times (generalized perambulators).  The worry was that a second run in the same folder,
+e.g. with another sink time, would overwrite the first run's data, or would be skipped because
+the output "is already there".  The proposed fix was to put t_src (and t_sink) in the names.
+
+
+2. Short answer
+---------------
+For runs done ONE AFTER ANOTHER this does not happen, and no change of the file names is needed.
+Files are never found by their name.  The header of each file holds its key, i.e. which times
+and source spin it contains.  A key that is not yet on file always gets a NEW file.  This was
+checked in the code (section 3) and with a scratch program that uses the real I/O classes
+(section 4).
+
+What is really unsafe is running two jobs AT THE SAME TIME on the same file stubs (section 6).
+Time-tagged names in the code would not fully fix that either.  The fix is one stub pair per job,
+which the input already allows.
+
+So the file names were left as they are.  The log now also prints the suffix map AFTER the
+computation, so it tells which new file holds which times (section 8).  This costs nothing
+measurable.
+
+
+3. How the files are named and found
+------------------------------------
+A FileListInfo (FileNameStub, MinFileNumber, MaxFileNumber, FileMode) defines the files
+    stub.N,   N = MinFileNumber ... MaxFileNumber.
+The suffix N carries no meaning.  Each file starts with an XML header, which contains the common
+info (gauge configuration, gluon and quark smearing, quark action, number of spins; for the
+generalized perambulators also the list of inserted Dirac matrices) and the FILE KEY:
+    ordinary     (file ID Laph--QuarkPeramb):
+        <FileKey><SourceTime>t0</SourceTime><SourceSpin>b</SourceSpin></FileKey>
+        one file per (t0, b)
+    generalized  (file ID Laph--QuarkGenPeramb):
+        <FileKey><SourceTime>t_i</SourceTime><SinkTime>t_f</SinkTime><SourceSpin>b</SourceSpin></FileKey>
+        one file per (t_i, t_f, b)
+(GenFileKey compares all three numbers, perambulator_handler.cc:1849-1862.)
+
+When a compute task starts, the output handler DataPutHandlerMF is created
+(data_io_handler.h:874-917).  For every N in the range for which stub.N exists, it
+  - reads the header and checks the COMMON part only, not the times
+    (PerambulatorHandler::checkHeader, perambulator_handler.cc:685;
+     GenPerambulatorHandler::checkHeader, :2679).  A mismatch aborts the run;
+  - reads the file key and stores  key -> N  in an in-memory map (the "suffix map").
+
+When data for a key is to be written, open(key) (data_io_handler.h:925-944) does this:
+  - if the key is in the map: that file is opened for update;
+  - if not: FileListInfo::getFirstAvailableSuffix (filelist_info.cc:106-113) returns the first N
+    for which no file stub.N exists on disk.  A new file stub.N is created with the key in its
+    header, and key -> N is added to the map.
+
+The "already computed" checks are per record, inside the file of the right key:
+  - generalized records: perambulator_handler.cc:3115-3138 (file of (t_i, t_f, b));
+  - ordinary records in LAPH_GENER_PERAMBULATORS: perambulatorNeeded, :3355-3364 (file of (t0, b));
+  - ordinary records in LAPH_QUARK_PERAMBULATORS: :950-971 (file of (t0, b)).
+A file that belongs to another (t_i, t_f) is never looked at for that decision.
+
+
+4. Worked example: three runs one after another with the same stubs
+-------------------------------------------------------------------
+Same input each time except <SourceTime>/<SinkTime>, protect mode.  The exact suffixes depend
+on the order in which the files are created; the log tells them (section 8).
+
+  run A: t_i = 0,  t_f = 12
+    generalized: keys (0,12,b) new  -> 4 new files, e.g. gen.0-3
+    ordinary:    keys (12,b) (sink leg) and (0,b) (source leg) new -> 8 new files, e.g. peramb.0-7
+
+  run B: t_i = 0,  t_f = 20
+    generalized: keys (0,20,b) not on file -> 4 NEW files gen.4-7, everything computed
+                 (sink leg from t_f = 20 and source leg from t_i = 0 are inverted).
+    ordinary:    (20,b) new -> peramb.8-11.
+                 (0,b) is already complete -> not rewritten.  This is correct: tau(t',t0)
+                 does not depend on the other time of the computation.  The log says
+                   " ordinary perambulators of this source already done: inverting for the
+                     generalized perambulators only"
+                 This is NOT a skip of the run: the inversion is done and the generalized
+                 records are written.
+
+  run C: t_i = 12, t_f = 24
+    generalized: keys (12,24,b) new -> gen.8-11.
+    ordinary:    (12,b) is on file already (sink leg of run A) -> not rewritten;
+                 (24,b) new -> peramb.12-15.
+
+  run A again (same input): every record is on file -> "warning: these generalized and ordinary
+    perambulators already computed... skip re-computing".  This is the restart feature (e.g.
+    after a job time limit).  No inversion is done, not even the sink leg.
+
+Scratch test (not in the repository).  A small program linked the real DataPutHandlerMF,
+DataGetHandlerMF, IOMap, IOFMHandler and FileListInfo with a toy handler whose file key has the
+same fields as GenFileKey.  It wrote run A, then run B, then run A again, all on one stub:
+    run (t_i=0,t_f=12): written 20, skipped 0     -> suffixes 0-3
+    run (t_i=0,t_f=20): written 20, skipped 0     -> suffixes 4-7 (new files)
+    run (t_i=0,t_f=12): written 0,  skipped 20    (restart: all on file)
+    read-back of all 40 records: all values correct (nothing overwritten)
+(It was built with -O2, like a production build.  At -O0 the read-back crashes in
+IOFMHandler::read(std::vector<T>&), io_fm_handler.h:853: "BasicType dummy(input[0])" copies
+element 0 of a still empty vector.  This is a pre-existing bug in the I/O layer, harmless when
+optimized, and unrelated to file naming.)
+
+
+5. When records ARE skipped or overwritten
+------------------------------------------
+  - Same file key AND same record key already on file, protect mode (default): skipped.  This
+    includes a second run with the same (t_i, t_f), i.e. a restart.
+  - <FileMode>overwrite</FileMode> in the <FileListInfo>: records are recomputed and rewritten
+    (the ordinary ones at most once per run).
+  - Testing mode only: a generalized file that an earlier run filled only partly, with another
+    selection (e.g. fewer insertion times or other source eigvecs).  The source is redone, and
+    rewriting a record that is already there aborts in protect mode (io_map.h:716-717).  This is a
+    known open issue.  For such tests use a new stub or overwrite mode.
+  - Common header mismatch: if any existing file in the stub range has another gauge
+    configuration, smearing, quark action or (generalized) list of Dirac matrices, the run aborts
+    at the start.  Nothing is overwritten.
+
+
+6. What is NOT safe: two jobs at the same time on the same stub
+-------------------------------------------------------------
+Each job builds its key -> N map ONCE, at task start, from the files on disk at that moment.
+It does not see files that another job creates later.  Two problems follow.
+
+  (a) Suffix race.  Both jobs look for the first free N at nearly the same time and pick the
+      same one.  The second job then either aborts with "file collision: another process has
+      created a file" (data_io_handler.h:964-966), or, if both check before either file exists,
+      both write the same file (IOMap::openNew is called with fail_if_exists=false, :971).
+
+  (b) A t0 shared by the two jobs, e.g. (0,12) and (0,20) both write the ordinary
+      perambulators of t0 = 0, and (0,12) and (12,24) both write those of t0 = 12.
+        - If the file of (t0,b) did not exist when the second job started, each job creates
+          its own.  Now two files carry the same key.  From then on EVERY handler on this stub
+          (a later compute run, LAPH_CHECK_PERAMBULATORS, LAPH_MERGE_PERAMBULATORS, readers)
+          aborts at start with "duplicate keys in fileMap ... too confusing to continue"
+          (data_io_handler.h:909 for writing, :435 for reading).  It has to be fixed by hand.
+        - If it existed, both jobs update the same file at the same time.  Each keeps its own
+          record map in memory and writes it at every flush, so records of one job are lost or
+          the file is corrupted.
+      Time-tagged file names inside the code would not fix (b): both jobs would still write the
+      same t0 file.
+
+Recipe for simultaneous jobs: give EACH job its own pair of stubs, e.g. built from the same
+template variables as the times (envsubst or similar):
+    <FileNameStub>/path/quark_gen_perambs_ti${TI}_tf${TF}</FileNameStub>      (generalized)
+    <FileNameStub>/path/quark_perambs_ti${TI}_tf${TF}</FileNameStub>          (ordinary)
+    ...
+    <SourceTime>${TI}</SourceTime>  <SinkTime>${TF}</SinkTime>
+Then no two jobs ever touch the same file.  Cost: the ordinary perambulators of a t0 used by
+several jobs are stored once per job.  This means disk space and a cheap projection, but no
+extra inversions, because those are needed for the generalized perambulators anyway.
+
+Combining afterwards:
+  - ordinary perambulators: LAPH_MERGE_PERAMBULATORS merges the sets listed in
+    <InputFileListInfos> into the <FileListInfo> of the task.  If the same record is in several
+    input sets (shared t0), put <FileMode>overwrite</FileMode> in the output <FileListInfo>.
+    In protect mode IOMap::put aborts on a record key that is already there (io_map.h:716-717);
+    in overwrite mode the identical copy simply replaces it.
+  - generalized perambulators: there is no merge task.  Each set is read as it is
+    (GenPerambulatorHandler in ReadOnly mode with that stub).
+
+Jobs that run one after another (e.g. a job chain) can keep one single pair of stubs.
+
+
+7. Other limits
+---------------
+  - MaxFileNumber - MinFileNumber + 1 must be large enough for ALL files of the stub:
+    generalized 4 per (t_i, t_f); ordinary 4 per t0 (2 with <UpperSpinComponentsOnly/> in
+    LAPH_QUARK_PERAMBULATORS).  Otherwise the run aborts when it needs a new file:
+    "no suffix numbers are available for writing ... increase maxFilenumber"
+    (filelist_info.cc:111).
+  - The common header part must match (section 5).
+
+
+8. What was changed in the code (suffix map printed after the run)
+-----------------------------------------------------------------
+Problem: both compute tasks printed the suffix map only BEFORE the computation, i.e. only the
+files that were already on disk.  The files created by the run, which are the ones the user
+wants to find, did not appear anywhere in the log.
+
+Change (source/task_quark_perambulators.cc):
+  - doLaphQuarkPerambulators: the existing print is now labelled
+      "Suffix map BEFORE the computation (files already on disk):"   (line 271)
+    and after the computation the map is printed again
+      "Suffix map AFTER the computation (includes the files created by this run):"  (line 291)
+  - doLaphGenerPerambulators: the same for both maps, generalized (outputSuffixMap) and
+    ordinary (outputPerambulatorSuffixMap)   (lines 535 and 556).
+  Example of the new output at the end of run B of section 4:
+      Suffix maps AFTER the computation (include the files created by this run):
+      Suffix map:
+      suffix  0:  source time = 0  sink time = 12  source spin = 1
+      ...
+      suffix  7:  source time = 0  sink time = 20  source spin = 4
+      Ordinary perambulator files (computed alongside the generalized ones):
+      Suffix map:
+      suffix  0:  source time = 12  source spin = 1
+      ...
+      suffix  11:  source time = 20  source spin = 4
+
+Why it works: the output handlers are not cleared at the end of computePerambulators /
+computeGenPerambulators, and every new file is added to their in-memory map when it is created
+(data_io_handler.h:939).  So the map after the run lists all files: the old ones and the new ones.
+
+Cost: outputSuffixMap() copies that in-memory std::map (one entry per file, at most
+MaxFileNumber - MinFileNumber + 1) and prints it with printLaph, on the primary rank only.  No
+file is opened and no MPI communication is done.  That is microseconds to milliseconds, once per
+task, against hours of inversions.  It is printed after the task timer is stopped, so the
+reported total time does not change.  (If a run aborts, the second map is not printed.)
+
+Documentation:
+  - banner comments of both tasks (task_quark_perambulators.cc);
+  - "file structure" part of both handler banners (perambulator_handler.h);
+  - docstrings of outputSuffixMap / getSuffixMap (both classes) and outputPerambulatorSuffixMap.
+
+Nothing else changed: same file format, file names, headers, skip logic and input.
+
+
+9. Why the file names were not changed in the code
+--------------------------------------------------
+  - Not needed for runs one after another (sections 3-4).
+  - It would not solve the simultaneous case (6b).
+  - It would break existing use: a restart, or an append to an existing data set, would no
+    longer find the files written under the old names.  Every reader that is given a stub
+    (LAPH_CHECK_PERAMBULATORS, LAPH_MERGE_PERAMBULATORS, analysis scripts) would also have to
+    change.
+  - The input stub already allows any per-job tag (section 6).
+
+
+10. Finding which file holds what, without the log
+--------------------------------------------------
+The XML header starts at byte 46 of each file (after endianness, 32-byte file ID, map position,
+checksum flag and header length).  This lists the key of every file of a stub:
+
+    for f in /path/quark_gen_perambs.*; do printf '%s  ' "$f"; head -c 65536 "$f" | tr -d '\n' | grep -a -o '<FileKey>.*</FileKey>' | head -1; done
+
+Output, e.g.
+    /path/quark_gen_perambs.4  <FileKey><SourceTime>0</SourceTime><SinkTime>20</SinkTime><SourceSpin>1</SourceSpin></FileKey>
+(For ordinary perambulator files the key has no <SinkTime>.)  Tested on files written by the
+real IOMap code (scratch test of section 4).  64 KB is far more than these headers need.
