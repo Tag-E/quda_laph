@@ -42,6 +42,7 @@
          <LaphSigmaCutoff>0.295</LaphSigmaCutoff>
          <NumberLaphEigvecs>288</NumberLaphEigvecs>
       </QuarkLaphSmearingInfo>
+      <!-- <LaphEigenvaluesFileName>/path/eigvals_file_ifdesired</LaphEigenvaluesFileName> (eigenvalues of -Laplacian; path independent of the stub) -->
       <LaphEigenSolverInfo>
          <ResidualTolerance>1.0e-12</ResidualTolerance>
          <MaxIterations>200</MaxIterations>

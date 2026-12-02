@@ -45,6 +45,7 @@
         <NumberLaphEigvecs> 32 </NumberLaphEigvecs>
      </QuarkLaphSmearingInfo>
     <!-- <SmearedQuarkFileStub>outputfilestubnameifdesired</SmearedQuarkFileStub> -->
+    <!-- <LaphEigenvaluesFileName>/path/eigvals_file_ifdesired</LaphEigenvaluesFileName> (eigenvalues of -Laplacian; path independent of the stub) -->
      <LaphEigenSolverInfo>
         <ResidualTolerance>1.0e-12</ResidualTolerance>
         <MaxIterations>200</MaxIterations>

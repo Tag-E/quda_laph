@@ -10,10 +10,112 @@
 #include "cblas.h"
 #endif
 
+#include <sys/stat.h>   // stat(), S_ISDIR: file type of a path (used for the eigenvalue output checks)
+#include <unistd.h>     // access(): write permission of a directory
+#include <fstream>      // std::ifstream: non-aborting look at the record-map position of a file
+
 
 using namespace std;
 
 namespace LaphEnv {
+
+
+ // **************************************************************
+ // *                                                            *
+ // *   File-local helpers for the optional eigenvalue file      *
+ // *                                                            *
+ // **************************************************************
+
+    // An anonymous namespace makes these names visible in this file only.
+namespace {
+
+    // File ID written at the start of the eigenvalue file (at most 32 characters, see
+    // IOFMHandler::ID_string_length).  A reader refuses a file whose ID differs.
+const std::string laph_eigvals_file_id("Laph--SmearedQuarkEigenvalues");
+
+    // QUDA's Laplace operator, as set up in LaphEigenSolverInfo::setQudaParam (QUDA_LAPLACE_DSLASH,
+    // mass 0, kappa = 1/6, mass normalization), is  M = 1 - (1/6) H = (-Delta)/6,  where H is the sum
+    // of the six spatial hopping terms and -Delta = 6 - H.  The eigenvalues of -Delta are therefore
+    // 6 times those returned by eigensolveQuda.  (Same factor as in the <PrintEigenvalues/> output
+    // and in a_min = CutoffEigenvalue/6, a_max = MaxEigenvalue/6 of the Chebyshev acceleration.)
+const double quda_laplace_scale=6.0;
+
+    // frame line around the eigenvalue-file warnings, to make them stand out in the log
+const std::string warning_frame("\n*************************************************************\n");
+
+    // State of a path that is meant to become a NEW output file (see check_output_path).
+enum class OutputPathStatus : int {
+   NewFile=0,            // nothing exists at the path, and its directory exists and is writable
+   ExistingFile=1,       // something that is not a directory already exists at the path
+   EndsWithSlash=2,      // the path ends in '/', so it names a directory, not a file
+   IsDirectory=3,        // the path is an existing directory
+   ParentMissing=4,      // the directory part of the path does not exist
+   ParentNotDirectory=5, // the directory part of the path exists but is not a directory
+   ParentNotWritable=6   // the directory exists, but this process may not create files in it
+};
+
+    // Returns the directory part of "filename": everything before the last '/'; "/" if that
+    // slash is the first character (e.g. "/name"); "." if there is no slash (current directory).
+std::string parent_directory(const std::string& filename)
+{
+ std::string::size_type pos=filename.find_last_of('/');
+ if (pos==std::string::npos) return ".";
+ if (pos==0) return "/";
+ return filename.substr(0,pos);
+}
+
+    // Determines whether "filename" can be used for a new output file.  The file system is
+    // queried on the primary rank only, and the answer is broadcast: every rank then takes the
+    // same decision, which is essential before collective (all-rank) file operations.
+OutputPathStatus check_output_path(const std::string& filename)
+{
+ int status=static_cast<int>(OutputPathStatus::NewFile);
+ if (isPrimaryRank()){
+    struct stat sb;      // stat() fills this with the type and permissions of a path
+    if (filename.empty()||(filename.back()=='/')){
+       status=static_cast<int>(OutputPathStatus::EndsWithSlash);}
+    else if (stat(filename.c_str(),&sb)==0){       // stat() returns 0 if the path exists
+       status=static_cast<int>(S_ISDIR(sb.st_mode) ? OutputPathStatus::IsDirectory
+                                                    : OutputPathStatus::ExistingFile);}
+    else{
+       std::string dir(parent_directory(filename));
+       if (stat(dir.c_str(),&sb)!=0){
+          status=static_cast<int>(OutputPathStatus::ParentMissing);}
+       else if (!S_ISDIR(sb.st_mode)){
+          status=static_cast<int>(OutputPathStatus::ParentNotDirectory);}
+          // access() returns 0 if this process may write (W_OK) and enter (X_OK) the directory,
+          // which are the two permissions needed to create a file in it
+       else if (access(dir.c_str(),W_OK|X_OK)!=0){
+          status=static_cast<int>(OutputPathStatus::ParentNotWritable);}}}
+#ifdef ARCH_PARALLEL
+ comm_broadcast(&status,sizeof(int),0);   // send the primary rank's answer to all ranks
+#endif
+ return static_cast<OutputPathStatus>(status);
+}
+
+    // Returns true if the IOMap file "filename" was closed properly, i.e. its record map was
+    // written.  An IOMap file starts with 1 endian character and a 32-character file ID
+    // (IOFMHandler::data_start_pos = 33, a private constant); the next 8 bytes hold the position
+    // of the record map.  IOMap::put sets them to zero while records are being added, and
+    // IOMap::close/flush write the real position (io_map.h).  A file left behind by a run that
+    // stopped while writing therefore has zeros there.  Opening such a file with IOMap would
+    // abort the run; this check never aborts.  Read on the primary rank and broadcast.
+bool iomap_file_is_complete(const std::string& filename)
+{
+ bool complete=false;
+ if (isPrimaryRank()){
+    std::ifstream in(filename.c_str(),std::ios::binary);
+    char mapstart[8];
+    if (in.seekg(33)&&in.read(mapstart,8)){          // false if the file is shorter
+       for (int i=0;i<8;++i){
+          if (mapstart[i]!=0) complete=true;}}}      // zero in either byte order means "no map"
+#ifdef ARCH_PARALLEL
+ comm_broadcast(&complete,sizeof(bool),0);
+#endif
+ return complete;
+}
+
+}  // end of anonymous namespace
 
  // **************************************************************
  // *                                                            *
@@ -210,15 +312,19 @@ void QuarkSmearingHandler::failure(const string& message)
            // requested, output to level files.
 
 /*Compute the Laph Eigenvectors simultaneously on all time slices and put the result into HostGlobal;
-*if `print_eigvals` is `true` prints the eigenvalues to `stdout`.
+*if `print_eigvals` is `true` prints the eigenvalues to `stdout`; if `laph_eigvals_file` is not
+*empty, writes the eigenvalues of -Laplacian to that file (see the header for the format).
 *@note No-op (returns after logging) if any output file `<stub>_level.v` already
 *      exists — the entire computation is skipped even if only one file is present.
-*      Throws if called in read mode.
+*      In that case no eigenvalue file is written (warning if one was requested).
+*      An existing eigenvalue file is never overwritten.  An unusable eigenvalue path
+*      aborts before the eigensolve.  Throws if called in read mode.
 */
 void QuarkSmearingHandler::computeLaphEigenvectors(
                              const LaphEigenSolverInfo& solver_info,
                              const string& smeared_gauge_file,
-                             bool print_eigvals)
+                             bool print_eigvals,
+                             const string& laph_eigvals_file)
 {
  check_info_set("computeLaphEigenvectors",2);
 
@@ -229,6 +335,10 @@ void QuarkSmearingHandler::computeLaphEigenvectors(
  int nTime = uPtr->getTimeExtent();
  int nEigvecs = qSmearPtr->getNumberOfLaplacianEigenvectors();
 
+    // name of the optional eigenvalue output file, cleaned up as all other file names
+    // (blanks trimmed; a name starting with "NOM_" counts as empty); empty = no eigenvalue file
+ const string eigvals_file(tidyNameOfFile(laph_eigvals_file));
+
     // check to see if output files exist already
  for (int v=0;v<nEigvecs;++v){
     ostringstream oss;
@@ -236,7 +346,39 @@ void QuarkSmearingHandler::computeLaphEigenvectors(
     if (fileExists(oss.str())){
        printLaph(make_str("file ",oss.str()," already exists:\n",
                  " ... will not overwrite so computation aborted\n\n"));
+          // The eigenvalues only come out of the eigensolve, which is skipped here, so a
+          // requested eigenvalue file cannot be produced in this run: say so clearly, and say
+          // whether an existing eigenvalue file is usable.  (fileExists and the inspection are
+          // collective and broadcast, so all ranks take the same branch.)  The messages are
+          // built with std::string "+" because make_str accepts at most 12 extra arguments.
+       if (!eigvals_file.empty()){
+          string problem;
+          if (!fileExists(eigvals_file)){
+             printLaph(warning_frame+"WARNING: the requested LapH eigenvalue file\n   "+eigvals_file
+                       +"\nwas NOT written: the eigensolve was skipped because the LapH\n"
+                       +"eigenvector files "+smearedQuarkFileStub+"_level.* already exist,\n"
+                       +"and the eigenvalues are only available from an eigensolve.\n"
+                       +"To obtain the eigenvalue file, remove (or move) the files\n"
+                       +smearedQuarkFileStub+"_level.* and rerun this task: the\n"
+                       +"eigenvectors and the eigenvalues are then both recomputed and written."
+                       +warning_frame);}
+          else if (inspectExistingLaphEigenvaluesFile(eigvals_file,problem)==EigvalsFileState::Matching){
+             printLaph(make_str("LapH eigenvalue file ",eigvals_file,
+                                " already exists and matches this task: left untouched\n"));}
+          else{
+             printLaph(warning_frame+"WARNING: the requested LapH eigenvalue file\n   "+eigvals_file
+                       +"\nalready exists but "+problem+"\nIt is left untouched.  No valid eigenvalue "
+                       +"file can be produced in this run,\nbecause the eigensolve was skipped (the "
+                       +"LapH eigenvector files\n"+smearedQuarkFileStub+"_level.* already exist).  "
+                       +"To obtain both, remove that file\nAND the files "+smearedQuarkFileStub
+                       +"_level.*, then rerun this task."+warning_frame);}}
        return;}}
+
+    // Eigenvalue file: check BEFORE the expensive eigensolve that the file can be created
+    // (aborts otherwise) and whether it already exists (then it is not overwritten).
+ bool write_eigvals=false;
+ if (!eigvals_file.empty()){
+    write_eigvals=prepareLaphEigenvaluesOutput(eigvals_file,smeared_gauge_file);}
 
    //   THIS IS A HACK UNTIL QUDA IS CHANGED
   if (!GB::theGaugeConfigIsSet(*uPtr)){ 
@@ -329,6 +471,26 @@ void QuarkSmearingHandler::computeLaphEigenvectors(
  if (solver_info.doCheckSolution()){
     printLaph("Performing extra slower checks");
     checkLaphEigvecComputation(laphEigvecs,gHandler.getSmearedGaugeField());}
+
+    // Output the eigenvalues to file if requested.  This is done BEFORE the eigenvectors are
+    // written: it takes a fraction of a second, and if it failed (e.g. disk quota) no
+    // <stub>_level.* file would exist yet.  The next run then finds the incomplete eigenvalue
+    // file and stops before the eigensolve (with a stub) or warns (without one); after that file
+    // is removed, a rerun recomputes and writes everything.  The reverse order would let the
+    // "eigenvector files exist" rule above block the eigenvalue file forever.
+    // (If another job creates the file between the check below and the opening in
+    // writeLaphEigenvalues, the run aborts; the other file is never truncated.)
+ if (write_eigvals){
+    StopWatch evtimer; evtimer.start();
+    if (fileExists(eigvals_file)){
+          // created by someone else (another job?) since the check before the eigensolve
+       printLaph(make_str("\nWARNING: LapH eigenvalue file ",eigvals_file," appeared during this run:\n",
+                          "  it is NOT overwritten, and the eigenvalues of this run are not saved\n"));}
+    else{
+       writeLaphEigenvalues(eigvals_file,laphEigvals,nEigvecs,nTime);}
+    evtimer.stop();
+    printLaph(make_strf("Time to write laph eigenvalues = %g seconds",evtimer.getTimeInSeconds()));
+    iotime+=evtimer.getTimeInSeconds();}
 
     // fire up the data handler and output to file(s) if requested
 
@@ -631,6 +793,197 @@ bool QuarkSmearingHandler::checkHeader(XMLHandler& xml_in, int suffix)
     }
  catch(const std::exception& xp) { return false;}
  return true;
+}
+
+
+// ******************************************************************
+// *                                                                *
+// *   LapH eigenvalue file                                         *
+// *                                                                *
+// *   One IOMap file (path chosen freely, independent of the       *
+// *   eigenvector stub), file ID "Laph--SmearedQuarkEigenvalues",  *
+// *   an XML header <LaphEigenvalues> and nev records:             *
+// *      key   = LevelKey(k)             (one uint32, k=0..nev-1)  *
+// *      value = std::vector<double>(T)  lambda_k(t), t=0..T-1     *
+// *   where lambda_k(t) is the k-th eigenvalue of -Laplacian on    *
+// *   time slice t (lattice units).                                *
+// *                                                                *
+// ******************************************************************
+
+
+//checks before the eigensolve whether the eigenvalue file can and should be written
+bool QuarkSmearingHandler::prepareLaphEigenvaluesOutput(const string& eigvals_file,
+                                                        const string& smeared_gauge_file)
+{
+    // (1) The eigenvalue file must not be one of the other files this task reads or writes.
+    //     Only the spelled names are compared, so e.g. "./a" and "a" are not recognised as
+    //     the same file; this check catches copy-and-paste mistakes in the input.
+ if (eigvals_file==tidyNameOfFile(smeared_gauge_file)){
+    errorLaph(make_str("The LapH eigenvalue file name ",eigvals_file," is the same as the",
+                       " smeared gauge field file name: choose another <LaphEigenvaluesFileName>"));}
+ if (!smearedQuarkFileStub.empty()){
+    int nEigvecs=qSmearPtr->getNumberOfLaplacianEigenvectors();
+    for (int v=0;v<nEigvecs;++v){
+       ostringstream oss;
+       oss << smearedQuarkFileStub << "_level." << v;     // same spelling as the eigenvector files
+       if (eigvals_file==oss.str()){
+          errorLaph(make_str("The LapH eigenvalue file name ",eigvals_file," is the name of an",
+                             " eigenvector file: choose another <LaphEigenvaluesFileName>"));}}}
+
+    // (2) State of the path on disk (decided on the primary rank, same answer on all ranks)
+ string dir(parent_directory(eigvals_file));
+ switch (check_output_path(eigvals_file)){
+
+    case OutputPathStatus::NewFile:
+       printLaph(make_str("LapH eigenvalues will be written to file ",eigvals_file));
+       return true;
+
+    case OutputPathStatus::ExistingFile:
+     {   // Never overwrite.  Find out what the existing file is (never aborts; same answer on
+         // all ranks).
+      string problem;
+      if (inspectExistingLaphEigenvaluesFile(eigvals_file,problem)==EigvalsFileState::Matching){
+         printLaph(make_str("\nWARNING: LapH eigenvalue file ",eigvals_file," already exists.\n",
+                   "  Its header matches this task (same gauge configuration and smearing), so it\n",
+                   "  probably holds these eigenvalues already.  It is NOT overwritten.  The eigensolve\n",
+                   "  still runs, because the following tasks need the eigenvectors.\n"));
+         return false;}
+
+         // The existing file is unusable for this task.  If eigenvector files are to be written
+         // (non-empty stub), going on would leave eigenvector files WITHOUT valid eigenvalues,
+         // and every later run would then skip the eigensolve (the "eigenvector files exist"
+         // rule), so the eigenvalues could not be obtained without deleting the eigenvectors.
+         // Nothing expensive has been done yet, so stop here.  Without a stub nothing is
+         // locked in: warn and go on (the following tasks need the eigenvectors in memory).
+      string mesg("LapH eigenvalue file "+eigvals_file+"\nalready exists but "+problem+"\n");
+      if (!smearedQuarkFileStub.empty()){
+            // the long explanation once (primary rank), then the abort on all ranks
+         printLaph(warning_frame+"ERROR: "+mesg+"It is never overwritten.  Stopping BEFORE the "
+                   +"eigensolve: going on would write the\neigenvector files "+smearedQuarkFileStub
+                   +"_level.* without valid eigenvalues,\nand later runs would then skip the "
+                   +"eigensolve.  Remove that file (or choose\nanother <LaphEigenvaluesFileName>) "
+                   +"and rerun."+warning_frame);
+         errorLaph(make_str("unusable existing LapH eigenvalue file ",eigvals_file,
+                            " (see the message above)"));}
+      printLaph(warning_frame+"WARNING: "+mesg+"It is NOT overwritten, so the eigenvalues of this "
+                +"run will NOT be saved.\nRemove that file or choose another "
+                +"<LaphEigenvaluesFileName>."+warning_frame);
+      return false;
+     }
+
+    case OutputPathStatus::EndsWithSlash:
+    case OutputPathStatus::IsDirectory:
+       errorLaph(make_str("<LaphEigenvaluesFileName> ",eigvals_file," is a directory:",
+                          " it must be the name of a file"));
+       break;
+
+    case OutputPathStatus::ParentMissing:
+       errorLaph(make_str("Cannot create the LapH eigenvalue file ",eigvals_file,": the directory ",
+                          dir," does not exist (create it before the run)"));
+       break;
+
+    case OutputPathStatus::ParentNotDirectory:
+       errorLaph(make_str("Cannot create the LapH eigenvalue file ",eigvals_file,": ",
+                          dir," is not a directory"));
+       break;
+
+    case OutputPathStatus::ParentNotWritable:
+       errorLaph(make_str("Cannot create the LapH eigenvalue file ",eigvals_file,
+                          ": no permission to create files in the directory ",dir));
+       break;
+    }
+ return false;   // not reached: errorLaph aborts
+}
+
+
+//classifies an existing eigenvalue file without aborting (same answer on all ranks)
+QuarkSmearingHandler::EigvalsFileState QuarkSmearingHandler::inspectExistingLaphEigenvaluesFile(
+                                              const string& eigvals_file, string& problem)
+{
+ problem.clear();
+    // peekHeader reads the file ID and the header string without aborting: it returns false if
+    // the file is not an IOMap file with our ID.  In global mode the primary rank reads and
+    // broadcasts, so all ranks get the same answer and the same header.  (The temporary IOMap
+    // object only provides peekHeader; it never opens the file.)
+ string headerxml;
+ bool is_eigvals_file=false;
+ {IOMap<LevelKey,vector<double>> iom(true);
+  is_eigvals_file=iom.peekHeader(headerxml,eigvals_file,laph_eigvals_file_id);}
+ if (!is_eigvals_file){
+    problem="is not a LapH eigenvalue file (other file ID, a directory, or unreadable).";
+    return EigvalsFileState::Foreign;}
+    // the header is written when the file is created, so it is also present in a file whose
+    // writing was interrupted: check that the file was closed properly as well
+ if (!iomap_file_is_complete(eigvals_file)){
+    problem="is INCOMPLETE: an earlier run stopped while writing it, and it cannot be read.";
+    return EigvalsFileState::Incomplete;}
+    // a file with our ID was written by this code, so its header is valid XML (set_from_string
+    // would abort the run otherwise, which needs a corrupted file)
+ XMLHandler xmlh;
+ xmlh.set_from_string(headerxml);
+ if (checkHeader(xmlh)) return EigvalsFileState::Matching;
+ problem="belongs to a different gauge configuration, smearing or number of\n"
+         "eigenvectors.  Header found in the file:\n"+headerxml;
+ return EigvalsFileState::Mismatched;
+}
+
+
+//writes the eigenvalues of -Laplacian to the new eigenvalue file
+void QuarkSmearingHandler::writeLaphEigenvalues(const string& eigvals_file,
+                                                const vector<complex<double>>& quda_eigvals,
+                                                int nEigvecs, int nTime)
+{
+ if (quda_eigvals.size()!=size_t(nEigvecs)*size_t(nTime)){
+    errorLaph(make_str("writeLaphEigenvalues: expected ",nEigvecs," x ",nTime," eigenvalues but got ",
+                       quda_eigvals.size()));}
+ printLaph(make_str("Writing LapH eigenvalues to file ",eigvals_file));
+ {
+     // DataPutHandlerSF creates the file and writes the file ID and the header (through
+     // writeHeader(XMLHandler&) below).  Default arguments: no overwriting of existing records,
+     // global mode (all ranks take part; the primary rank writes these non-lattice data),
+     // no checksums.
+  DataPutHandlerSF<QuarkSmearingHandler,LevelKey,vector<double>> DHput(*this,eigvals_file,
+                                                                       laph_eigvals_file_id);
+  vector<double> lambda(nTime);
+  for (int k=0;k<nEigvecs;++k){
+        // QUDA stores the eigenvalue of level k on time slice t at index nEigvecs*t + k.
+        // -Laplacian is Hermitian, so only the real part is kept; the factor 6 converts
+        // QUDA's operator (-Laplacian)/6 back to -Laplacian.
+     for (int t=0;t<nTime;++t){
+        lambda[t]=quda_laplace_scale*real(quda_eigvals[size_t(nEigvecs)*size_t(t)+size_t(k)]);}
+     DHput.putData(LevelKey(k),lambda);}
+ }   // end of scope: the DHput destructor writes the record map and closes the file
+ printLaph(make_str("LapH eigenvalues written: ",nEigvecs," records (one per level) of ",nTime,
+                    " time slices each"));
+}
+
+
+//writes the header of the eigenvalue file (single-file version of writeHeader)
+void QuarkSmearingHandler::writeHeader(XMLHandler& xmlw)
+{
+ xmlw.set_root("LaphEigenvalues");
+ XMLHandler xmltmp;
+ gSmearPtr->output(xmltmp); xmlw.put_child(xmltmp);
+ uPtr->output(xmltmp); xmlw.put_child(xmltmp);
+ qSmearPtr->output(xmltmp); xmlw.put_child(xmltmp);
+}
+
+
+//returns true if the header of an eigenvalue file matches this handler (single-file version)
+bool QuarkSmearingHandler::checkHeader(XMLHandler& xml_in)
+{
+ if (xml_tag_count(xml_in,"LaphEigenvalues")!=1) return false;
+ XMLHandler xmlr(xml_in,"LaphEigenvalues");
+ try {
+       // The info constructors throw if their XML is missing or invalid.  The comparisons use
+       // operator== rather than checkEqual, because checkEqual prints the two infos to std::cerr
+       // on every rank before throwing; the caller prints one message instead.
+       // (GaugeConfigurationInfo::operator== ignores the file name and format of the config.)
+    GaugeConfigurationInfo gauge_check(xmlr);
+    GluonSmearingInfo gsmear_check(xmlr);
+    QuarkSmearingInfo qsmear_check(xmlr);
+    return ((*uPtr==gauge_check)&&(*gSmearPtr==gsmear_check)&&(*qSmearPtr==qsmear_check));}
+ catch(const std::exception& xp) { return false;}
 }
 
 // ******************************************************************

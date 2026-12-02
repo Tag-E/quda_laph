@@ -61,6 +61,22 @@ void doSmearGaugeField(XMLHandler& xmltask);
  * from GPU device memory afterward, since that memory is assumed to be
  * needed next for quark propagator computations.
  *
+ * If the optional @c \<LaphEigenvaluesFileName\> tag is set, the eigenvalues
+ * of minus the Laplacian (nev x T real numbers, one spectrum per time slice,
+ * lattice units) are written to that single file. Its full path is
+ * independent of @c \<SmearedQuarkFileStub\>: either, both or neither may be
+ * given. It is an IOMap file (ID "Laph--SmearedQuarkEigenvalues", header
+ * @c \<LaphEigenvalues\>) with one record per level k holding
+ * lambda_k(t), t = 0..T-1, as a std::vector<double>. The file is only written
+ * when the eigensolve actually runs (a warning is printed if the
+ * computation is skipped because eigenvector files exist), an existing
+ * eigenvalue file is never overwritten, and an unusable path (missing or
+ * read-only directory, a directory name, a clash with another output file)
+ * aborts the task before the eigensolve. So does an unusable existing
+ * eigenvalue file (incomplete, of another configuration/smearing/nev, or not
+ * an eigenvalue file) when eigenvector files are to be written; without
+ * @c \<SmearedQuarkFileStub\> it only gives a warning.
+ *
  * Expected XML input:
  * @code
  * <Task>
@@ -76,6 +92,7 @@ void doSmearGaugeField(XMLHandler& xmltask);
  *       <NumberLaphEigvecs> 164 </NumberLaphEigvecs>
  *    </QuarkLaphSmearingInfo>
  *    <SmearedQuarkFileStub>/path/smq_field</SmearedQuarkFileStub>  (optional)
+ *    <LaphEigenvaluesFileName>/path2/eigvals</LaphEigenvaluesFileName>  (optional)
  *    <LaphEigenSolverInfo>
  *       <ResidualTolerance>1.0e-11</ResidualTolerance>
  *       <MaxIterations>200</MaxIterations>

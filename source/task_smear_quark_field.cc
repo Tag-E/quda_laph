@@ -32,6 +32,7 @@ namespace LaphEnv {
 // *          <NumberLaphEigvecs> 164 </NumberLaphEigvecs>                            *
 // *       </QuarkLaphSmearingInfo>                                                   *
 // *       <SmearedQuarkFileStub>/path/smq_field</SmearedQuarkFileStub> (see below)   *
+// *       <LaphEigenvaluesFileName>/path2/eigvals</LaphEigenvaluesFileName> (below)  *
 // *       <LaphEigenSolverInfo>                                                      *
 // *          <ResidualTolerance>1.0e-11</ResidualTolerance>                          *
 // *          <MaxIterations>200</MaxIterations>                                      *
@@ -54,6 +55,28 @@ namespace LaphEnv {
 // *   written out to file(s).  In any case, the eigenvectors are returned in         *
 // *   HostGlobal.                                                                    *
 // *                                                                                  *
+// *   If the tag <LaphEigenvaluesFileName> is set, then the eigenvalues of           *
+// *   -Laplacian (nev x T real numbers: one spectrum per time slice, lattice units)  *
+// *   are written to that ONE file.  Its full path is independent of the stub        *
+// *   above: either tag, both or neither may be given.  Format: IOMap file, ID       *
+// *   "Laph--SmearedQuarkEigenvalues", XML header <LaphEigenvalues>, record k        *
+// *   (key <Level>k</Level>) = std::vector<double> of length T with lambda_k(t),     *
+// *   t=0..T-1, so record k belongs to the eigenvector file <stub>_level.k.          *
+// *     - written only when the eigensolve runs: if eigenvector files                *
+// *       <stub>_level.* already exist, the computation is skipped as before and     *
+// *       a WARNING says that no eigenvalue file was written;                        *
+// *     - an existing eigenvalue file is never overwritten.  If it matches this      *
+// *       task (complete, same configuration and smearing): WARNING, and the         *
+// *       eigensolve still runs.  If it is unusable (incomplete, other config,       *
+// *       smearing or nev, or not an eigenvalue file): the run aborts BEFORE the     *
+// *       eigensolve when <SmearedQuarkFileStub> is set (going on would write the    *
+// *       eigenvector files without eigenvalues, and later runs would then skip      *
+// *       the eigensolve); without a stub: WARNING, and the run goes on;             *
+// *     - the run aborts BEFORE the eigensolve if the file cannot be created         *
+// *       (missing or read-only directory, the name is a directory, or it equals     *
+// *       the smeared gauge file or an eigenvector file name);                       *
+// *     - the tag may appear at most once, and must not be empty.                    *
+// *                                                                                  *
 // *   The LapH eigenvectors are removed from the gpu device memory since it is       *
 // *   assumed quark propagators will subsequently be computed, so gpu memory         *
 // *   will be needed for those computations.                                         *
@@ -68,7 +91,9 @@ namespace LaphEnv {
 	
 
 //reads GaugeConfigurationInfo, GluonSmearingInfo,QuarkSmearingInfo and LaphEigenSolverInfo from `xmltask`;
-//computes the quark smearing handler and laph eigenvectors and places them in HostGlobal 
+//computes the quark smearing handler and laph eigenvectors and places them in HostGlobal;
+//optionally writes the eigenvectors (<SmearedQuarkFileStub>) and/or the eigenvalues
+//(<LaphEigenvaluesFileName>) to file
 void doSmearQuarkField(XMLHandler& xmltask)
 {
 
@@ -81,6 +106,24 @@ void doSmearQuarkField(XMLHandler& xmltask)
  QuarkSmearingInfo qsmear(xmltask);
  string smeared_quark_filestub;
  xmlreadif(xmltask,"SmearedQuarkFileStub",smeared_quark_filestub,"SMEAR_QUARK_FIELD");
+
+    // optional output file for the eigenvalues of -Laplacian: a full path, chosen independently
+    // of <SmearedQuarkFileStub>.  xmlreadif reads a tag only if it appears exactly once, so a
+    // repeated tag would be silently ignored: reject it explicitly instead.
+ int n_eigvals_tags=xml_tag_count(xmltask,"LaphEigenvaluesFileName");
+ if (n_eigvals_tags>1){
+    errorLaph("SMEAR_QUARK_FIELD: the tag <LaphEigenvaluesFileName> may appear at most once");}
+ string laph_eigvals_filename;
+    // The XML reader throws if the tag has no text (<LaphEigenvaluesFileName/>, or only blanks);
+    // the task loop would then abort with the bare message "err".  Give a clear message instead.
+ try{
+    xmlreadif(xmltask,"LaphEigenvaluesFileName",laph_eigvals_filename,"SMEAR_QUARK_FIELD");}
+ catch(const std::exception& xp){
+    errorLaph("SMEAR_QUARK_FIELD: could not read a file name from <LaphEigenvaluesFileName>"
+              " (empty tag?): give a file name, or remove the tag");}
+    // same clean-up as for every file name in the code (trim blanks; "NOM_..." means empty)
+ laph_eigvals_filename=tidyNameOfFile(laph_eigvals_filename);
+
  LaphEigenSolverInfo eigsolveinfo(xmltask);
     // change verbosity from default if requested
  Verbosity task_verbosity(getVerbosity());
@@ -107,13 +150,18 @@ void doSmearQuarkField(XMLHandler& xmltask)
  printLaph(make_strf("\n%s",qsmear.output()));
  if (!smeared_quark_filestub.empty()){
     printLaph(make_strf("Smeared quark field file stub = %s",smeared_quark_filestub));}
+ if (!laph_eigvals_filename.empty()){
+    printLaph(make_str("LapH eigenvalues file name = ",laph_eigvals_filename));}
+ else if (n_eigvals_tags==1){     // only possible with a "NOM_..." name (see tidyNameOfFile)
+    printLaph("Note: <LaphEigenvaluesFileName> is empty: no eigenvalue file will be written");}
  printLaph(make_strf("\n%s",eigsolveinfo.output()));
 
     // create the handler (in write mode)
 
  QuarkSmearingHandler Q(gsmear,gaugeinfo,qsmear,smeared_quark_filestub,false);
  StopWatch outer; outer.start();
- Q.computeLaphEigenvectors(eigsolveinfo,smeared_gauge_filename,print_eigvals);
+ Q.computeLaphEigenvectors(eigsolveinfo,smeared_gauge_filename,print_eigvals,
+                           laph_eigvals_filename);
 
  // stop timer and report total time + success to stdout //
 

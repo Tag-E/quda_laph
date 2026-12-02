@@ -6,6 +6,11 @@
 #include "data_io_handler.h"
 #include "laph_eigen_info.h"
 
+//include standard headers (std::complex is used for the QUDA eigenvalues)
+#include <complex>
+#include <string>
+#include <vector>
+
 //general namespace for Laph library
 namespace LaphEnv {
 
@@ -62,10 +67,26 @@ namespace LaphEnv {
  *   - applies the phase convention (see note below) to each eigenvector,
  *   - stores the results in HostGlobal, keyed by
  *     (`QuarkSmearingInfo`, `GluonSmearingInfo`, `GaugeConfigurationInfo`),
- *   - optionally writes one file per eigenvector level: `<smearedQuarkFileStub>_level.k`.
+ *   - optionally writes one file per eigenvector level: `<smearedQuarkFileStub>_level.k`,
+ *   - optionally writes the eigenvalues to ONE file whose full path is chosen
+ *     independently of the eigenvector stub (argument @c laph_eigvals_file of
+ *     computeLaphEigenvectors(), XML tag @c \<LaphEigenvaluesFileName\> of the
+ *     SMEAR_QUARK_FIELD task).
  *
  * In **read mode** (@p read_mode = @c true, the default) the handler:
  *   - loads eigenvectors from the per-level files into HostGlobal on demand.
+ *
+ * **Eigenvalues.** The Laplacian is three-dimensional, so every time slice t has its own
+ * spectrum: there are nev x T eigenvalues \f$\lambda_k(t)\f$ of \f$-\Delta_3\f$, all real and
+ * non-negative, in lattice units, ascending in k on each time slice (QUDA sorts them, smallest
+ * real part first; this code does not re-sort them).  (QUDA solves for the
+ * eigenvalues of \f$(-\Delta_3)/6\f$; the factor 6 is restored before anything is printed or
+ * written.)  The eigenvalues are not used anywhere else in the code (LapH smearing is a sharp
+ * cutoff), so they are written purely for later analysis.  The eigenvalue file is an IOMap file
+ * with file ID "Laph--SmearedQuarkEigenvalues", an XML header @c \<LaphEigenvalues\> (gluon
+ * smearing, gauge configuration and quark smearing infos) and one record per level k: key
+ * LevelKey(k), value std::vector<double> of length T holding \f$\lambda_k(0..T-1)\f$.  Record k
+ * therefore belongs to the eigenvector in the file `<smearedQuarkFileStub>_level.k`.
  *
  * **Phase convention:** each eigenvector is rephased so that its 0-th color component
  * at spatial site (0,0,0) is real and positive on every time slice.  This ensures
@@ -267,15 +288,34 @@ class QuarkSmearingHandler
            // Compute the Laph Eigenvectors, store in HostGlobal, 
            // optionally output to file
 
-   /*Compute the Laph Eigenvectors simultaneously on all time slices and put the result into HostGlobal;
-    *if `print_eigvals` is `true` prints the eigenvalues to `stdout`.
-    *@note No-op (returns after logging) if any output file `<stub>_level.v` already
-    *      exists — the entire computation is skipped even if only one file is present.
-    *      Throws if called in read mode.
+   /** @brief Compute the LapH eigenvectors simultaneously on all time slices and put them into
+    *         HostGlobal; optionally write the eigenvectors and/or the eigenvalues to file.
+    *
+    * @param solver_info         parameters of QUDA's 3D thick-restarted Lanczos eigensolver
+    * @param smeared_gauge_file  file to read the smeared gauge field from ("" = take it from HostGlobal)
+    * @param print_eigvals       if true, print the eigenvalues of -Laplacian for every time slice
+    * @param laph_eigvals_file   full path of the eigenvalue output file; "" (the default, so that
+    *                            existing calls are unchanged) means that no eigenvalue file is written.
+    *                            Independent of the eigenvector stub: either, both or neither may be set.
+    *
+    * @note No-op (returns after logging) if any eigenvector output file `<stub>_level.v` already
+    *       exists: the entire computation is skipped even if only one file is present.  In that case
+    *       no eigenvalue file can be produced (the eigenvalues only come out of an eigensolve), and a
+    *       warning says so if @p laph_eigvals_file is set and the file does not exist.
+    * @note If @p laph_eigvals_file already exists it is never overwritten.  If it is a complete
+    *       eigenvalue file matching this task, a warning is printed and the eigensolve still runs
+    *       (the following tasks need the eigenvectors in HostGlobal).  If it is unusable (incomplete,
+    *       another configuration/smearing/nev, or not an eigenvalue file), the run aborts before the
+    *       eigensolve when eigenvector files are to be written, and otherwise warns and goes on.
+    * @note Aborts BEFORE the (expensive) eigensolve if @p laph_eigvals_file cannot be created: its
+    *       directory is missing or not writable, it names a directory, or it is the same as the smeared
+    *       gauge file or one of the eigenvector files.
+    * @note Throws if called in read mode.
     */
    void computeLaphEigenvectors(const LaphEigenSolverInfo& solver_info,
                                 const std::string& smeared_gauge_file,
-                                bool print_eigvals);
+                                bool print_eigvals,
+                                const std::string& laph_eigvals_file="");
 /*
            // Compute covariantly displaced Laph Eigenvectors
 
@@ -391,8 +431,74 @@ class QuarkSmearingHandler
    //writes the class info to xml output, throws an error if level suffix does not match file key
    void writeHeader(XMLHandler& xmlw, const LevelKey& fkey, int suffix);
 
+          // ---- LapH eigenvalue file (single IOMap file, one record per level) ----
+
+   /** @brief Checks, before the eigensolve, whether the eigenvalue file @p eigvals_file can and
+    *         should be written; returns true if it is to be written after the eigensolve.
+    *
+    *  Aborts (errorLaph) if the path cannot be used for a new file: its directory is missing or not
+    *  writable, it names a directory, or it coincides with @p smeared_gauge_file or with one of the
+    *  eigenvector files `<stub>_level.k`.
+    *  If a file already exists at that path it is never overwritten:
+    *    - a complete eigenvalue file matching this task: warning, returns false (the run goes on);
+    *    - an unusable file (incomplete, another configuration/smearing/nev, or not an eigenvalue
+    *      file) while eigenvector files are to be written (non-empty stub): aborts, because going
+    *      on would write the eigenvector files without valid eigenvalues, and every later run
+    *      would then skip the eigensolve; nothing expensive has been done at this point;
+    *    - an unusable file without a stub: warning, returns false (nothing is locked in).
+    *  All decisions are taken on the primary rank and broadcast, so every rank returns the same value.
+    */
+   bool prepareLaphEigenvaluesOutput(const std::string& eigvals_file,
+                                     const std::string& smeared_gauge_file);
+
+   /** @brief What an already existing eigenvalue file is (see inspectExistingLaphEigenvaluesFile). */
+   enum class EigvalsFileState {
+      Matching,     // a complete eigenvalue file whose header matches this task
+      Mismatched,   // a complete eigenvalue file of another configuration, smearing or nev
+      Incomplete,   // an eigenvalue file left by a run that stopped while writing it (unreadable)
+      Foreign       // not an eigenvalue file at all (other file ID, a directory, unreadable)
+   };
+
+   /** @brief Classifies the existing file @p eigvals_file without ever aborting; for every state
+    *         except Matching, @p problem receives a description for the log ("is INCOMPLETE ...").
+    *  Must be called on all ranks: the primary rank reads the file and broadcasts what it found,
+    *  so the result is the same on all ranks. */
+   EigvalsFileState inspectExistingLaphEigenvaluesFile(const std::string& eigvals_file,
+                                                       std::string& problem);
+
+   /** @brief Writes the eigenvalues of -Laplacian to the new IOMap file @p eigvals_file.
+    *
+    *  @param quda_eigvals  eigenvalues as returned by eigensolveQuda: index [nEigvecs*t + k], values
+    *                       of QUDA's operator (-Laplacian)/6, complex with negligible imaginary parts
+    *  @param nEigvecs      number of LapH eigenvectors (nev)
+    *  @param nTime         number of time slices T
+    *
+    *  Record k (key LevelKey(k)) receives the T doubles 6*Re(quda_eigvals[nEigvecs*t + k]),
+    *  t = 0..T-1.  Must be called on all ranks (collective file I/O).
+    */
+   void writeLaphEigenvalues(const std::string& eigvals_file,
+                             const std::vector<std::complex<double>>& quda_eigvals,
+                             int nEigvecs, int nTime);
+
+   /** @brief Writes the header of the eigenvalue file: root @c \<LaphEigenvalues\> containing the
+    *         gluon smearing, gauge configuration and quark smearing infos.
+    *  (Single-file version, called by DataPutHandlerSF; the three-argument overload above is the
+    *  multi-file version used for the eigenvector files.) */
+   void writeHeader(XMLHandler& xmlw);
+
+   /** @brief Returns true if the header of an eigenvalue file matches this handler: exactly one
+    *         @c \<LaphEigenvalues\> root, and the same gauge configuration (ensemble, config type,
+    *         config number, Markov chain, anisotropy, fermion time BC; not the file name or format),
+    *         the same gluon smearing and the same quark smearing (sigma and number of eigenvectors).
+    *         Prints nothing.
+    *  (Single-file version, called by DataPutHandlerSF/DataGetHandlerSF.) */
+   bool checkHeader(XMLHandler& xmlr);
+
    friend class DataGetHandlerMF<QuarkSmearingHandler,LevelKey,LevelKey,LattField>;
    friend class DataPutHandlerMF<QuarkSmearingHandler,LevelKey,LevelKey,LattField>;
+       // the single-file handlers of the eigenvalue file need the private header functions above
+   friend class DataGetHandlerSF<QuarkSmearingHandler,LevelKey,std::vector<double>>;
+   friend class DataPutHandlerSF<QuarkSmearingHandler,LevelKey,std::vector<double>>;
 };
 
 // ***************************************************************
