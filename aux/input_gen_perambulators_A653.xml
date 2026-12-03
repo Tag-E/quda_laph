@@ -86,9 +86,10 @@
            <TimeBC> antiperiodic </TimeBC>
          </QuarkActionInfo>
         <!-- generalized perambulator files: use a stub DIFFERENT from the ordinary perambulator files -->
-        <!-- (new stub: files written with the old 3-matrix gamma list have a different header) -->
+        <!-- (new stub: files written with the old 3-matrix gamma list, or with another
+             InsertionMomentumSquaredMax, have a different header) -->
         <FileListInfo>
-           <FileNameStub>/latticeQCD/raid4/laph/cls21_A653_r000/quark_sinks/1/quark_gen_perambs_test_full</FileNameStub>
+           <FileNameStub>/latticeQCD/raid4/laph/cls21_A653_r000/quark_sinks/1/quark_gen_perambs_test_full_mom6</FileNameStub>
            <MinFileNumber>0</MinFileNumber>
            <MaxFileNumber>1000</MaxFileNumber>
         </FileListInfo>
@@ -116,12 +117,21 @@
              eigenvectors per tile (1..nev) -->
         <NumSinksInProjectBatch>8</NumSinksInProjectBatch>
         <NumEigsInProjectBatch>8</NumEigsInProjectBatch>
+        <!-- momenta of the inserted current: all integer n = (nx,ny,nz) with nx^2+ny^2+nz^2 <= this
+             value, q = 2 pi n / L (here L = 24); phase exp(-i q.x) at the insertion site x.
+             Optional, default 0 (zero momentum only).  Number of momenta N_q = 1, 7, 19, 27, 33, 57, 81
+             for 0, 1, ..., 6.  Every record then holds N_q x nev numbers (entry iq*nev + n), and the
+             contraction time and the file size grow by N_q.  The value is part of the file headers:
+             files written with another value need a different FileNameStub (files written before
+             this option existed count as 0). -->
+        <InsertionMomentumSquaredMax>6</InsertionMomentumSquaredMax>
         <!-- DEFAULT (production): no <InsertionGammas>, no insertion times, no source eigvecs.
              Each computation then covers the full set:
                - all 16 Dirac matrices gamma1^i gamma2^j gamma3^k gamma4^l (gamma index g = i+2j+4k+8l),
                - all insertion times between SourceTime and SinkTime (here 0..12: 13 times),
                - all 32 source eigvecs (the sink side always has all 32),
-             i.e. 13 x 16 x 32 x 32 x 4 x 4 complex numbers of generalized perambulators, plus the
+               - for each of the 81 momenta of the current (InsertionMomentumSquaredMax 6 above),
+             i.e. 16 x 81 x 13 x 32 x 32 x 4 x 4 complex numbers (4.4 GB) of generalized perambulators, plus the
              full ordinary perambulators of source times 0 and 12 (48 x 32 x 32 x 4 x 4 each).
              Sink-leg host memory: 13 slices x 0.34 GB = 4.4 GB (summed over the ranks). -->
         <Computation>

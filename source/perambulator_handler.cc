@@ -4,8 +4,10 @@
 #include "field_ops.h"
 #include <algorithm>  // std::find, std::sort, std::binary_search (GenPerambulatorHandler)
 
+     // (the MPI sum of GenPerambulatorHandler::contractAndWrite is done by allreduceSumInPlace,
+     //  gen_perambulator_kernels.cc; the header is kept for the rest of this file)
 #ifdef ARCH_PARALLEL
-#include <mpi.h>      // MPI_Allreduce in GenPerambulatorHandler::contractAndWrite
+#include <mpi.h>
 #endif
 
 #if defined(USE_GSL_CBLAS)
@@ -1636,11 +1638,13 @@ unique_ptr<GaugeConfigurationHandler> PerambulatorHandler::gaugeHandler;
 // ****************************************************************************************
 // ****************************************************************************************
 // *                                                                                      *
-// *           GenPerambulatorHandler: generalized perambulators J_G(t_f,t,t_i)           *
+// *      GenPerambulatorHandler: generalized perambulators J_G(t_f,t,t_i;q), projected   *
+// *      to the momenta q of the current (q^2 <= <InsertionMomentumSquaredMax>)          *
 // *                                                                                      *
 // *   Most of the members below are duplicated from PerambulatorHandler (see above) so   *
 // *   that the perambulator code is left untouched.  See perambulator_handler.h for the  *
-// *   physics conventions and the file format.                                           *
+// *   physics conventions and the file format, gen_perambulator_kernels.h for the        *
+// *   contraction, and doc_gen_per_momentum.pdf for the derivation.                      *
 // *                                                                                      *
 // ****************************************************************************************
 // ****************************************************************************************
@@ -1709,56 +1713,12 @@ static int gamma_factor_index(const string& factor)
  return -1;
 }
 
-    //  Even-odd layout of a local LattField: sites of parity p occupy the block
-    //  [p*loc_npsites, (p+1)*loc_npsites), and within the local time slice tloc
-    //  the sites of each parity are contiguous.  This returns the two contiguous
-    //  ranges [start1,start1+n1) and [start2,start2+n2) of time slice tloc
-    //  (same arithmetic as in make_source and getTimeSlicedInnerProducts).
-
-//computes the two contiguous (one per parity) site ranges of the local time slice `tloc`
-static void time_slice_site_ranges(int tloc, int& start1, int& n1, int& start2, int& n2)
-{
- int loc_nsites=LayoutInfo::getRankLatticeNumSites();
- int loc_npsites=loc_nsites/2;
- int start_parity=LayoutInfo::getMyStartParity();
- int tstride=LayoutInfo::getRankLattExtents()[0]*LayoutInfo::getRankLattExtents()[1]
-            *LayoutInfo::getRankLattExtents()[2];
- int parshift=loc_npsites*((start_parity+tloc)%2);
- start1=((tstride*tloc)/2) + parshift;
- int stop1=((1+tstride*(tloc+1))/2) + parshift;
- n1=stop1-start1;
- parshift=loc_npsites*((start_parity+1+tloc)%2);
- start2=((1+tstride*tloc)/2) + parshift;
- int stop2=((tstride*(tloc+1))/2) + parshift;
- n2=stop2-start2;
-}
-
-    //  Copies the local time slice "tloc" of the ColorSpinVector "field" into "out",
-    //  converting to double precision.  "out" must have room for
-    //  L = 12 * (local spatial volume) complex numbers; the sites are stored in the
-    //  order (parity-block 1, parity-block 2), each site as [spin][color].
-    //  The same ordering is used for all fields, so contractions over the slice
-    //  do not depend on it.
-
-//copies the local time slice `tloc` of the color-spin `field` into `out` (double precision)
-static void extract_time_slice(dcmplx* out, const LattField& field, int tloc)
-{
- int start1,n1,start2,n2;
- time_slice_site_ranges(tloc,start1,n1,start2,n2);
- int nelem=field.elemsPerSite();
- bool dp=(field.bytesPerWord()==sizeof(dcmplx));
- if (dp){
-    const dcmplx* z=reinterpret_cast<const dcmplx*>(field.getDataConstPtr());
-    std::copy(z+size_t(start1)*nelem,z+size_t(start1+n1)*nelem,out);
-    std::copy(z+size_t(start2)*nelem,z+size_t(start2+n2)*nelem,out+size_t(n1)*nelem);}
- else{
-    const fcmplx* z=reinterpret_cast<const fcmplx*>(field.getDataConstPtr());
-    const fcmplx* z1=z+size_t(start1)*nelem;
-    for (size_t k=0;k<size_t(n1)*nelem;++k) out[k]=dcmplx(z1[k].real(),z1[k].imag());
-    dcmplx* out2=out+size_t(n1)*nelem;
-    const fcmplx* z2=z+size_t(start2)*nelem;
-    for (size_t k=0;k<size_t(n2)*nelem;++k) out2[k]=dcmplx(z2[k].real(),z2[k].imag());}
-}
+    //  Time-slice access (the site ranges of a slice, the spin-split extraction of a
+    //  slice) and the contraction itself are in gen_perambulator_kernels.{h,cc}:
+    //  timeSliceSiteRanges (formerly time_slice_site_ranges here), extractTimeSliceSpinSplit
+    //  (replaces extract_time_slice: same sites, same order, but spin-split), the momentum
+    //  phases (InsertionMomentumPhases) and contractTimeSliceAllMomenta.  They need no
+    //  QUDA, so they can be tested on a machine without GPUs.
 
 //returns a compact string representation of a set of integers, e.g. "0-5 8 10-12"
 static string int_set_range_string(const set<int>& indices)
@@ -1987,13 +1947,31 @@ std::vector<std::string> GenPerambulatorHandler::selectInsertionGammas(XMLHandle
 }
 
 
+//returns q^2max for a <ComputationSet>: the value of the optional <InsertionMomentumSquaredMax>
+//tag, or 0 (zero momentum only, the behaviour before momenta were introduced) if it is absent
+int GenPerambulatorHandler::selectInsertionMomentumSqMax(XMLHandler& xmlcmp)
+{
+     // xml_tag_count looks at the root of xmlcmp and its direct children
+ int ntags=xml_tag_count(xmlcmp,"InsertionMomentumSquaredMax");
+ if (ntags==0) return 0;
+ if (ntags>1){
+    errorLaph("More than one <InsertionMomentumSquaredMax> tag in <ComputationSet>");}
+ int momsq_max=-1;
+ xmlread(xmlcmp,"InsertionMomentumSquaredMax",momsq_max,"LAPH_GENER_PERAMBULATORS");
+ if (momsq_max<0){
+    errorLaph(make_strf("Invalid <InsertionMomentumSquaredMax> %d: it must be an integer >= 0 "
+              "(in units of (2 pi/L)^2)",momsq_max));}
+ return momsq_max;
+}
+
+
 // *************************************************************************
 
 
 //initialize the class empty, and in ReadOnly mode
 GenPerambulatorHandler::GenPerambulatorHandler()
           : uPtr(0), gSmearPtr(0), qSmearPtr(0), qactionPtr(0),
-            fPtr(0), invertPtr(0), mode(ReadOnly), preconditioner(0),
+            fPtr(0), invertPtr(0), mode(ReadOnly), preconditioner(0), momsqMax(0),
             cachedSinkTime(-1), DHputPtr(0), DHgetPtr(0), perambPtr(0)  {}
 
 
@@ -2005,12 +1983,13 @@ GenPerambulatorHandler::GenPerambulatorHandler(const GaugeConfigurationInfo& gau
                                                const FileListInfo& flist,
                                                const string& smeared_quark_filestub,
                                                const vector<string>& insertion_gammas,
+                                               int insertion_momsq_max,
                                                Mode in_mode, const string& gauge_str)
-          : invertPtr(0), preconditioner(0), cachedSinkTime(-1), DHputPtr(0), DHgetPtr(0),
+          : invertPtr(0), preconditioner(0), momsqMax(0), cachedSinkTime(-1), DHputPtr(0), DHgetPtr(0),
             perambPtr(0)   // the ordinary perambulator writer is created by setPerambulatorFileList()
 {
  set_info(gaugeinfo,gluonsmear,quarksmear,quark,flist,
-          smeared_quark_filestub,insertion_gammas,gauge_str,in_mode);
+          smeared_quark_filestub,insertion_gammas,insertion_momsq_max,gauge_str,in_mode);
 }
 
 //clears the class, then initializes it
@@ -2021,11 +2000,12 @@ void GenPerambulatorHandler::setInfo(const GaugeConfigurationInfo& gaugeinfo,
                                      const FileListInfo& flist,
                                      const string& smeared_quark_filestub,
                                      const vector<string>& insertion_gammas,
+                                     int insertion_momsq_max,
                                      Mode in_mode, const string& gauge_str)
 {
  clear();
  set_info(gaugeinfo,gluonsmear,quarksmear,quark,flist,
-          smeared_quark_filestub,insertion_gammas,gauge_str,in_mode);
+          smeared_quark_filestub,insertion_gammas,insertion_momsq_max,gauge_str,in_mode);
 }
 
 
@@ -2037,6 +2017,7 @@ void GenPerambulatorHandler::set_info(const GaugeConfigurationInfo& gaugeinfo,
                                       const FileListInfo& flist,
                                       const string& smeared_quark_filestub,
                                       const vector<string>& insertion_gammas,
+                                      int insertion_momsq_max,
                                       const string& gauge_str, Mode in_mode)
 {
      // the Dirac matrices must be known before the data handlers are created,
@@ -2047,6 +2028,12 @@ void GenPerambulatorHandler::set_info(const GaugeConfigurationInfo& gaugeinfo,
  for (uint g=0;g<insertion_gammas.size();++g){
     gammaNames.push_back(canonicalGammaName(insertion_gammas[g]));
     gammaMats.push_back(gammaMatrixFromName(insertion_gammas[g]));}
+     // the same holds for the momenta of the current (also part of the headers):
+     // insertionMomentumList validates q^2max (>= 0, no aliasing on this lattice) and
+     // returns the momenta in their canonical order, which defines the momentum index iq
+ insMomenta=insertionMomentumList(insertion_momsq_max);
+ momsqMax=insertion_momsq_max;
+ momPhases.reset();          // built only during computeGenPerambulators
  cachedSinkTime=-1;
  cachedInsTimes.clear();
  sinkSlices.clear();
@@ -2114,6 +2101,9 @@ void GenPerambulatorHandler::clear()
  preconditioner=0;
  gammaNames.clear();
  gammaMats.clear();
+ momsqMax=0;
+ insMomenta.clear();
+ momPhases.reset();    // std::unique_ptr::reset() deletes the phase tables (no-op if none)
  cachedSinkTime=-1;
  cachedInsTimes.clear();
  sinkSlices.clear();
@@ -2331,6 +2321,12 @@ void GenPerambulatorHandler::setComputationSet(const XMLHandler& xmlin, bool tes
     if (gnames!=gammaNames){
        errorLaph("<InsertionGammas> in <ComputationSet> differ from those given to the GenPerambulatorHandler");}}
 
+     // likewise for the momenta of the current (q^2max); absent tag = 0, so this only
+     // complains if the <ComputationSet> asks for momenta the handler was not built with
+ if (selectInsertionMomentumSqMax(xmlrd)!=momsqMax){
+    errorLaph(make_strf("<InsertionMomentumSquaredMax> in <ComputationSet> (%d, 0 if absent) differs from the "
+              "value %d given to the GenPerambulatorHandler",selectInsertionMomentumSqMax(xmlrd),momsqMax));}
+
      // The list of Dirac matrices is fixed when the handler is created (it is part of the
      // file headers).  Unless in testing mode it must be the default list of all 16
      // gamma1^i gamma2^j gamma3^k gamma4^l (doLaphGenerPerambulators builds it with
@@ -2471,6 +2467,7 @@ void GenPerambulatorHandler::setComputationSet(const XMLHandler& xmlin, bool tes
  double vol3=double(LayoutInfo::getLattExtents()[0])*double(LayoutInfo::getLattExtents()[1])
             *double(LayoutInfo::getLattExtents()[2]);
  int nGammas=gammaNames.size();
+ int nMoms=insMomenta.size();
  printLaph("\nLAPH_GENER_PERAMBULATORS computations:\n");
  printLaph(make_strf("  NumSinksBeforeProject = %d",genComps.nSinkLaphBatch));
  printLaph(make_strf(" NumSinksInProjectBatch = %d",genComps.nSinkQudaBatch));
@@ -2484,6 +2481,24 @@ void GenPerambulatorHandler::setComputationSet(const XMLHandler& xmlin, bool tes
  printLaph(" Inserted Dirac matrices (gamma index: name):");
  for (uint g=0;g<gammaNames.size();++g){
     printLaph(make_strf("   %d: %s",int(g),gammaNames[g]));}
+
+     // momenta of the current, one line per value of n^2 (the list is sorted by n^2)
+ printLaph(make_strf("\n Momenta of the current: InsertionMomentumSquaredMax = %d -> %d momenta",momsqMax,nMoms));
+ printLaph("   q = 2 pi (nx/Lx, ny/Ly, nz/Lz), phase exp(-i q.x) at the insertion site x;");
+ printLaph("   record entry iq*nev + n = momentum index iq (counted along these lines), sink eigvec n");
+ {int iq=0;
+ while (iq<nMoms){
+    const Momentum& p0=insMomenta[iq];
+    int n2=p0.x*p0.x+p0.y*p0.y+p0.z*p0.z;
+    string line=make_str("   n^2 = ",n2," (iq = ",iq,"...):");
+    while ((iq<nMoms)&&(insMomenta[iq].x*insMomenta[iq].x+insMomenta[iq].y*insMomenta[iq].y
+                        +insMomenta[iq].z*insMomenta[iq].z==n2)){
+       line+=make_str(" (",insMomenta[iq].x,",",insMomenta[iq].y,",",insMomenta[iq].z,")");
+       ++iq;}
+    printLaph(line);}}   // printed directly: make_strf has a 1024-character limit
+ if (momsqMax==0){
+    printLaph("   (only zero momentum: set <InsertionMomentumSquaredMax> in <ComputationSet> for more)");}
+
  printLaph(make_strf("\n Number of computations = %d (sorted by sink time)",int(genComps.computations.size())));
  int count=0;
  for (list<GenPerambComputation>::const_iterator it=genComps.computations.begin();
@@ -2496,14 +2511,20 @@ void GenPerambulatorHandler::setComputationSet(const XMLHandler& xmlin, bool tes
     xmlout.put_child("SourceLaphEigvecIndices",int_set_range_string(it->src_lapheigvec_indices));
     printLaph(make_strf("\nComputation %d:",count));
     printLaph(xmlout.output());   // printed directly: make_strf has a 1024-character limit
-       // size of the generalized perambulator of this computation: insertion times x Dirac
-       // matrices x sink eigvecs x source eigvecs x sink spins x source spins complex numbers
-       // (double: the count can exceed the int range for large nev)
-    double nnumbers=double(it->ins_times.size())*double(nGammas)*double(nEigs)
+       // size of the generalized perambulator of this computation: Dirac matrices x momenta x
+       // insertion times x sink eigvecs x source eigvecs x sink spins x source spins complex
+       // numbers (double: the count can exceed the int range for large nev)
+    double nnumbers=double(nGammas)*double(nMoms)*double(it->ins_times.size())*double(nEigs)
                    *double(it->src_lapheigvec_indices.size())*double(Nspin)*double(Nspin);
-    printLaph(make_strf(" Generalized perambulator: %d ins. times x %d gammas x %d x %d eigvecs x 4 x 4 spins = %.0f complex numbers (%g GB)",
-              int(it->ins_times.size()),nGammas,int(nEigs),int(it->src_lapheigvec_indices.size()),
-              nnumbers,16.0*nnumbers/1.0e9));}
+    printLaph(make_strf(" Generalized perambulator: %d gammas x %d momenta x %d ins. times x %d x %d eigvecs x 4 x 4 spins",
+              nGammas,nMoms,int(it->ins_times.size()),int(nEigs),int(it->src_lapheigvec_indices.size())));
+    printLaph(make_strf("                           = %.0f complex numbers (%g GB)",nnumbers,16.0*nnumbers/1.0e9));
+       // host memory of the contraction buffer of one column chunk (per rank, see contractAndWrite)
+    int nbc=contractionColumnChunk(int(it->ins_times.size()),int(genComps.nSinkLaphBatch));
+    double bufmem=16.0*double(it->ins_times.size())*double(nGammas)*double(nMoms)*double(Nspin*nEigs)
+                 *double(nbc)/1.0e9;
+    printLaph(make_strf(" Contraction: chunks of %d of the %d solutions of a batch, buffer = %g GB per rank",
+              nbc,int(genComps.nSinkLaphBatch),bufmem));}
 
      // host memory of the sink-leg cache: one L x (4 nev) complex<double> matrix per kept
      // time slice, L = 12 * spatial volume (summed over all ranks; each rank stores only the
@@ -2571,7 +2592,7 @@ void GenPerambulatorHandler::outputSuffixMap(XMLHandler& xmlout)
 bool GenPerambulatorHandler::isInfoSet() const
 {
  return ((uPtr!=0)&&(gSmearPtr!=0)&&(qSmearPtr!=0)&&(fPtr!=0)
-        &&(qactionPtr!=0)&&(!gammaNames.empty()));
+        &&(qactionPtr!=0)&&(!gammaNames.empty())&&(!insMomenta.empty()));
 }
 
 
@@ -2625,6 +2646,44 @@ const std::vector<std::string>& GenPerambulatorHandler::getInsertionGammaNames()
  return gammaNames;
 }
 
+//return q^2max, the maximum squared momentum (units of (2 pi/L)^2) of the current
+int GenPerambulatorHandler::getMaxInsertionMomentumSquared() const
+{
+ check_info_set("getMaxInsertionMomentumSquared");
+ return momsqMax;
+}
+
+//return the momenta of the current, in momentum-index order
+const std::vector<Momentum>& GenPerambulatorHandler::getInsertionMomenta() const
+{
+ check_info_set("getInsertionMomenta");
+ return insMomenta;
+}
+
+//return the momentum index of `mom`, or -1 if it is not one of the momenta of the handler
+int GenPerambulatorHandler::getMomentumIndex(const Momentum& mom) const
+{
+ check_info_set("getMomentumIndex");
+     // std::find returns an iterator to the first element equal to `mom` (Momentum::operator==),
+     // or end() if there is none; the distance from begin() is then the index
+ vector<Momentum>::const_iterator it=std::find(insMomenta.begin(),insMomenta.end(),mom);
+ if (it==insMomenta.end()) return -1;
+ return int(it-insMomenta.begin());
+}
+
+//returns the number of source-leg solutions contracted together in contractAndWrite (see header)
+int GenPerambulatorHandler::contractionColumnChunk(int ninstimes, int nbatch) const
+{
+     // bytes of the result buffer per solution: (#ins. times) x (#G) x N_q x (4 nev) complex<double>
+ int nEigs=qSmearPtr->getNumberOfLaplacianEigenvectors();
+ double percolumn=16.0*double(ninstimes)*double(gammaNames.size())*double(insMomenta.size())
+                 *double(4*nEigs);
+ double nfit=std::floor(double(maxContractionBufferBytes)/percolumn);
+ if (nfit<1.0) return 1;                     // at least one solution per chunk
+ if (nfit>=double(nbatch)) return nbatch;    // the whole batch fits
+ return int(nfit);
+}
+
 //return the number of Laph eigenvectors
 uint GenPerambulatorHandler::getNumberOfLaplacianEigenvectors() const
 {
@@ -2659,6 +2718,28 @@ void GenPerambulatorHandler::outputInsertionGammas(XMLHandler& xmlout) const
 }
 
 
+//writes the <InsertionMomenta> block to `xmlout`: q^2max, the number of momenta, the phase
+//convention, the record layout, and for each momentum its index iq and its components nx ny nz
+void GenPerambulatorHandler::outputInsertionMomenta(XMLHandler& xmlout) const
+{
+ xmlout.set_root("InsertionMomenta");
+ xmlout.put_child("MaxMomentumSquared",make_string(momsqMax));
+ xmlout.put_child("NumMomenta",make_string(int(insMomenta.size())));
+     // two descriptive strings, so that a file explains itself (not compared by checkHeader)
+ xmlout.put_child("PhaseConvention",
+                  "sum over the sites x of the insertion time slice of exp(-2 pi i (nx X/Lx + ny Y/Ly + nz Z/Lz)), "
+                  "(X,Y,Z) = global site coordinates");
+ xmlout.put_child("RecordLayout","record entry iq*nev + n: momentum index iq (Index below), sink LapH eigvec n");
+ for (uint iq=0;iq<insMomenta.size();++iq){
+    XMLHandler xmlq;
+    xmlq.set_root("Momentum");
+    xmlq.put_child("Index",make_string(int(iq)));
+    xmlq.put_child("Components",make_string(insMomenta[iq].x)+" "+make_string(insMomenta[iq].y)
+                                +" "+make_string(insMomenta[iq].z));
+    xmlout.put_child(xmlq);}
+}
+
+
 //fills `xmlout`, with all the parameters relevant for the generalized perambulator, as a canonical data-file header block
 void GenPerambulatorHandler::getHeader(XMLHandler& xmlout) const
 {
@@ -2671,11 +2752,12 @@ void GenPerambulatorHandler::getHeader(XMLHandler& xmlout) const
  qactionPtr->output(xmltmp); xmlout.put_child(xmltmp);
  xmlout.put_child("NumSpinComponents",make_string(4));
  outputInsertionGammas(xmltmp); xmlout.put_child(xmltmp);
+ outputInsertionMomenta(xmltmp); xmlout.put_child(xmltmp);
 }
 
 
-//returns true if the header in `xmlin` matches the class attributes (including
-//the list of inserted Dirac matrices); `suffix` is unused
+//returns true if the header in `xmlin` matches the class attributes (including the list of
+//inserted Dirac matrices and the momenta of the current); `suffix` is unused
 bool GenPerambulatorHandler::checkHeader(XMLHandler& xmlin, int suffix)
 {
  check_info_set("checkHeader");
@@ -2704,7 +2786,29 @@ bool GenPerambulatorHandler::checkHeader(XMLHandler& xmlin, int suffix)
        xmlread(*it,"Name",name,"GenPerambulatorHandler");
        names.push_back(canonicalGammaName(name));}
     if (names!=gammaNames){
-       throw(std::invalid_argument("GenPerambulator checkEqual failed...InsertionGammas mismatch"));}}
+       throw(std::invalid_argument("GenPerambulator checkEqual failed...InsertionGammas mismatch"));}
+       // the momentum index iq of the record entries refers to this list.  Files written
+       // before the momenta were introduced have no <InsertionMomenta> block: they hold
+       // zero momentum only, with records of nev numbers, i.e. exactly what is written
+       // today with q^2max = 0, so they are read as such (backward compatibility)
+    int file_momsq_max=0;
+    vector<Momentum> file_moms(1,Momentum(0,0,0));
+    if (xml_tag_count(xmlr,"InsertionMomenta")==1){
+       XMLHandler xmlm(xmlr,"InsertionMomenta");
+       xmlread(xmlm,"MaxMomentumSquared",file_momsq_max,"GenPerambulatorHandler");
+       list<XMLHandler> xmlms(xmlm.find("Momentum"));
+       file_moms.clear();
+       for (list<XMLHandler>::iterator it=xmlms.begin();it!=xmlms.end();++it){
+          vector<int> comps;
+          xmlread(*it,"Components",comps,"GenPerambulatorHandler");
+          if (comps.size()!=3){
+             throw(std::invalid_argument("GenPerambulator checkEqual failed...bad momentum in InsertionMomenta"));}
+          file_moms.push_back(Momentum(comps[0],comps[1],comps[2]));}}
+    else if (xml_tag_count(xmlr,"InsertionMomenta")>1){
+       throw(std::invalid_argument("GenPerambulator checkEqual failed...several InsertionMomenta blocks"));}
+       // same q^2max and the same momenta in the same order (vector== compares element-wise)
+    if ((file_momsq_max!=momsqMax)||(file_moms!=insMomenta)){
+       throw(std::invalid_argument("GenPerambulator checkEqual failed...InsertionMomenta mismatch"));}}
  catch(const exception& xp){ return false;}
  return true;
 }
@@ -2725,6 +2829,7 @@ void GenPerambulatorHandler::writeHeader(XMLHandler& xmlout,
  fkey.output(xmltmp); xmlout.put_child(xmltmp);
  xmlout.put_child("NumSpinComponents",make_string(4));
  outputInsertionGammas(xmltmp); xmlout.put_child(xmltmp);
+ outputInsertionMomenta(xmltmp); xmlout.put_child(xmltmp);
 }
 
  // ************************************************************************************
@@ -2757,7 +2862,8 @@ bool GenPerambulatorHandler::setUpPreconditioning(QudaInvertParam& invParam)
     //  Generalized perambulator computation: for each computation (t_i, t_f,
     //  insertion times, source eigvec set) do the sink-leg inversions from t_f
     //  (if needed), the source-leg inversions from t_i, and the contractions
-    //  on the insertion time slices for all the Dirac matrices (all 16 by default).
+    //  on the insertion time slices for all the Dirac matrices (all 16 by default)
+    //  and all the momenta of the current (phase exp(-i q.x) at the insertion site).
 
 
 //executes the full generalized perambulator computation for all entries in the computation set;
@@ -2836,6 +2942,15 @@ void GenPerambulatorHandler::computeGenPerambulators(bool extra_soln_check, bool
  if (precond){
     printLaph(make_str(" Time to set up inverter preconditioner was ",precondtime," seconds"));}
 
+    // momentum phase tables exp(-i q.x) for the sites of this rank (they depend only on the
+    // lattice layout and the momenta, so they are built once for all computations);
+    // std::unique_ptr::reset(p) takes ownership of the new object (and would delete an old one)
+ rolex.reset(); rolex.start();
+ momPhases.reset(new InsertionMomentumPhases(insMomenta));
+ rolex.stop();
+ printLaph(make_strf("Momentum phase tables for %d momenta of the current set up in %g seconds",
+           int(insMomenta.size()),rolex.getTimeInSeconds()));
+
  GenTimers timers;
  int count=0;
  int ncomp=genComps.computations.size();
@@ -2855,8 +2970,9 @@ void GenPerambulatorHandler::computeGenPerambulators(bool extra_soln_check, bool
     computeGenPerambulators(*it,evList,print_coeffs,extra_soln_check,report_gflops,timers);
     }
 
-    // release the sink-leg cache and the bookkeeping of this run
+    // release the sink-leg cache, the phase tables and the bookkeeping of this run
  cachedSinkTime=-1; cachedInsTimes.clear(); sinkSlices.clear();
+ momPhases.reset();
  perambWritten.clear();
 
  //// Info print to stdout ////
@@ -2874,7 +2990,8 @@ void GenPerambulatorHandler::computeGenPerambulators(bool extra_soln_check, bool
     printLaph(make_str("     Inverter preconditioner time = ",precondtime," seconds"));}
  printLaph(make_str("           Total time in inverter = ",timers.inv," seconds"));
  printLaph(make_str("  Time slice extraction time      = ",timers.extract," seconds"));
- printLaph(make_str("  Contraction (incl. MPI) time    = ",timers.contract," seconds"));
+ printLaph(make_str("  Contraction time (phases, zgemm, projection on the G's) = ",timers.contract," seconds"));
+ printLaph(make_str("  Sum over the MPI ranks time     = ",timers.reduce," seconds"));
  printLaph(make_str("          Total file writing time = ",timers.write," seconds"));
  printLaph(" Ordinary perambulators (computed alongside, same inversions):");
  printLaph(make_str("Projection onto LapH eigvecs time = ",timers.evproj," seconds"));
@@ -3039,9 +3156,12 @@ void GenPerambulatorHandler::computeSinkLeg(int snk_time, const vector<int>& ins
              errorLaph(make_strf("Sink-leg inversion (sink time %d, spin %d, eigvec %d) failed to converge:"
                        " generalized perambulators cannot be computed",
                        snk_time,batchInds[i]/nEigs+1,batchInds[i]%nEigs));}
+             // keep the slice of every kept insertion time, spin-split: solution a occupies
+             // the L = 12V numbers starting at a*L, ordered [spin][site][color], i.e. the
+             // columns 4a .. 4a+3 of the (3V) x (4*Na) matrix used by the contraction
           for (map<int,vector<dcmplx>>::iterator st=sinkSlices.begin();st!=sinkSlices.end();++st){
-             extract_time_slice(st->second.data()+size_t(batchInds[i])*L,sinkBatchData[i],
-                                st->first-mytmin);}}
+             extractTimeSliceSpinSplit(st->second.data()+size_t(batchInds[i])*L,sinkBatchData[i],
+                                       st->first-mytmin);}}
        bulova.stop();
        timers.extract+=bulova.getTimeInSeconds();
 
@@ -3199,7 +3319,8 @@ void GenPerambulatorHandler::computeGenPerambulators(const GenPerambComputation&
              perambSolutions.push_back(&sinkBatchData[i]);
              perambInds.push_back(batchInds[i]);}}
 
-          // (3a) generalized perambulators: contract with the sink leg on the insertion slices
+          // (3a) generalized perambulators: contract with the sink leg on the insertion slices,
+          //      for all Dirac matrices and all momenta of the current
        if (!genSolutions.empty()){
           contractAndWrite(comp,srcspin,genSolutions,genInds,print_coeffs,timers);}
 
@@ -3215,113 +3336,136 @@ void GenPerambulatorHandler::computeGenPerambulators(const GenPerambComputation&
 
 
 //contracts the source-leg `solutions` (source spin `srcspin`, eigvec indices `srcev_inds`) with
-//the cached sink leg on all insertion times of `comp`, for all Dirac matrices, sums over the MPI
-//ranks, and writes the records [J_G(t_f,t,t_i) gamma_4]_{a b}^{n k} to the currently open file
+//the cached sink leg on all insertion times of `comp`, for all Dirac matrices and all momenta of
+//the current, sums over the MPI ranks, and writes the records [J_G(t_f,t,t_i;q) gamma_4]_{a b}^{n k}
+//(one record per (a, t, k, G) holding all momenta, entry iq*nev + n) to the currently open file
 void GenPerambulatorHandler::contractAndWrite(const GenPerambComputation& comp, int srcspin,
                                               const vector<const LattField*>& solutions,
                                               const vector<int>& srcev_inds, bool print_coeffs,
                                               GenTimers& timers)
 {
- StopWatch bulova; bulova.start();
+ if (!momPhases){     // a std::unique_ptr converts to false when it owns nothing
+    errorLaph("GenPerambulatorHandler::contractAndWrite: the momentum phase tables are not set up");}
+
+ //// (1) Sizes, factors and buffers ////
+
  const int Nspin=4;
  const int nsc=FieldNspin*FieldNcolor;     // 12 complex numbers per site, ordered [spin][color]
  int nEigs = qSmearPtr->getNumberOfLaplacianEigenvectors();
- int Na = Nspin*nEigs;                     // sink-leg columns a = (spin-1)*nEigs + n
- int nb = solutions.size();                // source-leg columns b
+ int Na = Nspin*nEigs;                     // sink-leg solutions a = (spin-1)*nEigs + n
+ int nb = solutions.size();                // source-leg solutions b of this batch
  int nGammas = gammaNames.size();
+ int nMoms = insMomenta.size();
  int nT = comp.ins_times.size();
- int tstride=LayoutInfo::getRankLattExtents()[0]*LayoutInfo::getRankLattExtents()[1]
-            *LayoutInfo::getRankLattExtents()[2];
- size_t L = size_t(nsc)*size_t(tstride);
+ int V=LayoutInfo::getRankLattExtents()[0]*LayoutInfo::getRankLattExtents()[1]
+      *LayoutInfo::getRankLattExtents()[2];   // sites of one local time slice
+ size_t L = size_t(nsc)*size_t(V);         // complex numbers of one solution on one slice
  int mytmin=LayoutInfo::getMyCommCoords()[3]*LayoutInfo::getRankLattExtents()[3];
  int mytmax=mytmin+LayoutInfo::getRankLattExtents()[3]-1;
  double soln_rescale=qactionPtr->getSolutionRescaleFactor();
+ double scale=soln_rescale*soln_rescale;   // one factor r for each of the two solves
 
-     // P*Gamma_g, where P = gamma_5 (DP) swaps spin rows 0<->2 and 1<->3
- vector<SpinMatrix> PG(nGammas,SpinMatrix(16));
- for (int g=0;g<nGammas;++g)
- for (int r=0;r<4;++r)
- for (int c=0;c<4;++c){
-    PG[g][4*r+c]=gammaMats[g][4*(r^2)+c];}
+     // P*Gamma_g, where P = gamma_5 (DP) swaps spin rows 0<->2 and 1<->3, kept as its
+     // non-zero entries (4 for each of the 16 default matrices) for the projection of the
+     // spin-resolved sums onto the G's
+ vector<SpinMatrixEntries> PG;
+ PG.reserve(nGammas);
+ for (int g=0;g<nGammas;++g){
+    SpinMatrix m(16);
+    for (int r=0;r<4;++r)
+    for (int c=0;c<4;++c){
+       m[4*r+c]=gammaMats[g][4*(r^2)+c];}
+    PG.push_back(SpinMatrixEntries(m));}
 
-     // result C for all (t, g): block (jt,g) is the column-major Na x nb matrix
-     //   C[a + Na*b] = sum_{x in slice t} B_a(x)^dag (P G_g) F_b(x)
- size_t blocksize=size_t(Na)*size_t(nb);
- vector<dcmplx> res(size_t(nT)*size_t(nGammas)*blocksize,dcmplx(0.0,0.0));
- vector<dcmplx> Fslice(L*size_t(nb));
- vector<dcmplx> W(L*size_t(nb));
- const dcmplx zone(1.0,0.0);
- const dcmplx zzero(0.0,0.0);
- double extracttime=0.0;
-
+     // for every insertion slice of this rank: the spatial index of the site at each
+     // position of the extraction order (needed for the phases; same for all chunks)
+ map<int,vector<int>> sliceSites;
  for (int jt=0;jt<nT;++jt){
     int tg=comp.ins_times[jt];
-    if ((tg<mytmin)||(tg>mytmax)) continue;          // slice not on this rank: contributes zero
-    const vector<dcmplx>& Bslice(sinkSlices.at(tg));
+    if ((tg>=mytmin)&&(tg<=mytmax)){
+       sliceSites[tg]=momPhases->sliceSpatialIndices(tg-mytmin);}}
 
-       // source-leg slices, column b = solution b
-    StopWatch timex; timex.start();
-    for (int b=0;b<nb;++b){
-       extract_time_slice(Fslice.data()+size_t(b)*L,*solutions[b],tg-mytmin);}
-    timex.stop();
-    extracttime+=timex.getTimeInSeconds();
+     // The batch is contracted in column chunks of nbc solutions, so that the result buffer
+     //    res[ jt*tblk + (g*nMoms + iq)*blk + b*Na + a ],   blk = Na*nbk,  tblk = nGammas*nMoms*blk,
+     // i.e. one column-major Na x nbk block per (insertion time, G, momentum), stays below
+     // maxContractionBufferBytes.  The chunks run over the SOLUTIONS (not over the times), so
+     // that all ranks work on their own slices at the same time, and every chunk gives
+     // complete records (all times, G's and momenta of its solutions).
+ int nbc=contractionColumnChunk(nT,nb);
+ vector<dcmplx> res(size_t(nT)*size_t(nGammas)*size_t(nMoms)*size_t(Na)*size_t(nbc));
+ vector<dcmplx> Fslice(L*size_t(nbc));     // spin-split source-leg slices of one chunk
+ vector<dcmplx> workF, workD, workPh;      // workspaces of contractTimeSliceAllMomenta
+ vector<dcmplx> rec;                       // one record: nMoms*nEigs numbers
+ double extracttime=0.0, contracttime=0.0, reducetime=0.0, otime=0.0;
+ StopWatch bulova;
 
-    for (int g=0;g<nGammas;++g){
-          // W = (P G_g) F, site-wise in spin, diagonal in color
-       const dcmplx* M=PG[g].data();
-       for (int b=0;b<nb;++b){
-          const dcmplx* f=Fslice.data()+size_t(b)*L;
-          dcmplx* w=W.data()+size_t(b)*L;
-          for (int site=0;site<tstride;++site,f+=nsc,w+=nsc){
-             for (int r=0;r<4;++r){
-                for (int c=0;c<FieldNcolor;++c){
-                   dcmplx z(0.0,0.0);
-                   for (int s=0;s<4;++s){
-                      z+=M[4*r+s]*f[s*FieldNcolor+c];}
-                   w[r*FieldNcolor+c]=z;}}}}
+ for (int b0=0;b0<nb;b0+=nbc){
+    int nbk=std::min(nbc,nb-b0);            // solutions b0 .. b0+nbk-1 in this chunk
+    size_t blk=size_t(Na)*size_t(nbk);
+    size_t tblk=size_t(nGammas)*size_t(nMoms)*blk;
+    size_t nres=size_t(nT)*tblk;
+       // slices not on this rank contribute zero to the MPI sum
+    std::fill(res.begin(),res.begin()+nres,dcmplx(0.0,0.0));
 
-          // C = B^dag W  (B: L x Na, W: L x nb, both column-major)
-       dcmplx* C=res.data()+(size_t(jt)*size_t(nGammas)+size_t(g))*blocksize;
-       cblas_zgemm(CblasColMajor,CblasConjTrans,CblasNoTrans,Na,nb,int(L),
-                   (const void*)(&zone),(const void*)(Bslice.data()),int(L),
-                   (const void*)(W.data()),int(L),(const void*)(&zzero),(void*)(C),Na);}}
+    //// (2) Contraction on the insertion slices of this rank ////
 
-     // sum over the spatial sites on all ranks
-#ifdef ARCH_PARALLEL
- int status=MPI_Allreduce(MPI_IN_PLACE,res.data(),2*int(res.size()),MPI_DOUBLE,MPI_SUM,MPI_COMM_WORLD);
- if (status!=MPI_SUCCESS){
-    errorLaph("MPI_Allreduce failed in GenPerambulatorHandler::contractAndWrite");}
-#endif
- bulova.stop();
- timers.extract+=extracttime;
- timers.contract+=bulova.getTimeInSeconds()-extracttime;
- printLaph(make_str(" contraction of this batch took ",bulova.getTimeInSeconds()," seconds"));
-
-     // rearrange data then output to file:
-     //   rec[n] = r^2 eps_{a'} C[(a'-1)*nEigs + n, b]   (a' = gamma_5 partner of sink spin a)
- bulova.reset(); bulova.start();
- double scale=soln_rescale*soln_rescale;
- for (int b=0;b<nb;++b){
     for (int jt=0;jt<nT;++jt){
-       for (int g=0;g<nGammas;++g){
-          const dcmplx* C=res.data()+(size_t(jt)*size_t(nGammas)+size_t(g))*blocksize+size_t(b)*Na;
-          for (int snkspin=1;snkspin<=Nspin;++snkspin){
-             int partner=(snkspin<=2)?(snkspin+2):(snkspin-2);   // a'
-             double eps=(partner<=2)?1.0:-1.0;                    // gamma_4 sign of a'
-             vector<dcmplx> rec(nEigs);
-             for (int n=0;n<nEigs;++n){
-                rec[n]=scale*eps*C[(partner-1)*nEigs+n];}
-             DHputPtr->putData(GenRecordKey(snkspin,comp.ins_times[jt],srcev_inds[b],g),rec);   // save to binary file
-             if (print_coeffs){
-                printLaph(make_strf("srcev_index = %d, src spin = %d, snk spin = %d, ins time = %d, gamma = %s",
-                          srcev_inds[b],srcspin,snkspin,comp.ins_times[jt],gammaNames[g]));
-                for (int n=0;n<nEigs;n++){
-                   printLaph(make_strf("coef for eigenlevel %d = (%14.8f, %14.8f)",
-                             n,real(rec[n]),imag(rec[n])));}}}}}}
- bulova.stop();
- double otime=bulova.getTimeInSeconds();
- printLaph(make_str(" Output of this batch to file took ",otime," seconds"));
+       int tg=comp.ins_times[jt];
+       if ((tg<mytmin)||(tg>mytmax)) continue;          // slice not on this rank
+       const vector<dcmplx>& Bslice(sinkSlices.at(tg));
+
+          // source-leg slices, spin-split: solution b occupies columns 4b..4b+3
+       bulova.reset(); bulova.start();
+       for (int b=0;b<nbk;++b){
+          extractTimeSliceSpinSplit(Fslice.data()+size_t(b)*L,*solutions[b0+b],tg-mytmin);}
+       bulova.stop();
+       extracttime+=bulova.getTimeInSeconds();
+
+          // for every momentum: phase, ONE spin-resolved zgemm, projection onto the G's
+       bulova.reset(); bulova.start();
+       contractTimeSliceAllMomenta(Bslice.data(),Na,Fslice.data(),nbk,V,*momPhases,
+                                   sliceSites.at(tg),PG,res.data()+size_t(jt)*tblk,
+                                   workF,workD,workPh);
+       bulova.stop();
+       contracttime+=bulova.getTimeInSeconds();}
+
+    //// (3) Sum over the spatial sites on all ranks (collective: every rank calls it) ////
+
+    bulova.reset(); bulova.start();
+    allreduceSumInPlace(res.data(),nres);
+    bulova.stop();
+    reducetime+=bulova.getTimeInSeconds();
+
+    //// (4) Rearrange and write: one record per (sink spin, ins. time, source eigvec, G) ////
+    //      rec[iq*nev + n] = r^2 eps_{a'} C_{G,q_iq}[(a'-1)*nev + n, b]   (a' = gamma_5 partner of a)
+
+    bulova.reset(); bulova.start();
+    for (int b=0;b<nbk;++b){
+       for (int jt=0;jt<nT;++jt){
+          for (int g=0;g<nGammas;++g){
+             const dcmplx* Cg=res.data()+size_t(jt)*tblk+size_t(g)*size_t(nMoms)*blk;   // block (jt, g, iq=0)
+             for (int snkspin=1;snkspin<=Nspin;++snkspin){
+                assembleGenPerambRecord(Cg,blk,nMoms,nEigs,b,snkspin,scale,rec);
+                DHputPtr->putData(GenRecordKey(snkspin,comp.ins_times[jt],srcev_inds[b0+b],g),rec);   // save to binary file
+                if (print_coeffs){
+                   printLaph(make_strf("srcev_index = %d, src spin = %d, snk spin = %d, ins time = %d, gamma = %s",
+                             srcev_inds[b0+b],srcspin,snkspin,comp.ins_times[jt],gammaNames[g]));
+                   for (int iq=0;iq<nMoms;++iq){
+                      printLaph(make_strf(" momentum (%d,%d,%d):",insMomenta[iq].x,insMomenta[iq].y,insMomenta[iq].z));
+                      for (int n=0;n<nEigs;n++){
+                         const dcmplx z=rec[size_t(iq)*nEigs+n];
+                         printLaph(make_strf("coef for eigenlevel %d = (%14.8f, %14.8f)",n,real(z),imag(z)));}}}}}}}
+    bulova.stop();
+    otime+=bulova.getTimeInSeconds();}
+
+ timers.extract+=extracttime;
+ timers.contract+=contracttime;
+ timers.reduce+=reducetime;
  timers.write+=otime;
+ printLaph(make_strf(" contraction of this batch (%d solutions, %d momenta, chunks of %d) took %g seconds"
+           " (extraction %g, contraction %g, MPI sum %g)",nb,nMoms,nbc,
+           extracttime+contracttime+reducetime,extracttime,contracttime,reducetime));
+ printLaph(make_str(" Output of this batch to file took ",otime," seconds"));
 }
 
 
@@ -3543,7 +3687,7 @@ void GenPerambulatorHandler::make_source(LattField& ferm_src, const void* ev_src
 }
 
 
-//returns the record rec[n] for the given file and record key indices;
+//returns the whole record rec[iq*nev + n] (all momenta) for the given file and record key indices;
 //throws an error if in Compute mode, if the class is uninitialized, or if any index is out of range
 const GenPerambulatorHandler::DataType& GenPerambulatorHandler::getData(
                              int src_time, int snk_time, int src_spin, int snk_spin,
@@ -3564,6 +3708,28 @@ const GenPerambulatorHandler::DataType& GenPerambulatorHandler::getData(
  GenFileKey fkey(src_time,snk_time,src_spin);
  GenRecordKey rkey(snk_spin,ins_time,src_eigvec_index,gamma_index);
  return DHgetPtr->getData(fkey,rkey);
+}
+
+
+//returns the nev numbers of momentum `mom` of the record for the given indices (a copy of
+//rec[iq*nev + n], n = 0..nev-1, iq = getMomentumIndex(mom)); throws an error as getData above,
+//if `mom` is not one of the momenta of the handler, or if the record has an unexpected length
+GenPerambulatorHandler::DataType GenPerambulatorHandler::getData(
+                             int src_time, int snk_time, int src_spin, int snk_spin,
+                             int ins_time, int src_eigvec_index, int gamma_index,
+                             const Momentum& mom) const
+{
+ int iq=getMomentumIndex(mom);
+ if (iq<0){
+    errorLaph(make_strf("getData in GenPerambulatorHandler: momentum (%d,%d,%d) is not among the "
+              "momenta of the handler (q^2max = %d)",mom.x,mom.y,mom.z,momsqMax));}
+ const DataType& rec=getData(src_time,snk_time,src_spin,snk_spin,ins_time,src_eigvec_index,gamma_index);
+ size_t nEigs=getNumberOfLaplacianEigenvectors();
+ if (rec.size()!=insMomenta.size()*nEigs){
+    errorLaph("getData in GenPerambulatorHandler: record length differs from N_q * nev");}
+     // copy the iq-th group of nev numbers: the vector constructor from two iterators
+     // copies the range [first, last)
+ return DataType(rec.begin()+iq*nEigs,rec.begin()+(iq+1)*nEigs);
 }
 
 

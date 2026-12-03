@@ -181,20 +181,24 @@ void doLaphQuarkLineEnds(XMLHandler& xmltask);
 void doLaphQuarkPerambulators(XMLHandler& xmltask);
 
 /**
- * @brief Task to compute the LapH generalized quark perambulators J_Γ(t_f,t,t_i) and write them to file(s).
+ * @brief Task to compute the LapH generalized quark perambulators J_Γ(t_f,t,t_i;q), projected to the
+ *        momenta q of the current, and write them to file(s).
  *
- * Computes J_Γ(t_f,t,t_i) = V†(t_f) M⁻¹(t_f,t) Γ M⁻¹(t,t_i) V(t_i) (Peardon et al., Eq. 22) for
- * local, zero-momentum Dirac matrices Γ inserted on time slice t, with the two-sided method:
- * inversions from the source time t_i (source eigenvectors, 4 spins) and from the
- * sink time t_f (all nev eigenvectors, 4 spins), glued by γ5-hermiticity with a contraction on
- * each insertion time slice.  The stored records are [J_Γ γ4]_{αβ}^{nk}, i.e. the same γ4
- * convention as the ordinary perambulator files.
+ * Computes J_Γ(t_f,t,t_i;q) = Σ_x e^{−iq·x} V†(t_f) M⁻¹(t_f;x,t) Γ M⁻¹(x,t;t_i) V(t_i)
+ * (Peardon et al., Eq. 22, Fourier transformed in the insertion point x) for local Dirac matrices Γ
+ * inserted at the site (x,t), with the two-sided method: inversions from the source time t_i
+ * (source eigenvectors, 4 spins) and from the sink time t_f (all nev eigenvectors, 4 spins), glued by
+ * γ5-hermiticity with a contraction on each insertion time slice.  x is the global spatial coordinate
+ * and q = 2π n/L for all integer n with n² ≤ @c \<InsertionMomentumSquaredMax\> (q²max, optional in
+ * @c \<ComputationSet\>, default 0 = zero momentum only, the original quantity; N_q = 1, 7, 19, 27,
+ * 33, 57, 81 momenta for q²max = 0..6).  The stored records are [J_Γ γ4]_{αβ}^{nk}, i.e. the same γ4
+ * convention as the ordinary perambulator files; one record holds all momenta (entry iq·nev + n).
  *
  * By default each computation (t_i, t_f) covers the FULL set, which needs no extra inversion:
  * all nev source eigenvectors, all insertion times t = min(t_i,t_f)..max(t_i,t_f)
  * (|t_f − t_i| + 1 values, no wrap-around) and all 16 Γ_g = γ1^i γ2^j γ3^k γ4^l
- * (i,j,k,l ∈ {0,1}, gamma index g = i + 2j + 4k + 8l), i.e. (|t_f − t_i| + 1) × 16 × nev × nev × 4 × 4
- * complex numbers.  Subsets (@c \<InsertionGammas\>, @c \<InsertionTimes\>/@c \<InsertionTimeMin\>/
+ * (i,j,k,l ∈ {0,1}, gamma index g = i + 2j + 4k + 8l), for each of the N_q momenta, i.e.
+ * 16 × N_q × (|t_f − t_i| + 1) × nev × nev × 4 × 4 complex numbers.  Subsets (@c \<InsertionGammas\>, @c \<InsertionTimes\>/@c \<InsertionTimeMin\>/
  * @c \<InsertionTimeMax\>, @c \<SourceLaphEigvecIndices\>/@c \<SourceLaphEigvecIndexMin\>/
  * @c \<SourceLaphEigvecIndexMax\>) are honoured only with @c \<TestingMode\>true\</TestingMode\>
  * in the task; without it these tags must select exactly the default set.
@@ -226,9 +230,11 @@ void doLaphQuarkPerambulators(XMLHandler& xmltask);
  * the LapH projection of the ordinary perambulators, exactly as in LAPH_QUARK_PERAMBULATORS.
  *
  * Output: generalized perambulators, one file per (source time, sink time, source spin), with
- * records keyed by (sink spin, insertion time, source eigvec, Γ index) and holding nev complex
- * doubles (sink eigvec index); the byte-by-byte format is documented in perambulator_handler.h
- * (GenPerambulatorHandler).  Ordinary perambulators: one file per (source time, source spin), records
+ * records keyed by (sink spin, insertion time, source eigvec, Γ index) and holding N_q·nev complex
+ * doubles (entry iq·nev + n: momentum index iq, as listed in the file header's
+ * @c \<InsertionMomenta\>, and sink eigvec index n); the byte-by-byte format is documented in
+ * perambulator_handler.h (GenPerambulatorHandler).  Files written before the momenta existed
+ * count as q²max = 0; files with another q²max (or Γ list) need a new @c FileNameStub.  Ordinary perambulators: one file per (source time, source spin), records
  * keyed by (sink spin, sink time, source eigvec), as for LAPH_QUARK_PERAMBULATORS.  The two
  * @c FileNameStub values must differ.
  *
@@ -257,6 +263,8 @@ void doLaphQuarkPerambulators(XMLHandler& xmltask);
  *       <NumSinksBeforeProject>  8 </NumSinksBeforeProject>  (sources per inversion batch)
  *       <NumSinksInProjectBatch> 8 </NumSinksInProjectBatch> (laphSinkProject: solutions per tile)
  *       <NumEigsInProjectBatch>  8 </NumEigsInProjectBatch>  (laphSinkProject: eigvecs per tile)
+ *       <InsertionMomentumSquaredMax> 6 </InsertionMomentumSquaredMax>  (optional, default 0:
+ *                                          momenta of the current, here all 81 with n² ≤ 6)
  *       <InsertionGammas>                 (testing mode only; absent = the 16 default matrices)
  *          <Gamma>gamma4</Gamma>          (factors: 1 gamma1..gamma5 gammax/y/z/t gamma0=gamma4)
  *          <Gamma>gamma3 gamma5</Gamma>   (product left to right)

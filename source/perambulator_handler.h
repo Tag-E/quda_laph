@@ -6,10 +6,13 @@
 #include "quark_smearing_handler.h"
 #include "inverter_info.h"
 #include "array.h"
+#include "momenta.h"                   // Momentum: integer three-momentum of the current
+#include "gen_perambulator_kernels.h"  // host kernels of the generalized perambulator contraction
 
 //include std headers
-#include <set>    // std::set (sets of indices, record bookkeeping)
-#include <tuple>  // std::tuple (GenPerambulatorHandler::perambWritten)
+#include <set>     // std::set (sets of indices, record bookkeeping)
+#include <tuple>   // std::tuple (GenPerambulatorHandler::perambWritten)
+#include <memory>  // std::unique_ptr (GenPerambulatorHandler::momPhases)
 
 
 //general namespace for Laph library
@@ -741,12 +744,28 @@ class PerambulatorHandler
 // **************************************************************************************
 // *                                                                                    *
 // *  "GenPerambulatorHandler" handles computation of and subsequent access to the      *
-// *  GENERALIZED quark perambulators (Peardon et al., PRD 80 054506, Eq. 22):          *
+// *  GENERALIZED quark perambulators (Peardon et al., PRD 80 054506, Eq. 22),          *
+// *  projected to a definite three-momentum q of the inserted current:                 *
 // *                                                                                    *
-// *     J_G(t_f, t, t_i) = V^dag(t_f) M^{-1}(t_f,t) G M^{-1}(t,t_i) V(t_i)             *
+// *     J_G(t_f, t, t_i; q) = sum_{x in slice t} exp(-i q.x)                           *
+// *                             V^dag(t_f) M^{-1}(t_f; x,t) G M^{-1}(x,t; t_i) V(t_i)  *
 // *                                                                                    *
-// *  where G is a local (zero-momentum, undisplaced) Dirac matrix inserted on          *
-// *  time slice t and summed over all spatial sites of that slice.                     *
+// *  where G is a local (undisplaced) Dirac matrix inserted at the site (x,t), x is    *
+// *  the GLOBAL spatial coordinate of the site (origin at the lattice site 0), and     *
+// *                                                                                    *
+// *     q = 2 pi (nx/Lx, ny/Ly, nz/Lz),   n = (nx,ny,nz) integers,                     *
+// *                                                                                    *
+// *  for ALL n with nx^2 + ny^2 + nz^2 <= <InsertionMomentumSquaredMax> (q^2max, in    *
+// *  units of (2 pi/L)^2; default 0, i.e. only q = 0, the original behaviour).         *
+// *  Instead of keeping the open spatial index x (L^3 values per entry), only the      *
+// *  N_q requested Fourier components are kept.  N_q = 1, 7, 19, 27, 33, 57, 81 for    *
+// *  q^2max = 0, 1, ..., 6.  The phase is that of makeMomentumPhaseField (field_ops):  *
+// *  exp(-i q.x) = exp(-2 pi i (nx X/Lx + ny Y/Ly + nz Z/Lz)).  The list of momenta    *
+// *  is symmetric under q -> -q; with this sign, and the usual hadron interpolators    *
+// *  O(p) = sum_x exp(-i p.x) O(x) at the sink and their conjugates at the source,     *
+// *  momentum conservation reads p_f = p_i - q (use the record at -q for p_f = p_i+q). *
+// *  On a lattice with q^2max components that alias (2*floor(sqrt(q^2max)) >= L_i)     *
+// *  the task aborts.                                                                  *
 // *                                                                                    *
 // *  This class is a sibling of "PerambulatorHandler": most of its members are         *
 // *  duplicated from there, so that the (working) perambulator code is untouched.      *
@@ -764,12 +783,14 @@ class PerambulatorHandler
 // *     (both included, no wrap-around): |t_f - t_i| + 1 times,                        *
 // *   - all 16 Dirac matrices G_g = gamma1^i gamma2^j gamma3^k gamma4^l,               *
 // *     i,j,k,l = 0,1, gamma index g = i + 2j + 4k + 8l (see defaultInsertionGammas),  *
-// *   - all 4 source spins b and 4 sink spins a.                                       *
+// *   - all 4 source spins b and 4 sink spins a,                                       *
+// *   - all N_q momenta q of the current with q^2 <= q^2max (this one is a physics     *
+// *     choice, not a subset: it is set in every mode, default q^2max = 0).            *
 // *  The generalized perambulator of one (t_i, t_f) then has                           *
-// *     (|t_f - t_i| + 1) x 16 x nev x nev x 4 x 4  complex numbers.                   *
+// *     16 x N_q x (|t_f - t_i| + 1) x nev x nev x 4 x 4  complex numbers.             *
 // *  The cost in inversions does not change (4*nev from t_f, 4*nev from t_i); the      *
-// *  contraction cost and the file size grow as (#times) x (#gammas), and the host     *
-// *  memory of the sink-leg cache as (#times), see "Cost" below.                       *
+// *  contraction cost and the file size grow as (#times) x (#gammas) x N_q, and the    *
+// *  host memory of the sink-leg cache as (#times), see "Cost" below.                  *
 // *  Subsets (<SourceLaphEigvecIndices>, <SourceLaphEigvecIndexMin/Max>,               *
 // *  <InsertionTimes>, <InsertionTimeMin/Max>, <InsertionGammas>) are honoured only    *
 // *  with <TestingMode>true</TestingMode> in the task; without it these tags must      *
@@ -793,10 +814,15 @@ class PerambulatorHandler
 // *     eta_{n,a}(t_f)^dag S(t_f; x) = eps_{a'} B_{n,a'}(x)^dag P,                     *
 // *                                                                                    *
 // *  where a' = a+2 for a=1,2 and a' = a-2 for a=3,4.  The stored quantity is then     *
-// *  obtained by a purely local contraction on each insertion time slice t:            *
+// *  obtained by a purely local contraction on each insertion time slice t (the phase  *
+// *  is a number at the site x, so it does not interfere with the gamma_5 trick):      *
 // *                                                                                    *
-// *     rec[n] = r^2 eps_{a'} sum_{x in slice t} B_{n,a'}(x)^dag (P G) F_{k,b}(x)      *
-// *            = [ J_G(t_f,t,t_i) gamma_4 ]_{a b}^{n k}                                *
+// *     rec[iq*nev + n] = r^2 eps_{a'} sum_{x in slice t} exp(-i q_iq.x)               *
+// *                          B_{n,a'}(x)^dag (P G) F_{k,b}(x)                          *
+// *                     = [ J_G(t_f,t,t_i;q_iq) gamma_4 ]_{a b}^{n k}                  *
+// *                                                                                    *
+// *  i.e. ONE record holds all N_q momenta: entry iq*nev + n is momentum iq (position  *
+// *  in the header's <InsertionMomenta> list) and sink eigvec n.                       *
 // *                                                                                    *
 // *  (r = QuarkActionInfo::getSolutionRescaleFactor(), i.e. the same QUDA mass         *
 // *  normalization as the perambulators).  NOTE the trailing gamma_4: exactly as       *
@@ -815,8 +841,20 @@ class PerambulatorHandler
 // *     16 bytes * 12 * (spatial volume) * (#kept slices) * 4*nev   (total over        *
 // *  all MPI ranks; each rank stores only the slices it owns).                         *
 // *  E.g. 24^3 x 48, nev = 32: 0.34 GB per slice; 96^3 x 192, nev = 768: 0.52 TB       *
-// *  per slice.  The contraction costs per source batch one zgemm per (slice, G).      *
-// *  Requires all 4 spin components (no UpperSpinComponentsOnly).                      *
+// *  per slice.  Requires all 4 spin components (no UpperSpinComponentsOnly).          *
+// *                                                                                    *
+// *  Contraction (CPU, host BLAS; see gen_perambulator_kernels.h): the time slices     *
+// *  are stored "spin-split", so that the sum over x and color with the two spin       *
+// *  indices left open is ONE zgemm per (slice, momentum):                             *
+// *     D_q[(a,s'),(b,s)] = sum_{x,c} conj(B_a(x)_{s'c}) exp(-i q.x) F_b(x)_{s c},     *
+// *  (4*4nev) x (4 nb) x (3V); the 16 G's follow as C_G = sum_{s',s} (P G)_{s's} D_q,  *
+// *  which costs 4 products per G and (a,b).  Per source batch of nb solutions this    *
+// *  is 8 * 16 * 4nev * nb * 3V * N_q flops per slice: 4 times fewer than one zgemm    *
+// *  per (slice, G, q), and the sink-leg slice is read once per momentum instead of    *
+// *  16 times.  Each rank contracts its own slices, then one MPI_Allreduce sums over   *
+// *  the ranks.  The result buffer holds (#times) x 16 x N_q x 4nev x nbc complex      *
+// *  numbers per rank, so the batch is contracted in column chunks of nbc <= nb        *
+// *  solutions such that this stays below 1 GiB (at least one solution per chunk).     *
 // *                                                                                    *
 // *  --------------------------------------------------------------------------------  *
 // *  ORDINARY PERAMBULATORS, COMPUTED ALONGSIDE (shared inversions)                    *
@@ -902,11 +940,26 @@ class PerambulatorHandler
 // *                 <Matrix>re00 im00 re01 im01 ... re33 im33</Matrix></Gamma>         *
 // *              ...                                                                   *
 // *           </InsertionGammas>                                                       *
+// *           <InsertionMomenta>                                                       *
+// *              <MaxMomentumSquared>q2max</MaxMomentumSquared>                        *
+// *              <NumMomenta>N_q</NumMomenta>                                          *
+// *              <PhaseConvention>...</PhaseConvention>                                *
+// *              <RecordLayout>...</RecordLayout>                                      *
+// *              <Momentum><Index>iq</Index>                                           *
+// *                 <Components>nx ny nz</Components></Momentum>                       *
+// *              ...                                                                   *
+// *           </InsertionMomenta>                                                      *
 // *        </GenPerambulatorHandlerDataFile>                                           *
 // *     <Matrix> is row-major: entry (row,col) = (snk-side spin, src-side spin).       *
+// *     Momentum order: increasing n^2, then lexicographic in (nx,ny,nz); iq = 0 is    *
+// *     always (0,0,0).  A header WITHOUT <InsertionMomenta> (files written before     *
+// *     the momenta were introduced) is read as q2max = 0: such files are exactly the  *
+// *     q2max = 0 files of today (same keys, records of nev numbers), so they can be   *
+// *     read and extended with q2max = 0.  Files with another q2max (or gamma list)    *
+// *     do not match the header check: use a new FileNameStub.                         *
 // *   - records: one per GenRecordKey = (sink spin a, insertion time t, source         *
-// *     eigvec k, gamma index g), each holding nev complex<double>: rec[n], n = sink    *
-// *     eigvec index (see formula above).                                              *
+// *     eigvec k, gamma index g), each holding N_q*nev complex<double>:                *
+// *     rec[iq*nev + n], iq = momentum index, n = sink eigvec index (see above).       *
 // *                                                                                    *
 // *  Binary layout of each file (IOMap / IOFMHandler, see io_map.h, io_fm_handler.cc;  *
 // *  "rel" offsets are relative to byte 33 = 1 + 32):                                  *
@@ -915,8 +968,8 @@ class PerambulatorHandler
 // *     byte 33       uint64    start of the record map (rel)                          *
 // *     byte 41       char      'Y'/'N' checksums present                              *
 // *     byte 42       int32     header length h, followed by h bytes of XML header     *
-// *     ...           records:  uint64 size (=4+16*nev) | int32 nev |                  *
-// *                             nev x complex128 (re,im) | [uint32 checksum]           *
+// *     ...           records:  uint64 size (=4+16*N_q*nev) | int32 N_q*nev |          *
+// *                             N_q*nev x complex128 (re,im) | [uint32 checksum]       *
 // *     map (at rel mapstart):  uint64 nrec | uint64 keysize (= 8) |                   *
 // *                             nrec x (uint32 word0, uint32 word1) |                  *
 // *                             nrec x uint64 record position (rel) |                  *
@@ -931,30 +984,37 @@ class PerambulatorHandler
 // *                                                                                    *
 // *  Suggested numpy tensor for one (t_i, t_f) with the default full set (0-based      *
 // *  spins; tmin = min(t_i,t_f), nT = |t_f - t_i| + 1):                                *
-// *     Jg4[g, t - tmin, a, b, n, k] = rec[n] of file (t_i,t_f,b+1), key (a+1,t,k,g)   *
-// *     shape (16, nT, 4, 4, nev, nev)                                                 *
+// *     Jg4[g, iq, t - tmin, n, k, a, b] = rec[iq*nev + n]                             *
+// *                         of file (t_i,t_f,b+1), key (a+1,t,k,g)                     *
+// *     i.e. rec.reshape(N_q, nev) gives [iq, n];  shape (16, N_q, nT, nev, nev, 4, 4) *
 // *     and J = Jg4 with the b = 2,3 entries multiplied by -1.                         *
 // *  The file set of a run holds 4 files per (t_i, t_f), each with 4*nT*nev*16         *
-// *  records of nev complex numbers.  Gen. files written with another gamma list       *
-// *  (e.g. an older 3-matrix test list) do not match the header check: use a new stub. *
+// *  records of N_q*nev complex numbers.  Gen. files written with another gamma list   *
+// *  (e.g. an older 3-matrix test list) or another q2max do not match the header       *
+// *  check: use a new stub.                                                            *
 // *                                                                                    *
 // **************************************************************************************
 
 
 /**
- * @brief Manages computation of and I/O access to generalized quark perambulators
- *        J_Γ(t_f,t,t_i) = V†(t_f) M⁻¹(t_f,t) Γ M⁻¹(t,t_i) V(t_i) in the LapH distillation framework.
+ * @brief Manages computation of and I/O access to momentum-projected generalized quark perambulators
+ *        J_Γ(t_f,t,t_i;q) = Σ_{x} e^{−iq·x} V†(t_f) M⁻¹(t_f;x,t) Γ M⁻¹(x,t;t_i) V(t_i) in the LapH
+ *        distillation framework.
  *
  * Sibling class of PerambulatorHandler: most members are duplicated from there so that the
  * existing (tested) perambulator code is not modified.  The generalized perambulator is computed
  * with the two-sided method: inversions from the source time t_i (source eigenvectors) and from
  * the sink time t_f (all eigenvectors), glued together with γ5-hermiticity by a local
- * contraction on each insertion time slice t, for each Dirac matrix Γ.
+ * contraction on each insertion time slice t, for each Dirac matrix Γ and each momentum q of the
+ * current (all integer n with n² ≤ q²max, q = 2π n/L; q²max = 0 gives the original zero-momentum
+ * quantity).  The momentum phase is applied in the contraction, so the inversions are unchanged.
  * By default the full set is computed: all nev source eigenvectors, all insertion times
  * min(t_i,t_f)..max(t_i,t_f) and all 16 Γ_g = γ1^i γ2^j γ3^k γ4^l (g = i+2j+4k+8l); subsets
  * only in testing mode (see setComputationSet()).
- * The stored records are [J_Γ(t_f,t,t_i) γ4]_{αβ}^{nk} (same γ4 convention as PerambulatorHandler).
- * See the banner comment above for the full formulae and the byte-by-byte file format.
+ * The stored records are [J_Γ(t_f,t,t_i;q) γ4]_{αβ}^{nk} (same γ4 convention as PerambulatorHandler),
+ * one record per (α, t, k, Γ) holding all momenta: entry iq·nev + n.
+ * See the banner comment above for the full formulae and the byte-by-byte file format, and
+ * doc_gen_per_momentum.pdf in the repository for the derivation.
  *
  * Because the inversions dominate the cost and both legs are ordinary perambulator solves, in
  * @c Compute mode the handler ALSO writes the ordinary perambulators [τ(t',t0) γ4] (all sink times t')
@@ -1115,13 +1175,27 @@ class GenPerambulatorHandler
    std::vector<std::string> gammaNames;
    std::vector<SpinMatrix> gammaMats;
 
+       // momenta of the inserted current: all integer n with n^2 <= momsqMax, in the
+       // canonical order of insertionMomentumList (the position iq in this list is the
+       // momentum index of the record entries rec[iq*nev + n]; part of the file headers)
+   int momsqMax;
+   std::vector<Momentum> insMomenta;
+
+       // phase tables exp(-i q.x) of insMomenta on the sites of this rank, built at the
+       // start of computeGenPerambulators() (they need the lattice layout) and released at
+       // its end; null otherwise.  std::unique_ptr deletes the object it owns automatically.
+   std::unique_ptr<InsertionMomentumPhases> momPhases;
+
        // structure containing the computations to perform
    GenPerambComputations genComps;
 
        // cache of the sink leg: insertion time slices of all 4*nev sink-leg
        // solutions for sink time cachedSinkTime.  sinkSlices[t] (only for the
-       // insertion times t owned by this rank) is a column-major L x (4*nev)
-       // matrix, L = 12 * (local spatial volume), column a = (spin-1)*nev + n
+       // insertion times t owned by this rank) holds, for each sink-leg solution
+       // a = (spin-1)*nev + n, its L = 12 * (local spatial volume) numbers of slice t
+       // "spin-split" (extractTimeSliceSpinSplit): block a starts at a*L and is
+       // ordered [spin s'][site][color].  Seen as one matrix it is column-major
+       // (3V) x (4*4nev) with column 4a+s', which the spin-resolved zgemm uses.
    int cachedSinkTime;
    std::vector<int> cachedInsTimes;
    std::map<int,std::vector<std::complex<double>>> sinkSlices;
@@ -1171,11 +1245,20 @@ class GenPerambulatorHandler
    std::set<std::tuple<int,int,int>> perambWritten;
 
        // accumulated timings (seconds) of a computeGenPerambulators() call
-       // (evproj and perambwrite refer to the ordinary perambulators)
+       // (evproj and perambwrite refer to the ordinary perambulators; contract is the
+       // phase multiplication + zgemm + projection onto the G's, reduce the MPI sum)
    struct GenTimers {
-      double makesrc=0.0, inv=0.0, extract=0.0, contract=0.0, write=0.0;
+      double makesrc=0.0, inv=0.0, extract=0.0, contract=0.0, reduce=0.0, write=0.0;
       double evproj=0.0, perambwrite=0.0;
    };
+
+       // upper limit (bytes, per rank) of the buffer holding the contracted sums of one
+       // column chunk in contractAndWrite: (#ins. times) x (#G) x N_q x 4nev x nbc complex
+       // numbers.  The source-leg batch is split into chunks of nbc solutions to respect it
+       // (but at least one solution per chunk, see contractionColumnChunk)
+   //   (constexpr: a compile-time constant; in C++17 such a static member is implicitly
+   //    "inline", so it needs no separate definition in the .cc file)
+   static constexpr size_t maxContractionBufferBytes = size_t(1)<<30;   // 1 GiB
 
 
  //public methods and attributes
@@ -1201,9 +1284,16 @@ class GenPerambulatorHandler
     *                                   parseInsertionGammas()) only in testing mode.  Their order
     *                                   defines the gamma index g stored in the record keys, and
     *                                   existing files are accepted only if they have the same list.
+    * @param insertion_momsq_max        q²max: the momenta of the current are all integer n with
+    *                                   n² ≤ q²max (units of 2π/L, see insertionMomentumList());
+    *                                   0 = zero momentum only (the original quantity).  Part of the
+    *                                   file headers: existing files are accepted only if they have
+    *                                   the same momenta (files without momentum info count as 0).
     * @param in_mode                    Handler mode (default @c ReadOnly).
     * @param gauge_str                  Registry label for the gauge field handler
     *                                   (default @c "default_gauge_field"); only relevant in @c Compute mode.
+    *
+    * @throws errorLaph if q²max < 0 or if its momenta alias on this lattice.
     */
    GenPerambulatorHandler(const GaugeConfigurationInfo& gaugeinfo,
                           const GluonSmearingInfo& gluonsmear,
@@ -1212,6 +1302,7 @@ class GenPerambulatorHandler
                           const FileListInfo& flist,
                           const std::string& smeared_quark_filestub,
                           const std::vector<std::string>& insertion_gammas,
+                          int insertion_momsq_max,
                           Mode in_mode=ReadOnly,
                           const std::string& gauge_str="default_gauge_field");
 
@@ -1228,6 +1319,7 @@ class GenPerambulatorHandler
                 const FileListInfo& flist,
                 const std::string& smeared_quark_filestub,
                 const std::vector<std::string>& insertion_gammas,
+                int insertion_momsq_max,
                 Mode in_mode=ReadOnly,
                 const std::string& gauge_str="default_gauge_field");
 
@@ -1300,6 +1392,20 @@ class GenPerambulatorHandler
     */
    static std::vector<std::string> selectInsertionGammas(XMLHandler& xmlcmp, bool testing_mode);
 
+   /**
+    * @brief Reads q²max, the maximum squared momentum of the current, for a @c \<ComputationSet\>.
+    *
+    * Reads the optional tag @c \<InsertionMomentumSquaredMax\> (an integer ≥ 0, in units of
+    * (2π/L)²) from the root of @p xmlcmp or its direct children.  Absent: returns 0, i.e. only
+    * zero momentum, which reproduces the output of the code before momenta were introduced, so
+    * that old input files keep working.  The momenta used are then insertionMomentumList(q²max).
+    * Unlike the subsets of eigenvectors, times and Γ's, this is a physics choice allowed in every
+    * mode (there is no "full set" of momenta to fall back on).
+    *
+    * @throws errorLaph if the tag is repeated or its value is negative.
+    */
+   static int selectInsertionMomentumSqMax(XMLHandler& xmlcmp);
+
    // Getters //
 
    //return a reference to the gauge configuration info object in the class
@@ -1319,6 +1425,16 @@ class GenPerambulatorHandler
 
    //return the (canonical) names of the inserted Dirac matrices, in gamma-index order
    const std::vector<std::string>& getInsertionGammaNames() const;
+
+   //return q^2max, the maximum squared momentum (units of (2 pi/L)^2) of the current
+   int getMaxInsertionMomentumSquared() const;
+
+   //return the momenta of the current, in momentum-index order (record entry iq*nev + n)
+   const std::vector<Momentum>& getInsertionMomenta() const;
+
+   //return the momentum index iq of `mom` (its position in getInsertionMomenta()), or -1 if
+   //`mom` is not one of the momenta of the handler
+   int getMomentumIndex(const Momentum& mom) const;
 
    //return the number of Laph eigenvectors
    uint getNumberOfLaplacianEigenvectors() const;
@@ -1418,6 +1534,11 @@ class GenPerambulatorHandler
     *                                     any other value uses invertQuda() one source at a time.
     *   - @c \<InsertionGammas\>        — (optional here) if present it must coincide with the
     *                                     list given to the constructor.
+    *   - @c \<InsertionMomentumSquaredMax\> — (optional here) if present it must coincide with the
+    *                                     q²max given to the constructor.
+    *
+    * The printout includes the momenta, the size of each computation (now × N_q) and the
+    * per-rank memory of the contraction buffer.
     *
     * Each @c \<Computation\> child specifies
     *   - @c \<SourceTime\> (t_i) and @c \<SinkTime\> (t_f),
@@ -1446,7 +1567,9 @@ class GenPerambulatorHandler
     * setComputationSet().  For each computation the sink leg (4*nev inversions from t_f) is
     * computed lazily (only if some generalized record is missing) or taken from the cache, then
     * the source leg is inverted in batches, contracted with the sink leg on the insertion time
-    * slices for every Dirac matrix, and written to the output files specified by the FileListInfo.
+    * slices for every Dirac matrix and every momentum of the current, and written to the output
+    * files specified by the FileListInfo.  The momentum phase tables (#momPhases) are built at
+    * the start and released at the end.
     *
     * The same source-leg solutions are also projected onto the LapH eigenvectors of every time
     * slice and written as ordinary perambulators (source time t_i) to the files given by
@@ -1468,11 +1591,19 @@ class GenPerambulatorHandler
 
         // get routines
 
-   //returns the record rec[n], n = 0..nev-1 (see banner comment), for the given file key
+   //returns the whole record rec[iq*nev + n], iq = 0..N_q-1 (momentum index, see
+   //getInsertionMomenta), n = 0..nev-1 (see banner comment), for the given file key
    //(src_time, snk_time, src_spin) and record key (snk_spin, ins_time, src_eigvec_index, gamma_index);
    //throws an error if in Compute mode, if the class is uninitialized, or if any index is out of range
    const DataType& getData(int src_time, int snk_time, int src_spin, int snk_spin,
                            int ins_time, int src_eigvec_index, int gamma_index) const;
+
+   //returns the nev numbers of ONE momentum `mom` of that record, i.e. rec[iq*nev + n],
+   //n = 0..nev-1, with iq = getMomentumIndex(mom) (a copy, since it is part of a record);
+   //throws an error as getData above, or if `mom` is not one of the momenta of the handler
+   DataType getData(int src_time, int snk_time, int src_spin, int snk_spin,
+                    int ins_time, int src_eigvec_index, int gamma_index,
+                    const Momentum& mom) const;
 
    //returns true if the record for the given indices exists on disk;
    //returns false if the class is uninitialized, in Compute mode, or an index is out of range
@@ -1492,14 +1623,26 @@ class GenPerambulatorHandler
                  const FileListInfo& flist,
                  const std::string& smeared_quark_filestub,
                  const std::vector<std::string>& insertion_gammas,
+                 int insertion_momsq_max,
                  const std::string& gauge_str, Mode in_mode);
 
    //writes the <InsertionGammas> block (names and matrices) to `xmlout`
    void outputInsertionGammas(XMLHandler& xmlout) const;
 
+   //writes the <InsertionMomenta> block (q^2max, phase convention, record layout and the list of
+   //momenta with their index iq) to `xmlout`
+   void outputInsertionMomenta(XMLHandler& xmlout) const;
+
    //returns true if the header in `xmlin` matches the class attributes (including the list
-   //of inserted Dirac matrices); `suffix` is unused
+   //of inserted Dirac matrices and the momenta; a header without <InsertionMomenta> counts as
+   //q^2max = 0, i.e. momentum (0,0,0) only); `suffix` is unused
    bool checkHeader(XMLHandler& xmlr, int suffix);
+
+   //returns the number nbc of source-leg solutions contracted together in contractAndWrite, for a
+   //computation with `ninstimes` insertion times and a batch of `nbatch` solutions: the largest
+   //nbc <= nbatch whose result buffer (ninstimes x #G x N_q x 4nev x nbc complex numbers) fits
+   //in maxContractionBufferBytes, but at least 1
+   int contractionColumnChunk(int ninstimes, int nbatch) const;
    //writes the per-file XML header block to `xmlout`, including all common parameters plus
    //the GenFileKey from `fkey`; the `suffix` parameter is unused
    void writeHeader(XMLHandler& xmlout, const GenFileKey& fkey,
@@ -1547,7 +1690,8 @@ class GenPerambulatorHandler
     * @brief Computes the sink leg for sink time @p snk_time and stores its insertion time slices.
     *
     * Inverts all 4*nev sources gamma_4 (v_n(t_f) (x) e_s), s = 1..4, n = 0..nev-1, in batches, and keeps
-    * only the time slices in @p ins_times owned by this rank (in #sinkSlices).  The caller passes
+    * only the time slices in @p ins_times owned by this rank (in #sinkSlices, spin-split by
+    * extractTimeSliceSpinSplit(), ready for the spin-resolved contraction).  The caller passes
     * the union of the insertion times of all computations with this sink time (#sinkLegInsTimes),
     * so that they can all use the cache.  Any previous
     * cache is discarded.  Since these are exactly the ordinary perambulator solves for source
@@ -1584,10 +1728,15 @@ class GenPerambulatorHandler
    /**
     * @brief Contracts a batch of source-leg solutions with the cached sink leg and writes the records.
     *
-    * For every insertion time t of @p comp owned by this rank and every Dirac matrix g, computes
-    * C = B^dag (P Γ_g) F with a single zgemm (B = cached sink-leg slice, F = source-leg slices),
-    * sums over all MPI ranks, applies the eps/rescale factors and writes one record per
-    * (sink spin, t, source eigvec, g) into the currently open file.
+    * For every insertion time t of @p comp owned by this rank, every Dirac matrix g and every
+    * momentum q of the current, computes C = Σ_x B(x)^dag e^{−iq·x} (P Γ_g) F(x)
+    * (B = cached sink-leg slice, F = source-leg slices) with contractTimeSliceAllMomenta(): one
+    * spin-resolved zgemm per (t, q), then the projection onto the Γ_g.  The batch is processed in
+    * column chunks (contractionColumnChunk()) to bound the memory.  For each chunk all ranks
+    * contract their own slices, the sums are added over the MPI ranks (allreduceSumInPlace()),
+    * and one record per (sink spin, t, source eigvec, g), holding all momenta
+    * (rec[iq*nev + n], assembleGenPerambRecord()), is written into the currently open file.
+    * Requires #momPhases (built by computeGenPerambulators()).
     *
     * @param comp         The computation (provides the insertion times).
     * @param srcspin      Source spin b (1..4) of this batch.

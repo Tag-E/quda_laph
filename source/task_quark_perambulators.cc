@@ -299,12 +299,18 @@ void doLaphQuarkPerambulators(XMLHandler& xmltask)
 
 // *****************************************************************************************
 // *                                                                                       *
-// *   Task to compute the LapH generalized quark perambulators                            *
+// *   Task to compute the LapH generalized quark perambulators, projected to the          *
+// *   momentum q of the inserted current,                                                 *
 // *                                                                                       *
-// *      J_G(t_f,t,t_i) = V^dag(t_f) M^{-1}(t_f,t) G M^{-1}(t,t_i) V(t_i)                 *
+// *      J_G(t_f,t,t_i;q) = sum_{x} exp(-i q.x)                                           *
+// *                           V^dag(t_f) M^{-1}(t_f;x,t) G M^{-1}(x,t;t_i) V(t_i)         *
 // *                                                                                       *
-// *   and write them to file(s) (records store J_G gamma_4, as for the perambulators;     *
-// *   see perambulator_handler.h for conventions and the binary file format).             *
+// *   (x = global spatial coordinate of the insertion site on slice t), for all integer   *
+// *   n = L q / (2 pi) with n^2 <= <InsertionMomentumSquaredMax> (q^2max, default 0 =     *
+// *   zero momentum only), and write them to file(s) (records store J_G gamma_4, as for   *
+// *   the perambulators, one record holding all momenta: entry iq*nev + n; see            *
+// *   perambulator_handler.h for conventions and the binary file format, and              *
+// *   doc_gen_per_momentum.pdf).                                                          *
 // *                                                                                       *
 // *   The ORDINARY perambulators tau(t',t0) = V^dag(t') M^{-1}(t',t0) V(t0) are ALWAYS    *
 // *   computed alongside, reusing the same inversions (no extra inversion), and written   *
@@ -321,9 +327,12 @@ void doLaphQuarkPerambulators(XMLHandler& xmltask)
 // *    - all 16 inserted Dirac matrices G_g = gamma1^i gamma2^j gamma3^k gamma4^l,        *
 // *      i,j,k,l = 0,1, gamma index g = i + 2j + 4k + 8l (Dirac-Pauli basis; the list     *
 // *      with the 4x4 matrices is written into every file header),                        *
-// *   i.e. (|t_f-t_i|+1) x 16 x nev x nev x 4 x 4 complex numbers per computation.        *
-// *   The inversions do not depend on the number of times and G's, but the sink-leg host  *
-// *   memory grows with the number of times (it is printed in the log).                   *
+// *    - all N_q momenta of the current with n^2 <= q^2max (N_q = 1, 7, 19, 27, 33, 57,   *
+// *      81 for q^2max = 0..6; q^2max is a physics choice, set in every mode),            *
+// *   i.e. 16 x N_q x (|t_f-t_i|+1) x nev x nev x 4 x 4 complex numbers per computation.  *
+// *   The inversions do not depend on the number of times, G's and momenta, but the       *
+// *   sink-leg host memory grows with the number of times, and the contraction time and   *
+// *   the file size with times x G's x momenta (all printed in the log).                  *
 // *                                                                                       *
 // *   TESTING MODE: with <TestingMode>true</TestingMode> subsets may be selected with     *
 // *   <InsertionGammas> (in <ComputationSet>), <InsertionTimes> or <InsertionTimeMin>/    *
@@ -363,6 +372,8 @@ void doLaphQuarkPerambulators(XMLHandler& xmltask)
 // *            <NumSinksBeforeProject>  8 </NumSinksBeforeProject> (inversion batch size) *
 // *            <NumSinksInProjectBatch> 8 </NumSinksInProjectBatch> (see below)           *
 // *            <NumEigsInProjectBatch>  8 </NumEigsInProjectBatch>  (see below)           *
+// *            <InsertionMomentumSquaredMax> 6 </InsertionMomentumSquaredMax>             *
+// *                         (optional, default 0: momenta n^2 <= 6 of the current, 81)    *
 // *            (testing mode only:                                                        *
 // *            <InsertionGammas>                                                          *
 // *               <Gamma>gamma4</Gamma>                                                   *
@@ -403,7 +414,11 @@ void doLaphQuarkPerambulators(XMLHandler& xmltask)
 // *      done once per sink time and reused by all its computations (the sink leg keeps   *
 // *      the union of their insertion times)                                              *
 // *    - generalized perambulator files written with another list of Dirac matrices       *
-// *      (e.g. an older 3-matrix test list) do not match: use a new <FileNameStub>        *
+// *      (e.g. an older 3-matrix test list) or another q^2max do not match: use a new     *
+// *      <FileNameStub>.  Files written before the momenta existed count as q^2max = 0.   *
+// *    - momentum convention: phase exp(-i q.x), q = 2 pi n / L, x = global coordinates;  *
+// *      with O(p) = sum_x exp(-i p.x) O(x) at the sink, p_f = p_i - q.  The aliasing     *
+// *      check requires 2*floor(sqrt(q^2max)) < L in each spatial direction.              *
 // *    - file names and repeated runs: the files are FileNameStub.N; the suffix N says    *
 // *      nothing about the content.  The key of a file, (t_i, t_f, source spin) for the   *
 // *      generalized and (t0, source spin) for the ordinary perambulators, is in its XML  *
@@ -420,8 +435,9 @@ void doLaphQuarkPerambulators(XMLHandler& xmltask)
 // *****************************************************************************************
 
 //reads GaugeConfigurationInfo, GluonSmearingInfo, QuarkSmearingInfo, QuarkActionInfo, the two FileListInfos (generalized
-//and ordinary perambulator files) and InverterInfo from `xmltask`, and the inserted Dirac matrices from its <ComputationSet>;
-//computes the generalized perambulators and, with the same inversions, the ordinary perambulators, and writes them directly
+//and ordinary perambulator files) and InverterInfo from `xmltask`, and the inserted Dirac matrices and q^2max (momenta of the
+//current) from its <ComputationSet>; computes the momentum-projected generalized perambulators and, with the same
+//inversions, the ordinary perambulators, and writes them directly
 //to file (LapH eigenvectors are read from file if <SmearedQuarkFileStub> is given, otherwise taken from HostGlobal)
 void doLaphGenerPerambulators(XMLHandler& xmltask)
 {
@@ -487,6 +503,12 @@ void doLaphGenerPerambulators(XMLHandler& xmltask)
  XMLHandler xmlcmp(xmltask,"ComputationSet");
  vector<string> insertion_gammas(GenPerambulatorHandler::selectInsertionGammas(xmlcmp,testing_mode));
 
+    // the momenta of the current are also part of the file headers: all integer n with
+    // n^2 <= q^2max = <InsertionMomentumSquaredMax> (in <ComputationSet>, units of (2 pi/L)^2);
+    // absent tag = 0, i.e. zero momentum only, as before this option existed.  This is a
+    // physics choice, allowed in every mode (the list is printed by setComputationSet)
+ int insertion_momsq_max=GenPerambulatorHandler::selectInsertionMomentumSqMax(xmlcmp);
+
  // print banner and info-class summaries to stdout //
 
  printLaph("\n");
@@ -514,7 +536,7 @@ void doLaphGenerPerambulators(XMLHandler& xmltask)
 
      // create handler
  GenPerambulatorHandler Q(gaugeinfo,gSmear,qSmear,quark,files,
-                          smeared_quark_filestub,insertion_gammas,mode);
+                          smeared_quark_filestub,insertion_gammas,insertion_momsq_max,mode);
 
      // set the output files of the ordinary perambulators, computed with the same
      // inversions (checks the headers of existing files in that list)
