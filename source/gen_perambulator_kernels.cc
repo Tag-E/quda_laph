@@ -2,13 +2,18 @@
 #include "gen_perambulator_kernels.h"
 #include "layout_info.h"   // LayoutInfo: lattice extents, MPI layout, even-odd site order
 #include "laph_stdio.h"    // errorLaph, make_strf
+#include "stop_watch.h"    // StopWatch: timing of the contraction parts
 
 //include std headers
 #include <algorithm>       // std::sort, std::min, std::fill
 #include <cmath>           // std::cos, std::sin
 
 #ifdef ARCH_PARALLEL
-#include <mpi.h>           // MPI_Allreduce in allreduceSumInPlace
+#include <mpi.h>           // MPI_Allreduce in allreduceSumInPlace and minMaxOverRanks
+#endif
+
+#ifdef _OPENMP
+#include <omp.h>           // omp_get_max_threads (the compiler defines _OPENMP when OpenMP is on)
 #endif
 
     // host BLAS: cblas_zgemm (complex double matrix product)
@@ -264,6 +269,41 @@ SpinMatrixEntries::SpinMatrixEntries(const std::vector<std::complex<double>>& m)
 }
 
 
+//projects nq spin-resolved blocks D onto the spin matrices PG (output blocks overwritten)
+void projectSpinMatrices(const dcmplx* D, int nq, int Na, int nb,
+                         const std::vector<SpinMatrixEntries>& PG,
+                         dcmplx* out, size_t qstride, size_t gstride)
+{
+ const int nG=PG.size();
+ const size_t M=size_t(FieldNspin)*size_t(Na);     // rows of each D block: (a, s') -> 4a+s'
+ const size_t dblk=M*size_t(FieldNspin)*size_t(nb); // complex numbers of one D block
+ const dcmplx zzero(0.0,0.0);
+ const int ntasks=nq*nG;                            // one task = one output block (j, g)
+
+     // "#pragma omp parallel for" splits the iterations of the next loop among the OpenMP
+     // threads (if OpenMP is enabled at compile time; otherwise the pragma is ignored and the
+     // loop runs serially).  Each task writes only its own output block, so no two threads
+     // write the same memory, and D, PG are only read.  schedule(static): equal shares,
+     // fixed in advance (all tasks cost the same).
+#pragma omp parallel for schedule(static)
+ for (int task=0;task<ntasks;++task){
+    const int j=task/nG;                            // momentum block of D
+    const int g=task%nG;                            // spin matrix
+    const SpinMatrixEntries& E=PG[g];
+    const dcmplx* Dj=D+size_t(j)*dblk;
+    dcmplx* C=out+size_t(g)*gstride+size_t(j)*qstride;   // block (g, j), column-major Na x nb
+    for (int b=0;b<nb;++b){
+       dcmplx* Ccol=C+size_t(b)*Na;
+       std::fill(Ccol,Ccol+Na,zzero);
+       for (size_t e=0;e<E.val.size();++e){
+          const dcmplx v=E.val[e];
+             // D column 4b+s (s = E.col[e]), starting at row s' = E.row[e]; rows 4a+s'
+          const dcmplx* Dc=Dj+M*size_t(FieldNspin*b+E.col[e])+size_t(E.row[e]);
+          for (int a=0;a<Na;++a){
+             Ccol[a]+=v*Dc[size_t(FieldNspin)*a];}}}}
+}
+
+
 //contracts the sink leg Bs with the source-leg batch Fs on one local slice, for all momenta and spin matrices
 void contractTimeSliceAllMomenta(const dcmplx* Bs, int Na, const dcmplx* Fs, int nb, int V,
                                  const InsertionMomentumPhases& phases,
@@ -272,12 +312,12 @@ void contractTimeSliceAllMomenta(const dcmplx* Bs, int Na, const dcmplx* Fs, int
                                  dcmplx* out,
                                  std::vector<dcmplx>& work_F,
                                  std::vector<dcmplx>& work_D,
-                                 std::vector<dcmplx>& work_ph)
+                                 std::vector<dcmplx>& work_ph,
+                                 ContractionTimers* timers)
 {
  if (int(spatial_indices.size())!=V){
     errorLaph("contractTimeSliceAllMomenta: the spatial indices do not match the slice size");}
  const int nQ=phases.numMomenta();
- const int nG=PG.size();
  const size_t ncs=size_t(FieldNcolor)*size_t(V);  // length of one spin column (3V): inner dimension
  const int M=FieldNspin*Na;                        // rows of D: (a, s') -> 4a+s'
  const int N=FieldNspin*nb;                        // columns of D: (b, s) -> 4b+s
@@ -287,15 +327,24 @@ void contractTimeSliceAllMomenta(const dcmplx* Bs, int Na, const dcmplx* Fs, int
  work_D.resize(size_t(M)*size_t(N));
  work_ph.resize(size_t(V));
 
+     // one StopWatch per part: each start()/stop() pair ADDS its interval to the watch's
+     // total, so a watch collects its part over all momenta and is read once at the end
+ StopWatch phasewatch, zgemmwatch, projwatch;
+ phasewatch.reset(); zgemmwatch.reset(); projwatch.reset();
+
  for (int iq=0;iq<nQ;++iq){
 
        // (1) source leg times the phase: Fq(x) = exp(-i q.x) F(x).  The phase multiplies
        //     the side that is NOT complex conjugated in B^dag F, so it enters as exp(-i q.x)
        //     itself.  For q = 0 the phase is exactly 1 and Fs is used directly.
+    phasewatch.start();
     const dcmplx* Fuse=Fs;
     if (!phases.isZeroMomentum(iq)){
        work_F.resize(ncs*size_t(N));
        phases.slicePhases(iq,spatial_indices,work_ph.data());
+          // the N columns are independent (each reads its own column of Fs and writes its
+          // own column of work_F), so they are shared among the OpenMP threads
+#pragma omp parallel for schedule(static)
        for (int col=0;col<N;++col){                        // each column = one spin of one solution
           const dcmplx* f=Fs+size_t(col)*ncs;
           dcmplx* w=work_F.data()+size_t(col)*ncs;
@@ -304,6 +353,7 @@ void contractTimeSliceAllMomenta(const dcmplx* Bs, int Na, const dcmplx* Fs, int
              for (int c=0;c<FieldNcolor;++c){              // the phase is the same for the 3 colors
                 w[FieldNcolor*p+c]=ph*f[FieldNcolor*p+c];}}}
        Fuse=work_F.data();}
+    phasewatch.stop();
 
        // (2) spin-resolved contraction, ONE matrix product:
        //       D = Bs^dag Fq,  (4Na) x (4nb), inner dimension 3V (sites and colors),
@@ -311,26 +361,26 @@ void contractTimeSliceAllMomenta(const dcmplx* Bs, int Na, const dcmplx* Fs, int
        //     cblas_zgemm(order, transA, transB, M, N, K, alpha, A, lda, B, ldb, beta, C, ldc)
        //     computes C = alpha op(A) op(B) + beta C; here op(A) = A^dag (CblasConjTrans),
        //     all matrices column-major with leading dimension = column length.
+    zgemmwatch.start();
     cblas_zgemm(CblasColMajor,CblasConjTrans,CblasNoTrans,M,N,int(ncs),
                 (const void*)(&zone),(const void*)(Bs),int(ncs),
                 (const void*)(Fuse),int(ncs),(const void*)(&zzero),
                 (void*)(work_D.data()),M);
+    zgemmwatch.stop();
 
        // (3) projection onto the spin matrices: C_g[a,b] = sum_{s',s} M_g[s',s] D[4a+s', 4b+s],
-       //     using only the non-zero entries of M_g (4 for each of the 16 Dirac matrices)
-    const dcmplx* D=work_D.data();
-    for (int g=0;g<nG;++g){
-       const SpinMatrixEntries& E=PG[g];
-       dcmplx* C=out+(size_t(g)*size_t(nQ)+size_t(iq))*blk;   // block (g, iq), column-major Na x nb
-       for (int b=0;b<nb;++b){
-          dcmplx* Ccol=C+size_t(b)*Na;
-          std::fill(Ccol,Ccol+Na,zzero);
-          for (size_t e=0;e<E.val.size();++e){
-             const dcmplx v=E.val[e];
-                // D column 4b+s (s = E.col[e]), starting at row s' = E.row[e]; rows 4a+s'
-             const dcmplx* Dc=D+size_t(M)*size_t(FieldNspin*b+E.col[e])+size_t(E.row[e]);
-             for (int a=0;a<Na;++a){
-                Ccol[a]+=v*Dc[size_t(FieldNspin)*a];}}}}}
+       //     using only the non-zero entries of M_g (4 for each of the 16 Dirac matrices);
+       //     the block (g, iq) starts at out + (g*nQ + iq)*blk
+    projwatch.start();
+    projectSpinMatrices(work_D.data(),1,Na,nb,PG,out+size_t(iq)*blk,blk,size_t(nQ)*blk);
+    projwatch.stop();}
+
+ if (timers){
+    timers->phase+=phasewatch.getTimeInSeconds();
+    timers->zgemm+=zgemmwatch.getTimeInSeconds();
+    timers->project+=projwatch.getTimeInSeconds();
+       // a complex multiply-add is 8 real flops: 8*M*N*K per zgemm, one zgemm per momentum
+    timers->zgemm_flops+=8.0*double(M)*double(N)*double(ncs)*double(nQ);}
 }
 
 
@@ -369,6 +419,45 @@ void allreduceSumInPlace(dcmplx* data, size_t n)
 #else
  (void)data; (void)n;    // serial build: one rank, nothing to sum
 #endif
+}
+
+
+//returns in vmin, vmax the minimum and maximum of `value` over all MPI ranks
+void minMaxOverRanks(double value, double& vmin, double& vmax)
+{
+#ifdef ARCH_PARALLEL
+     // MPI_Allreduce with MPI_MIN (MPI_MAX) gives every rank the smallest (largest) of the
+     // values sent by all ranks
+ int status1=MPI_Allreduce(&value,&vmin,1,MPI_DOUBLE,MPI_MIN,MPI_COMM_WORLD);
+ int status2=MPI_Allreduce(&value,&vmax,1,MPI_DOUBLE,MPI_MAX,MPI_COMM_WORLD);
+ if ((status1!=MPI_SUCCESS)||(status2!=MPI_SUCCESS)){
+    errorLaph("MPI_Allreduce failed in minMaxOverRanks");}
+#else
+ vmin=value; vmax=value;  // serial build: one rank
+#endif
+}
+
+
+//describes the host threading (OpenMP threads, and the OpenBLAS threads if known)
+std::string hostThreadingInfo()
+{
+ string info;
+#ifdef _OPENMP
+ info=make_strf("OpenMP max threads per rank = %d",omp_get_max_threads());
+#else
+ info="OpenMP not enabled at compile time";
+#endif
+     // OPENBLAS_VERSION is defined by OpenBLAS's own cblas.h (via openblas_config.h); other
+     // CBLAS libraries built with HOSTCBLAS=OPENBLAS (e.g. Cray libsci) do not define it and
+     // do not have openblas_get_num_threads()
+#if defined(USE_OPENBLAS) && defined(OPENBLAS_VERSION)
+ info+=make_strf(", OpenBLAS threads = %d",openblas_get_num_threads());
+#elif defined(USE_GSL_CBLAS)
+ info+=", host CBLAS = GSL (single-threaded reference implementation)";
+#else
+ info+=", host CBLAS thread count unknown";
+#endif
+ return info;
 }
 
 

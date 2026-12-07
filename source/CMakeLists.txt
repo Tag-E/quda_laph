@@ -33,6 +33,19 @@ else()
    message( FATAL_ERROR "Must define HOSTCBLAS to be GSLCBLAS or OPENBLAS" )
 endif()
 
+#  Contraction of the generalized perambulators (LAPH_GENER_PERAMBULATORS):
+#    HOST   (default): host CBLAS zgemm on the CPU (works everywhere, also with HIP)
+#    CUBLAS          : cuBLAS on the GPU, called from the host code (needs a CUDA build of QUDA)
+set(GENPERAMB_CONTRACT "HOST" CACHE STRING "Generalized perambulator contraction: HOST or CUBLAS")
+if(GENPERAMB_CONTRACT STREQUAL "CUBLAS")
+   message(STATUS "generalized perambulator contraction on the GPU with cuBLAS")
+   add_compile_definitions(USE_CUBLAS_CONTRACTION)
+elseif(GENPERAMB_CONTRACT STREQUAL "HOST")
+   message(STATUS "generalized perambulator contraction on the host with CBLAS")
+else()
+   message( FATAL_ERROR "GENPERAMB_CONTRACT must be HOST or CUBLAS" )
+endif()
+
 if(NOT GPUTOOLKIT_DIR)
    message(FATAL_ERROR "GPUTOOLKIT_DIR must be set")
 endif()
@@ -84,6 +97,7 @@ target_sources(quda_laph PRIVATE
     gauge_configuration_handler.cc
     gauge_configuration_info.cc
     gen_perambulator_kernels.cc
+    gen_perambulator_gpu.cc
     gluon_smearing_handler.cc
     inverter_info.cc
     io_fm_handler.cc
@@ -111,4 +125,27 @@ target_sources(quda_laph PRIVATE
 target_link_libraries(quda_laph PUBLIC cblas)
 target_link_libraries(quda_laph PUBLIC gputoolkitlib)
 target_link_libraries(quda_laph PUBLIC quda)
+
+#  OpenMP (threads in the host loops of the contraction; the build script also passes -fopenmp)
+find_package(OpenMP)
+if(OpenMP_CXX_FOUND)
+   target_link_libraries(quda_laph PUBLIC OpenMP::OpenMP_CXX)
+endif()
+
+#  cuBLAS for the GPU contraction.  The CUDA:: targets come from the CUDA toolkit, which
+#  find_package(QUDA) has normally found already; otherwise look in GPUTOOLKIT_DIR.
+#  Only cuBLAS and the STATIC CUDA runtime are linked: QUDA hands CUDA::cudart_static to its
+#  users, and linking the shared runtime (CUDA::cudart) as well would put a second runtime
+#  in the program.  gen_perambulator_gpu.cc also takes QUDA's GPU from the CUDA driver, so
+#  it uses the right GPU in any case; CUDA::cuda_driver (libcuda) comes with QUDA.
+if(GENPERAMB_CONTRACT STREQUAL "CUBLAS")
+   if(NOT TARGET CUDA::cublas)
+      if(NOT CUDAToolkit_ROOT)
+         set(CUDAToolkit_ROOT ${GPUTOOLKIT_DIR})
+      endif()
+      find_package(CUDAToolkit REQUIRED)
+   endif()
+   target_link_libraries(quda_laph PUBLIC CUDA::cublas CUDA::cudart_static CUDA::cuda_driver)
+endif()
+
 install(TARGETS quda_laph)

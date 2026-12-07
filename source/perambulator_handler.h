@@ -8,6 +8,7 @@
 #include "array.h"
 #include "momenta.h"                   // Momentum: integer three-momentum of the current
 #include "gen_perambulator_kernels.h"  // host kernels of the generalized perambulator contraction
+#include "gen_perambulator_gpu.h"      // GPU (cuBLAS) contraction; empty unless USE_CUBLAS_CONTRACTION
 
 //include std headers
 #include <set>     // std::set (sets of indices, record bookkeeping)
@@ -1186,6 +1187,13 @@ class GenPerambulatorHandler
        // its end; null otherwise.  std::unique_ptr deletes the object it owns automatically.
    std::unique_ptr<InsertionMomentumPhases> momPhases;
 
+#ifdef USE_CUBLAS_CONTRACTION
+       // GPU contraction (built with -DGENPERAMB_CONTRACT=CUBLAS): owns the GPU copies of the
+       // sink-leg slices and of the phase tables.  Created at the start of
+       // computeGenPerambulators() and destroyed at its end, which frees its GPU memory.
+   std::unique_ptr<GpuGenPerambContraction> gpuContract;
+#endif
+
        // structure containing the computations to perform
    GenPerambComputations genComps;
 
@@ -1246,10 +1254,13 @@ class GenPerambulatorHandler
 
        // accumulated timings (seconds) of a computeGenPerambulators() call
        // (evproj and perambwrite refer to the ordinary perambulators; contract is the
-       // phase multiplication + zgemm + projection onto the G's, reduce the MPI sum)
+       // phase multiplication + zgemm + projection onto the G's (+ host <-> GPU copies of
+       // the GPU path), reduce the MPI sum; parts splits contract into these pieces and
+       // counts the zgemm flops, see ContractionTimers in gen_perambulator_kernels.h)
    struct GenTimers {
       double makesrc=0.0, inv=0.0, extract=0.0, contract=0.0, reduce=0.0, write=0.0;
       double evproj=0.0, perambwrite=0.0;
+      ContractionTimers parts;
    };
 
        // upper limit (bytes, per rank) of the buffer holding the contracted sums of one
@@ -1259,6 +1270,13 @@ class GenPerambulatorHandler
    //   (constexpr: a compile-time constant; in C++17 such a static member is implicitly
    //    "inline", so it needs no separate definition in the .cc file)
    static constexpr size_t maxContractionBufferBytes = size_t(1)<<30;   // 1 GiB
+
+       // upper limit (bytes, per rank) of the GPU work buffers of the cuBLAS contraction
+       // (GPU path only): the source-leg chunk, its phase-multiplied copies for nQc momenta
+       // and the nQc blocks of D.  The momenta are processed nQc at a time to respect it
+       // (GpuGenPerambContraction::momentumChunk).  The resident sink-leg slices and phase
+       // tables on the GPU are NOT included (their size is printed by setComputationSet).
+   static constexpr size_t maxDeviceContractionBytes = size_t(2)<<30;   // 2 GiB
 
 
  //public methods and attributes
@@ -1730,8 +1748,11 @@ class GenPerambulatorHandler
     *
     * For every insertion time t of @p comp owned by this rank, every Dirac matrix g and every
     * momentum q of the current, computes C = Σ_x B(x)^dag e^{−iq·x} (P Γ_g) F(x)
-    * (B = cached sink-leg slice, F = source-leg slices) with contractTimeSliceAllMomenta(): one
-    * spin-resolved zgemm per (t, q), then the projection onto the Γ_g.  The batch is processed in
+    * (B = cached sink-leg slice, F = source-leg slices).  Host build: contractTimeSliceAllMomenta(),
+    * one spin-resolved host zgemm per (t, q), then the projection onto the Γ_g.  GPU build
+    * (-DGENPERAMB_CONTRACT=CUBLAS): GpuGenPerambContraction::contract(), with the sink leg and the
+    * phases resident on the GPU and one cuBLAS zgemm per (t, group of momenta); same result.  The
+    * times of the parts are added to timers.parts.  The batch is processed in
     * column chunks (contractionColumnChunk()) to bound the memory.  For each chunk all ranks
     * contract their own slices, the sums are added over the MPI ranks (allreduceSumInPlace()),
     * and one record per (sink spin, t, source eigvec, g), holding all momenta

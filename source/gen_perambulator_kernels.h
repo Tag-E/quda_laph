@@ -7,6 +7,7 @@
 
 //include std headers
 #include <complex>
+#include <string>
 #include <vector>
 
 
@@ -33,8 +34,9 @@ namespace LaphEnv {
 // *                                                                                    *
 // *  (P = gamma_5 in the Dirac-Pauli basis, from gamma_5-hermiticity).  The routines   *
 // *  here do this sum on the CPU of one MPI rank (its part of the slice); the caller   *
-// *  sums over the ranks and writes the records.  They need no QUDA, so they can be    *
-// *  tested on a machine without GPUs.                                                 *
+// *  sums over the ranks and writes the records.  They need no GPU (from QUDA only the  *
+// *  host timer, through StopWatch), so they can be tested on a machine without GPUs.  *
+// *  The GPU version of the contraction is in gen_perambulator_gpu.h.                  *
 // *                                                                                    *
 // *  SPIN-RESOLVED CONTRACTION.  Write the spin index explicitly:                      *
 // *                                                                                    *
@@ -181,6 +183,58 @@ struct SpinMatrixEntries
 
 
 /**
+ * @brief Accumulated wall-clock times (seconds) and floating point work of the parts of the contraction.
+ *
+ * Filled by contractTimeSliceAllMomenta() (host path) and by GpuGenPerambContraction::contract()
+ * (GPU path, gen_perambulator_gpu.h); every call ADDS to the fields, so one object can collect a
+ * whole run.  The parts are
+ *   - phase    : multiplication of the source leg by exp(-i q.x) (host loop, or cublasZdgmm on the GPU);
+ *   - zgemm    : the spin-resolved matrix products D = B^dag (phase * F);
+ *   - project  : the projection of D onto the spin matrices P*Gamma_g (always on the host);
+ *   - transfer : host <-> GPU copies of the source leg and of D (GPU path only; 0 on the host).
+ * zgemm_flops counts the real floating point operations of the matrix products, 8*M*N*K per
+ * complex product of an (M x K) and a (K x N) matrix, so zgemm_flops / zgemm is the achieved rate.
+ */
+struct ContractionTimers
+{
+   double phase=0.0, zgemm=0.0, project=0.0, transfer=0.0;
+   double zgemm_flops=0.0;
+
+   //adds the times and the flop count of `other` to this object
+   void add(const ContractionTimers& other)
+    {phase+=other.phase; zgemm+=other.zgemm; project+=other.project;
+     transfer+=other.transfer; zgemm_flops+=other.zgemm_flops;}
+};
+
+
+/**
+ * @brief Projects spin-resolved blocks D onto the spin matrices M_g (the last step of the contraction).
+ *
+ * @p D holds @p nq consecutive blocks, block j starting at D + j*(4Na)*(4nb); each block is the
+ * column-major (4Na) x (4nb) matrix D[4a+s', 4b+s] of one momentum (see the banner comment).  For
+ * every block j and every matrix g this computes
+ *
+ *    out[ g*gstride + j*qstride + b*Na + a ] = sum_{s',s} M_g[s',s] D_j[4a+s', 4b+s],
+ *
+ * i.e. one column-major Na x nb block per (g, j), using only the non-zero entries of M_g.  The
+ * output blocks are OVERWRITTEN.  With OpenMP the (j, g) blocks are shared among the threads;
+ * each block is written by exactly one thread.
+ *
+ * @param D        the nq spin-resolved blocks
+ * @param nq       number of blocks (momenta) in D
+ * @param Na       number of sink-leg solutions
+ * @param nb       number of source-leg solutions
+ * @param PG       the spin matrices M_g, as non-zero entries
+ * @param out      start of the output block (g = 0, j = 0)
+ * @param qstride  distance between the output blocks of consecutive momenta j (normally Na*nb)
+ * @param gstride  distance between the output blocks of consecutive matrices g (normally nQ*Na*nb)
+ */
+void projectSpinMatrices(const std::complex<double>* D, int nq, int Na, int nb,
+                         const std::vector<SpinMatrixEntries>& PG,
+                         std::complex<double>* out, size_t qstride, size_t gstride);
+
+
+/**
  * @brief Contracts the sink leg with a batch of source-leg solutions on one local time slice, for all momenta and G's.
  *
  * Inputs (both spin-split, see extractTimeSliceSpinSplit; V = sites of the local slice):
@@ -194,7 +248,9 @@ struct SpinMatrixEntries
  * where M_g = @p PG[g] (normally P*G_g), i.e. for each (g, iq) a column-major Na x nb block.
  * Per momentum: one phase multiplication of Fs (skipped for q = 0), ONE zgemm
  * D = Bs^dag (phase * Fs) of size (4Na) x (4nb) x (3V), and the projection
- * C_g[a,b] = sum_{s',s} M_g[s',s] D[4a+s', 4b+s] for all g.  The output blocks are OVERWRITTEN.
+ * C_g[a,b] = sum_{s',s} M_g[s',s] D[4a+s', 4b+s] for all g (projectSpinMatrices()).  The output
+ * blocks are OVERWRITTEN.  This is the HOST path (host CBLAS); the GPU path with the same result
+ * is GpuGenPerambContraction (gen_perambulator_gpu.h).
  *
  * @param Bs               sink-leg slice (3V*4*Na complex numbers)
  * @param Na               number of sink-leg solutions (4*nev)
@@ -208,6 +264,8 @@ struct SpinMatrixEntries
  * @param work_F           workspace (resized as needed): phase-multiplied source leg
  * @param work_D           workspace (resized as needed): the spin-resolved matrix D
  * @param work_ph          workspace (resized as needed): the phases of one momentum
+ * @param timers           if not null, the times of the phase multiplication, the zgemm's and the
+ *                         projection, and the zgemm flop count, are ADDED to it
  */
 void contractTimeSliceAllMomenta(const std::complex<double>* Bs, int Na,
                                  const std::complex<double>* Fs, int nb, int V,
@@ -217,7 +275,8 @@ void contractTimeSliceAllMomenta(const std::complex<double>* Bs, int Na,
                                  std::complex<double>* out,
                                  std::vector<std::complex<double>>& work_F,
                                  std::vector<std::complex<double>>& work_D,
-                                 std::vector<std::complex<double>>& work_ph);
+                                 std::vector<std::complex<double>>& work_ph,
+                                 ContractionTimers* timers=nullptr);
 
 
 /**
@@ -257,6 +316,28 @@ void assembleGenPerambRecord(const std::complex<double>* Cg, size_t qstride, int
  * @throws errorLaph if an MPI_Allreduce fails.
  */
 void allreduceSumInPlace(std::complex<double>* data, size_t n);
+
+
+/**
+ * @brief Minimum and maximum of one number over all MPI ranks (both equal to @p value in a serial build).
+ *
+ * Used for the timing report: the printed times are those of rank 0, while the min/max show how
+ * evenly the work is spread.  The insertion time slices live only on the ranks that own them, so
+ * a decomposition in the time direction can leave most ranks idle (they then wait in the MPI sum).
+ * Collective: every rank must call it.
+ */
+void minMaxOverRanks(double value, double& vmin, double& vmax);
+
+
+/**
+ * @brief Describes the host threading: OpenMP threads and, if known, the OpenBLAS thread count.
+ *
+ * The host contraction runs cblas_zgemm; whether it uses one core or many is decided by the BLAS
+ * library and its environment (OPENBLAS_NUM_THREADS, OMP_NUM_THREADS).  OpenBLAS can report its
+ * thread count (openblas_get_num_threads); for GSL CBLAS (single-threaded reference code) and
+ * other CBLAS libraries the count is not available.
+ */
+std::string hostThreadingInfo();
 
 
 // **************************************************************************************
