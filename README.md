@@ -9,7 +9,10 @@
 >   current, with the contraction on the CPU or on the GPU (CMake option `GENPERAMB_CONTRACT=HOST|CUBLAS`);
 > - the LapH eigenvalues saved to a file (`<LaphEigenvaluesFileName>` of `SMEAR_QUARK_FIELD`);
 > - the exponential clover term in `QuarkActionInfo`, and a few smaller changes (see the commit history);
-> - Doxygen docstrings and comments throughout the sources, and implementation notes (`doc_*.pdf`, `note_*.txt`).
+> - Doxygen docstrings and comments throughout the sources, and implementation notes (`doc_*.pdf`, `note_*.txt`);
+> - the sources sorted into one folder per tier, from `source/tier1_infrastructure/` to `source/tier6_tasks/` (a
+>   file includes only headers of its own tier or a lower one), and a [wiki](https://github.com/Tag-E/quda_laph/wiki)
+>   with a page per tier and per file, written in the folder `wiki/` (in progress).
 >
 > Parts of these additions were written with the help of AI tools; the commit messages say which, and their
 > validation is ongoing. This fork is not endorsed by the authors of quda_laph. Their code, its history and its

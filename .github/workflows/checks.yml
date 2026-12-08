@@ -1,0 +1,44 @@
+# checks.yml - run the checks of the repository (tests/) on GitHub's runners.
+#
+# The checks are the Python files of tests/, which use only the standard library, so no package is installed:
+#   - tests/test_layout.py: the tier layout of source/ (every file in a tier folder, no include of a higher tier,
+#     the source list of source/CMakeLists.txt);
+#   - tests/test_wiki.py: the pages of wiki/ and the other Markdown files (links, sections, paths, sidebar,
+#     formulas, and a page for every source file).
+# The C++ code itself is not compiled here: it needs QUDA and CUDA, and is built on the cluster.
+# It runs after every push to the default branch (gen-peramb), on every pull request, and on demand (the "Run
+# workflow" button of the Actions tab).
+#
+# Security:
+#   - the token of the job may only read the repository (permissions: contents: read);
+#   - the checkout does not keep the token in .git/config (persist-credentials: false), so the tests cannot use it;
+#   - the action is pinned to a full commit SHA, with its version in the comment next to it. A tag can be moved to
+#     other code, a commit cannot. Dependabot (.github/dependabot.yml) proposes the updates.
+name: Checks
+
+on:
+  push:
+    branches: [gen-peramb]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A newer push to the same branch or pull request cancels the run of the older one, which is out of date anyway.
+concurrency:
+  group: checks-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    runs-on: ubuntu-24.04 # its system python3 (3.12) is enough: the tests need Python 3.9 or later
+    timeout-minutes: 10
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Run the checks of tests/
+        run: python3 -m unittest discover -s tests -v

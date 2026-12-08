@@ -1,0 +1,1 @@
+*This page is still to be written.* It will describe the requirements (QUDA, CUDA, MPI, a host BLAS), the CMake options of `source/CMakeLists.txt`, and the build on JURECA with distillation_workspace.

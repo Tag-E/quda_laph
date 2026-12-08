@@ -1,0 +1,15 @@
+# dependabot.yml - let Dependabot propose updates of the GitHub Actions, as pull requests that the checks
+# (workflows/checks.yml) then test.
+#
+# The actions of the workflows are pinned to full commit SHAs (see workflows/checks.yml); Dependabot proposes the SHA
+# of each new release, with the version in the comment. It only proposes: nothing changes until a pull request is
+# merged by hand. In a fork, Dependabot version updates may have to be enabled once in the repository settings.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    groups:
+      actions:
+        patterns: ["*"]
