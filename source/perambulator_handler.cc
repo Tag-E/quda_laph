@@ -2546,7 +2546,8 @@ void GenPerambulatorHandler::setComputationSet(const XMLHandler& xmlin, bool tes
                        int_set_range_string(tset),"), memory summed over all ranks = ",sinkmem," GB"));
 #ifdef USE_CUBLAS_CONTRACTION
        // the GPU path keeps the same slices on the GPU, plus one colour-expanded phase table
-       // (3 * spatial volume x N_q complex numbers) per slice
+       // (3 * spatial volume x N_q complex numbers) per slice; both are freed when the next
+       // sink leg is computed, so the GPU holds this much for one sink time at a time
     double phasemem=16.0*3.0*vol3*double(st->second.size())*double(nMoms)/1.0e9;
     printLaph(make_str("     also on the GPUs: these slices + phase tables (",phasemem," GB) = ",
                        sinkmem+phasemem," GB summed over all ranks"));
@@ -3158,7 +3159,7 @@ void GenPerambulatorHandler::computeSinkLeg(int snk_time, const vector<int>& ins
  printLaph("\n Computing the sink leg (4*nev inversions from the sink time)");
  printLaph(make_strf(" Sink time = %d",snk_time));
 
-     // discard any previous cache (and its GPU copy)
+     // discard any previous cache (and its GPU copies: sink-leg slices and phase tables)
  cachedSinkTime=-1; cachedInsTimes.clear(); sinkSlices.clear();
 #ifdef USE_CUBLAS_CONTRACTION
  if (gpuContract) gpuContract->clearSinkLeg();
@@ -3248,8 +3249,11 @@ void GenPerambulatorHandler::computeSinkLeg(int snk_time, const vector<int>& ins
        // a cost of the GPU contraction: counted in its total and in its copy time
     timers.contract+=bulova.getTimeInSeconds();
     timers.parts.transfer+=bulova.getTimeInSeconds();
-    printLaph(make_strf(" Sink-leg slices copied to the GPU in %g seconds (GPU memory on rank 0 for"
-              " sink leg + phase tables = %g GB)",bulova.getTimeInSeconds(),gpuContract->residentBytes()/1.0e9));}
+       // (the phase tables were freed with the previous sink leg, so residentBytes() is the
+       // sink leg alone here; the tables are added at the first contraction of each slice)
+    printLaph(make_strf(" Sink-leg slices copied to the GPU in %g seconds (%g GB on the GPU of rank 0;"
+              " the phase tables follow at the first contraction)",bulova.getTimeInSeconds(),
+              gpuContract->residentBytes()/1.0e9));}
 #endif
 
  cachedSinkTime=snk_time;
@@ -3415,6 +3419,10 @@ void GenPerambulatorHandler::contractAndWrite(const GenPerambComputation& comp, 
 {
  if (!momPhases){     // a std::unique_ptr converts to false when it owns nothing
     errorLaph("GenPerambulatorHandler::contractAndWrite: the momentum phase tables are not set up");}
+#ifdef USE_CUBLAS_CONTRACTION
+ if (!gpuContract){   // created in computeGenPerambulators(), like momPhases
+    errorLaph("GenPerambulatorHandler::contractAndWrite: the GPU contraction is not set up");}
+#endif
 
  //// (1) Sizes, factors and buffers ////
 
@@ -3549,25 +3557,27 @@ void GenPerambulatorHandler::contractAndWrite(const GenPerambComputation& comp, 
  timers.parts.add(parttimes);
  timers.reduce+=reducetime;
  timers.write+=otime;
- // (5) Print timing info for this batch //
- //print single contribution times, not the cumulative ones in timers
+
+ //// (5) Timing report of this batch ////
+ //      the times of this batch alone, one part per line (the run totals accumulated in
+ //      `timers` are printed at the end of computeGenPerambulators)
+
  printLaph(make_strf("  extraction of this batch (%d solutions, %d momenta, chunks of %d) took %g seconds",
            nb,nMoms,nbc,extracttime));
- printLaph(make_strf("  contraction of this batch (%d solutions, %d momenta, chunks of %d) took %g seconds",nb,nMoms,nbc,contracttime));
+ printLaph(make_strf("  contraction of this batch (%d solutions, %d momenta, chunks of %d) took %g seconds",
+           nb,nMoms,nbc,contracttime));
+     // the parts of the contraction; zgemm speed = flops / seconds in units of 10^9 flop/s
+     // (0 if no zgemm was timed, e.g. on a rank that owns none of the insertion slices)
+ double batchrate=(parttimes.zgemm>0.0)?(parttimes.zgemm_flops/parttimes.zgemm/1.0e9):0.0;
  string partline=make_strf("    phases %g s, zgemm %g s (%g Gflop/s), projection on the G's %g s",
-           parttimes.phase,parttimes.zgemm,(parttimes.zgemm>0.0)?(parttimes.zgemm_flops/parttimes.zgemm/1.0e9):0.0,
-           parttimes.project);
+                           parttimes.phase,parttimes.zgemm,batchrate,parttimes.project);
 #ifdef USE_CUBLAS_CONTRACTION
  partline+=make_strf(", host <-> GPU copies %g s",parttimes.transfer);
 #endif
  printLaph(partline);
- printLaph(make_strf("  MPI sum of this batch (%d solutions, %d momenta, chunks of %d) took %g seconds",nb,nMoms,nbc,reducetime));
- printLaph(make_strf("  output of this batch to file took %g seconds",otime)); 
- 
- printLaph(make_strf(" contraction of this batch (%d solutions, %d momenta, chunks of %d) took %g seconds"
-           " (extraction %g, contraction %g, MPI sum %g)",nb,nMoms,nbc,
-           extracttime+contracttime+reducetime,extracttime,contracttime,reducetime));
- printLaph(make_str(" Output of this batch to file took ",otime," seconds"));
+ printLaph(make_strf("  MPI sum of this batch (%d solutions, %d momenta, chunks of %d) took %g seconds",
+           nb,nMoms,nbc,reducetime));
+ printLaph(make_strf("  output of this batch to file took %g seconds",otime));
 }
 
 

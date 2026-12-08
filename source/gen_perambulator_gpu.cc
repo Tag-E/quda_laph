@@ -176,10 +176,7 @@ GpuGenPerambContraction::GpuGenPerambContraction()
 //frees all GPU memory and destroys the cuBLAS handle (errors are ignored: a destructor must not abort)
 GpuGenPerambContraction::~GpuGenPerambContraction()
 {
- clearSinkLeg();
- for (map<int,dcmplx*>::iterator it=phaseDev.begin();it!=phaseDev.end();++it){
-    cudaFree(it->second);}
- phaseDev.clear(); phaseElems.clear();
+ clearSinkLeg();           // the sink-leg slices and the phase tables
  if (Fdev) cudaFree(Fdev);
  if (Falldev) cudaFree(Falldev);
  if (Ddev) cudaFree(Ddev);
@@ -187,12 +184,21 @@ GpuGenPerambContraction::~GpuGenPerambContraction()
 }
 
 
-//frees the GPU copies of all sink-leg slices
+//frees the GPU copies of all sink-leg slices and of their phase tables
 void GpuGenPerambContraction::clearSinkLeg()
 {
  for (map<int,dcmplx*>::iterator it=sinkDev.begin();it!=sinkDev.end();++it){
     cudaFree(it->second);}
  sinkDev.clear(); sinkElems.clear();
+     // The phase tables depend only on the slice, not on the sink leg, but they are freed
+     // here too: the next sink leg may use other insertion times, and tables kept for slices
+     // that are no longer contracted would only take GPU memory (which QUDA also needs).  So
+     // the GPU holds the data of the current sink leg only, as setComputationSet prints.  A
+     // table is rebuilt at the first contraction of its slice with the next sink leg
+     // (setSlicePhases: O(3V N_q) host work and one copy, negligible next to the inversions).
+ for (map<int,dcmplx*>::iterator it=phaseDev.begin();it!=phaseDev.end();++it){
+    cudaFree(it->second);}
+ phaseDev.clear(); phaseElems.clear();
 }
 
 
@@ -207,10 +213,15 @@ void GpuGenPerambContraction::uploadSinkSlice(int tg, const dcmplx* Bs, size_t n
  if (sinkDev.count(tg)==0){
     sinkDev[tg]=device_alloc(nelem,"a sink-leg slice");
     sinkElems[tg]=nelem;}
-     // cudaMemcpy(destination, source, bytes, direction) copies between host and GPU memory;
-     // it returns when the copy is complete
+     // cudaMemcpy(destination, source, bytes, direction) copies between host and GPU memory.
+     // From ordinary (pageable) host memory to the GPU it may return as soon as the data are
+     // in a driver staging buffer, before they have arrived on the GPU: the host array can be
+     // reused at once, and later GPU work is ordered after the copy, so the results are right
+     // either way.  The synchronisation below waits until the copy has really finished, so
+     // that the time measured by the caller is the full copy time.
  check_cuda(cudaMemcpy(sinkDev[tg],Bs,nelem*sizeof(dcmplx),cudaMemcpyHostToDevice),
             "cudaMemcpy of a sink-leg slice to the GPU");
+ check_cuda(cudaDeviceSynchronize(),"cudaDeviceSynchronize after the sink-leg copy");
 }
 
 
@@ -241,6 +252,9 @@ void GpuGenPerambContraction::setSlicePhases(int tg, const InsertionMomentumPhas
  phaseElems[tg]=table.size();
  check_cuda(cudaMemcpy(phaseDev[tg],table.data(),table.size()*sizeof(dcmplx),cudaMemcpyHostToDevice),
             "cudaMemcpy of a phase table to the GPU");
+     // wait until the copy has finished (see uploadSinkSlice); `table` is freed on return,
+     // which is safe anyway, since cudaMemcpy has already read it
+ check_cuda(cudaDeviceSynchronize(),"cudaDeviceSynchronize after the phase-table copy");
 }
 
 
@@ -309,8 +323,11 @@ void GpuGenPerambContraction::contract(int tg, int Na, const dcmplx* Fs, int nb,
  hostD.resize(size_t(M)*size_t(N)*size_t(nQc));
 
      // one StopWatch per part: each start()/stop() pair ADDS its interval to the total.  cuBLAS
-     // calls only queue work on the GPU and return at once, so cudaDeviceSynchronize (wait until
-     // the GPU has finished everything queued) is called before a GPU part's watch is stopped.
+     // calls only queue work on the GPU and return at once, and a copy from pageable host
+     // memory to the GPU may return before it has finished (see uploadSinkSlice), so
+     // cudaDeviceSynchronize (wait until the GPU has finished everything queued) is called
+     // before a GPU part's watch is stopped.  (A copy from the GPU to pageable host memory
+     // returns only when the data are on the host, so it needs no synchronisation.)
  StopWatch transferwatch, phasewatch, zgemmwatch, projwatch;
  transferwatch.reset(); phasewatch.reset(); zgemmwatch.reset(); projwatch.reset();
  double flops=0.0;
@@ -319,6 +336,7 @@ void GpuGenPerambContraction::contract(int tg, int Na, const dcmplx* Fs, int nb,
  transferwatch.start();
  check_cuda(cudaMemcpy(Fdev,Fs,ncs*size_t(N)*sizeof(dcmplx),cudaMemcpyHostToDevice),
             "cudaMemcpy of the source leg to the GPU");
+ check_cuda(cudaDeviceSynchronize(),"cudaDeviceSynchronize after the source-leg copy");
  transferwatch.stop();
 
  const cuDoubleComplex zone=make_cuDoubleComplex(1.0,0.0);    // the scalars alpha = 1, beta = 0

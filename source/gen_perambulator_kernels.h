@@ -34,7 +34,7 @@ namespace LaphEnv {
 // *                                                                                    *
 // *  (P = gamma_5 in the Dirac-Pauli basis, from gamma_5-hermiticity).  The routines   *
 // *  here do this sum on the CPU of one MPI rank (its part of the slice); the caller   *
-// *  sums over the ranks and writes the records.  They need no GPU (from QUDA only the  *
+// *  sums over the ranks and writes the records.  They need no GPU (from QUDA only the *
 // *  host timer, through StopWatch), so they can be tested on a machine without GPUs.  *
 // *  The GPU version of the contraction is in gen_perambulator_gpu.h.                  *
 // *                                                                                    *
@@ -191,7 +191,9 @@ struct SpinMatrixEntries
  *   - phase    : multiplication of the source leg by exp(-i q.x) (host loop, or cublasZdgmm on the GPU);
  *   - zgemm    : the spin-resolved matrix products D = B^dag (phase * F);
  *   - project  : the projection of D onto the spin matrices P*Gamma_g (always on the host);
- *   - transfer : host <-> GPU copies of the source leg and of D (GPU path only; 0 on the host).
+ *   - transfer : host <-> GPU copies (GPU path only; 0 on the host): contract() adds the copies
+ *                of the source leg and of D, GenPerambulatorHandler::computeSinkLeg() adds the
+ *                upload of the sink-leg slices.
  * zgemm_flops counts the real floating point operations of the matrix products, 8*M*N*K per
  * complex product of an (M x K) and a (K x N) matrix, so zgemm_flops / zgemm is the achieved rate.
  */

@@ -19,9 +19,11 @@
 // *   - The sink-leg slices B (the large (3V) x (4Na) matrices) are copied to the GPU    *
 // *     ONCE per sink leg and stay there, instead of being read again for every          *
 // *     momentum and every batch of source-leg solutions.                                *
-// *   - The phases exp(-i q.x) of every insertion slice are copied to the GPU once per   *
-// *     run, "colour-expanded": one number per row 3p+c of a spin column (the same       *
-// *     phase for the 3 colours of site p).                                              *
+// *   - The phases exp(-i q.x) of an insertion slice are copied to the GPU the first     *
+// *     time the slice is contracted with the current sink leg, "colour-expanded": one   *
+// *     number per row 3p+c of a spin column (the same phase for the 3 colours of site   *
+// *     p).  They are freed together with the sink leg, so the GPU holds only the data   *
+// *     of the current sink leg.                                                         *
 // *   - For each batch of source-leg solutions F (spin-split, (3V) x (4nb)) only F is    *
 // *     copied to the GPU.  There, for each momentum q, cublasZdgmm multiplies the rows  *
 // *     of F by the phases:  F_q = diag(phase_q) F.  The matrices F_q of several momenta *
@@ -35,14 +37,14 @@
 // *   The number nQc of momenta per zgemm is chosen to keep the GPU work buffers below   *
 // *   a memory budget (momentumChunk()).                                                 *
 // *                                                                                      *
-// *   cuBLAS is called from ordinary host C++ code (no CUDA kernels of our own, no      *
+// *   cuBLAS is called from ordinary host C++ code (no CUDA kernels of our own, no       *
 // *   nvcc).  Device pointers are kept as std::complex<double>* (the same memory layout  *
 // *   as cuBLAS's cuDoubleComplex: real part, then imaginary part), but they point to    *
 // *   GPU memory and must never be dereferenced on the host.                             *
 // *                                                                                      *
 // *   Which GPU: QUDA chooses the GPU of each MPI rank (initQuda(-1) in parallel runs).  *
 // *   The constructor finds that GPU from the CUDA context QUDA made current on this     *
-// *   thread, so that both use the same device (see the constructor in the .cc file).   *
+// *   thread, so that both use the same device (see the constructor in the .cc file).    *
 // *                                                                                      *
 // ****************************************************************************************
 
@@ -73,8 +75,10 @@ namespace LaphEnv {
  *
  * Usage (by GenPerambulatorHandler):
  *   - construct once per computeGenPerambulators() run (after QUDA has been initialised);
- *   - after each sink leg: clearSinkLeg(), then uploadSinkSlice() for every insertion slice of this rank;
- *   - setSlicePhases() once for every insertion slice (hasSlicePhases() tells if it is done);
+ *   - for each sink leg: clearSinkLeg() (frees the previous sink leg and its phase tables), then
+ *     uploadSinkSlice() for every insertion slice of this rank;
+ *   - setSlicePhases() once for every insertion slice after each clearSinkLeg() (hasSlicePhases()
+ *     tells if it is done);
  *   - contract() for every (slice, chunk of source-leg solutions);
  *   - destroy at the end of the run, which frees all GPU memory (so that QUDA gets it back).
  *
@@ -117,12 +121,13 @@ class GpuGenPerambContraction
    //returns the name of the GPU used
    const std::string& getDeviceName() const {return devName;}
 
-   //frees the GPU copies of all sink-leg slices
+   //frees the GPU copies of all sink-leg slices and of their phase tables (the tables are
+   //rebuilt by setSlicePhases() at the first contraction of each slice with the next sink leg)
    void clearSinkLeg();
 
    //copies the sink-leg slice of global insertion time `tg` (`nelem` complex numbers, the
    //spin-split (3V) x (4Na) matrix of GenPerambulatorHandler::sinkSlices) to the GPU,
-   //replacing an earlier copy of that time
+   //replacing an earlier copy of that time; returns when the copy has finished
    void uploadSinkSlice(int tg, const std::complex<double>* Bs, size_t nelem);
 
    //returns true if the sink-leg slice of time `tg` is on the GPU
