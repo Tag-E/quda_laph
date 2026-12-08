@@ -3508,7 +3508,8 @@ void GenPerambulatorHandler::contractAndWrite(const GenPerambComputation& comp, 
        bulova.reset(); bulova.start();
 #ifdef USE_CUBLAS_CONTRACTION
           // GPU path: the sink leg of slice tg is already on the GPU (computeSinkLeg); its
-          // phase table is copied there the first time the slice is contracted in this run
+          // phase table is copied there the first time the slice is contracted with this
+          // sink leg (computeSinkLeg -> clearSinkLeg frees the tables of the previous one)
        if (!gpuContract->hasSlicePhases(tg)){
           gpuContract->setSlicePhases(tg,*momPhases,sliceSites.at(tg));}
        gpuContract->contract(tg,Na,Fslice.data(),nbk,V,nMoms,nQc,PG,
