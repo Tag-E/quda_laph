@@ -1,4 +1,25 @@
 # quda_laph
+
+> **This is a fork** of [cosmon-collaboration/quda_laph](https://github.com/cosmon-collaboration/quda_laph),
+> maintained by Emilio Taggi ([Tag-E](https://github.com/Tag-E)). Its branch `gen-peramb` is upstream's `develop`
+> (commit `e74c74b`) plus:
+>
+> - the task `LAPH_GENER_PERAMBULATORS`: generalized perambulators (a local Dirac matrix inserted between two
+>   quark lines), computed together with the ordinary perambulators and projected onto the momenta of the inserted
+>   current, with the contraction on the CPU or on the GPU (CMake option `GENPERAMB_CONTRACT=HOST|CUBLAS`);
+> - the LapH eigenvalues saved to a file (`<LaphEigenvaluesFileName>` of `SMEAR_QUARK_FIELD`);
+> - the exponential clover term in `QuarkActionInfo`, and a few smaller changes (see the commit history);
+> - Doxygen docstrings and comments throughout the sources, and implementation notes (`doc_*.pdf`, `note_*.txt`).
+>
+> Parts of these additions were written with the help of AI tools; the commit messages say which, and their
+> validation is ongoing. This fork is not endorsed by the authors of quda_laph. Their code, its history and its
+> license (BSD 3-Clause, see [LICENSE](LICENSE)) are kept as they are, and the additions are distributed under the
+> same license. If you use quda_laph, please cite and acknowledge it as its authors ask. The jobs of this fork can be
+> generated, submitted and converted to HDF5 on JURECA with
+> [distillation_workspace](https://github.com/Tag-E/distillation_workspace).
+>
+> The original README follows.
+
 Lattice QCD computations with stochastic Laph and distillation using the QUDA library.
 
 Date: April 25, 2025
