@@ -58,8 +58,8 @@ This is exactly the ordinary perambulator solve with source time t_f: same make_
 (with gamma_4), same QUDA parameters. Projecting B onto V^dag(t') for every t' gives
 [tau(t',t_f) gamma_4], i.e. the records LAPH_QUARK_PERAMBULATORS would write.
 
-Where to look in the code (source/perambulator_handler.cc)
-----------------------------------------------------------
+Where to look in the code (source/tier5_handlers/perambulator_handler.cc)
+-------------------------------------------------------------------------
   - GenPerambulatorHandler::computeSinkLeg:
         make_source(srcBatchData[iBatch],evList[n],snk_time,spin)
     is the same call as the source leg in computeGenPerambulators(comp,...):

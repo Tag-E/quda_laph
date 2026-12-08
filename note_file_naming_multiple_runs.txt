@@ -198,7 +198,7 @@ Problem: both compute tasks printed the suffix map only BEFORE the computation, 
 files that were already on disk.  The files created by the run, which are the ones the user
 wants to find, did not appear anywhere in the log.
 
-Change (source/task_quark_perambulators.cc):
+Change (source/tier6_tasks/task_quark_perambulators.cc):
   - doLaphQuarkPerambulators: the existing print is now labelled
       "Suffix map BEFORE the computation (files already on disk):"   (line 271)
     and after the computation the map is printed again

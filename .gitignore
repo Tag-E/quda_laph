@@ -2,3 +2,6 @@
 .vscode/
 intellisense_stubs/
 PhysRevD.*.pdf
+
+# Python byte-code caches, written when the checks in tests/ are run
+__pycache__/

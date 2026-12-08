@@ -86,41 +86,55 @@ find_package(QUDA REQUIRED)
 
 add_executable(quda_laph)
 
+#  The sources are sorted into one folder per tier: a file may include headers of its own
+#  tier and of lower tiers, never of a higher one (tests/test_layout.py checks this, and the
+#  wiki has a page per tier and per file).  Every .cc file must be listed here, in its folder.
+#  The list keeps the order it had before the move to the tier folders (quda_laph.cc first,
+#  then almost alphabetical): it is the link order, which fixes the order in which the global objects
+#  of different files are initialised, so changing it is not a pure move.
 target_sources(quda_laph PRIVATE
-    quda_laph.cc
-    byte_handler.cc
-    dilution_handler.cc
-    dilution_scheme_info.cc
-    field_ops.cc
-    field_smearing_info.cc
-    filelist_info.cc
-    gauge_configuration_handler.cc
-    gauge_configuration_info.cc
-    gen_perambulator_kernels.cc
-    gen_perambulator_gpu.cc
-    gluon_smearing_handler.cc
-    inverter_info.cc
-    io_fm_handler.cc
-    laph_eigen_info.cc
-    laph_noise.cc
-    laph_noise_info.cc
-    laph_stdio.cc
-    latt_field.cc
-    layout_info.cc
-    momenta.cc
-    perambulator_handler.cc
-    quark_action_info.cc
-    quark_smearing_handler.cc
-    quda_info.cc
-    read_gauge_field.cc
-    stop_watch.cc
-    task_quark_perambulators.cc
-    task_smear_gauge_field.cc
-    task_smear_quark_field.cc
-    utils.cc
-    verbosity_info.cc
-    xml_handler.cc
+    tier6_tasks/quda_laph.cc
+    tier1_infrastructure/byte_handler.cc
+    tier5_handlers/dilution_handler.cc
+    tier4_info/dilution_scheme_info.cc
+    tier5_handlers/field_ops.cc
+    tier4_info/field_smearing_info.cc
+    tier3_io/filelist_info.cc
+    tier5_handlers/gauge_configuration_handler.cc
+    tier4_info/gauge_configuration_info.cc
+    tier5_handlers/gen_perambulator_kernels.cc
+    tier5_handlers/gen_perambulator_gpu.cc
+    tier5_handlers/gluon_smearing_handler.cc
+    tier4_info/inverter_info.cc
+    tier3_io/io_fm_handler.cc
+    tier4_info/laph_eigen_info.cc
+    tier5_handlers/laph_noise.cc
+    tier4_info/laph_noise_info.cc
+    tier1_infrastructure/laph_stdio.cc
+    tier2_containers/latt_field.cc
+    tier2_containers/layout_info.cc
+    tier2_containers/momenta.cc
+    tier5_handlers/perambulator_handler.cc
+    tier4_info/quark_action_info.cc
+    tier5_handlers/quark_smearing_handler.cc
+    tier4_info/quda_info.cc
+    tier5_handlers/read_gauge_field.cc
+    tier1_infrastructure/stop_watch.cc
+    tier6_tasks/task_quark_perambulators.cc
+    tier6_tasks/task_smear_gauge_field.cc
+    tier6_tasks/task_smear_quark_field.cc
+    tier1_infrastructure/utils.cc
+    tier1_infrastructure/verbosity_info.cc
+    tier1_infrastructure/xml_handler.cc
     )
+
+#  The local includes name the folder of the header, relative to this directory, e.g.
+#  #include "tier1_infrastructure/xml_handler.h", so only this directory goes on the include
+#  path, not the tier folders themselves.  This is needed: QUDA has a header array.h of its
+#  own, which its headers include as <array.h>, and with the tier folders on the include path
+#  either QUDA would pick up tier2_containers/array.h or quda_laph would pick up QUDA's, depending
+#  on the order of the paths.  No header lies directly in this directory, so none can clash.
+target_include_directories(quda_laph PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 
 target_link_libraries(quda_laph PUBLIC cblas)
 target_link_libraries(quda_laph PUBLIC gputoolkitlib)
