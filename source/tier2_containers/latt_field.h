@@ -152,6 +152,7 @@ class LattField
    *  every rank returns the same filled vector on exit.
    *
    *  @note Slow — involves an MPI broadcast. Intended for testing and diagnostics only.
+   *        Collective: every rank must call it, with the same coordinates.
    *
    *  @param latt_coord  Global (x,y,z,t) coordinates of the requested site.
    *  @return            Vector of @c bytesPerSite() bytes in QDPXX (spin,color) layout.
@@ -191,18 +192,21 @@ class LattField
  public:
 #endif
 
-  /** @brief Negate field values at the last t-slice to impose anti-periodic
-   *         temporal boundary conditions for fermions.
+  /** @brief Negate all the values of the field on the last time slice of the
+   *         global lattice, t = L_t − 1.
    *
-   *  In lattice QCD, fermion fields obey anti-periodic boundary conditions in
-   *  the temporal direction: ψ(t + L_t) = −ψ(t).  This is enforced by negating
-   *  all field components at local t = N_t − 1 (the last slice on the temporal
-   *  boundary rank).  Ranks whose comm-grid t-coordinate is not the last one
-   *  return immediately without any modification.
+   *  GaugeConfigurationHandler applies it to the temporal links U_t(x, L_t − 1)
+   *  of the gauge field: the hopping term of the Dirac operator that crosses the
+   *  time boundary then changes sign, which gives the quark fields anti-periodic
+   *  boundary conditions in time, ψ(t + L_t) = −ψ(t).  It does not change the
+   *  plaquette nor anything built on single time slices (LapH smearing).
    *
-   *  The even-odd site index is computed using @c start_parity of the local
-   *  (0,0,0,0) site and the QDPXX ordering.  Works for both single and double
-   *  floating-point precision.
+   *  Only the ranks of the last time slab (comm-grid t-coordinate equal to the
+   *  number of partitions in t minus one) change their data, on their local
+   *  t = N_t − 1; the others return at once.  The even-odd site index is computed
+   *  using @c start_parity of the local (0,0,0,0) site and the QDPXX ordering.
+   *  The precision (single or double) is taken from bytesPerWord(), the global
+   *  host precision, so the field must have that precision.
    */
    void applyFermionTemporalAntiPeriodic();
 
@@ -218,7 +222,7 @@ class LattField
    //converts from single to double precision
    void to_double_precision(std::vector<char>& buffer);
 
-   //converts to the precision requested by QUDA
+   //converts to the host precision of QudaInfo (<CPUPrecision>), i.e. to bytesPerWord() bytes per complex number
    LattField& to_quda_precision();
 
    // Friend classes //

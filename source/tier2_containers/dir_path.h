@@ -15,7 +15,9 @@ namespace LaphEnv {
  * @brief Compact, ordered sequence of signed lattice directions representing a gauge path.
  *
  * Directions are integers in {-3,-2,-1,+1,+2,+3}, representing hops along the signed
- * lattice axes (e.g. ±x, ±y, ±z in 3D smearing staples).  The sequence is bit-packed
+ * spatial axes ±x, ±y, ±z; 0 is ignored.  Upstream used such paths for covariantly
+ * displaced LapH eigenvectors, code that is commented out in this version: no file
+ * includes this header, so the build does not compile it.  The sequence is bit-packed
  * into a single @c unsigned @c long: 3 bits per hop with the newest hop in the
  * least-significant bits; each direction @c d is encoded as @c d+4, mapping the
  * range [-3,3]∖{0} to the unsigned values {1,2,3,5,6,7}.
@@ -113,7 +115,8 @@ class DirPath
 
    // Functions to iterate on gauge links //
 
-   /** @brief Forward iterator; constructor reverses the internal bit-order so hops are yielded first-to-last. */
+   /** @brief Forward iterator; constructor reverses the internal bit-order so hops are yielded first-to-last.
+    *         Its postfix ++ advances the iterator and returns it already advanced, like the prefix ++. */
    class const_iterator
    {
       static const unsigned long rightmask=0x7ul;
@@ -136,7 +139,8 @@ class DirPath
    };
 
 
-   /** @brief Reverse iterator; reads the raw bit-packed store directly, yielding hops last-to-first. */
+   /** @brief Reverse iterator; reads the raw bit-packed store directly, yielding hops last-to-first.
+    *         Its postfix ++ advances the iterator and returns it already advanced, like the prefix ++. */
    class const_reverse_iterator
    {
       static const unsigned long rightmask=0x7ul;

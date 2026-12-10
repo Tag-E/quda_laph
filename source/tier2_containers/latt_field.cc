@@ -54,7 +54,7 @@ void LattField::do_resize()
 }
 
 
-//computes number of syte elements and stores it in m_site_elems
+//computes number of site elements and stores it in m_site_elems
 void LattField::calc_site_elems()
 {
  if (m_sitetype==Complex) m_site_elems=1;
@@ -148,7 +148,7 @@ void LattField::putSiteData(const std::vector<int>& latt_coords,
     // when reading field that was stored in a different
     // precision).
 
-//converts to the precision requested by cuda
+//converts to the host precision of QudaInfo (<CPUPrecision>), i.e. to cpu_prec_bytes bytes per complex number
 LattField& LattField::to_quda_precision()
 {
  size_t cmplx_bytes=m_site_bytes/m_site_elems;

@@ -112,7 +112,7 @@ class LayoutInfo
   
   static std::map<int,int> comm_map;           //communication map
   
-  static int my_start_parity;                  //parity of the point (0,0,0,0)
+  static int my_start_parity;                  //parity, on the global lattice, of this rank's local site (0,0,0,0)
 
 
  //public methods and attributes
@@ -135,15 +135,26 @@ class LayoutInfo
    *  Reads the lattice extents from @p xml_in, validates the partition
    *  structure against the actual MPI rank count, enforces QUDA's requirement
    *  that every per-rank extent is even and at least 4, builds the comm_map,
-   *  and computes the start parity of each rank's local (0,0,0,0) site.
+   *  and computes the start parity of this rank's local (0,0,0,0) site, which
+   *  is always 0 since every per-rank extent is even.  In a parallel build it
+   *  is a collective call (an MPI_Allreduce builds the comm_map).
    *
-   *  @param xml_in      XML node containing @c \<XYZTExtents\>Lx Ly Lz Lt\</XYZTExtents\>.
+   *  @param xml_in      XML node containing @c \<XYZTExtents\>Lx Ly Lz Lt\</XYZTExtents\>
+   *                     as a child of its current node.
    *  @param npartitions MPI grid dimensions (length 4, matching XYZT order).
-   *                     Pass an empty vector for a serial (single-rank) run.
-   *  @param echo        If true, print layout information to stdout.
+   *                     An empty vector means 1 1 1 1 (a single rank).
+   *  @param echo        If true, print layout information to stdout; in a parallel
+   *                     build, the two tags added to the printed XML (partitions and
+   *                     per-rank extents) are also added to the document of @p xml_in.
    *  @throws std::runtime_error if called more than once, if the extents are
-   *          invalid, if the partitioning is inconsistent with the rank count,
-   *          or if any per-rank extent violates QUDA's constraints.
+   *          not four integers >= 1, or if the partitions are not four integers
+   *          >= 1 whose product is the number of MPI ranks; xmlread throws if
+   *          the tag is missing, empty or not a list of integers.  The main
+   *          program reports any of these only as "Problem reading contents of
+   *          <LatticeLayoutInfo>".
+   *  If an extent is not divisible by its number of partitions, or a per-rank
+   *  extent is odd or smaller than 4, errorLaph is called instead: the program
+   *  stops with a message that names the problem.  See wiki/layout_info.md.
    */
   static void init(const XMLHandler& xml_in, const std::vector<int> npartitions, bool echo=true);
 
@@ -185,7 +196,7 @@ class LayoutInfo
   static const int& getMyStartParity()
    {return my_start_parity;}
 
-  static const int Ndim; //number of dimensions: 4 if X,Y,Z,T or 3 if X,Y,Z
+  static const int Ndim; //number of dimensions: always 4 (X,Y,Z,T)
 
   //get communication coordinates from lattice coordinates
   static std::vector<int> getCommCoordsFromLatticeCoords(const std::vector<int>& latt_coords);  
@@ -239,11 +250,16 @@ class LayoutInfo
   /** @brief Detect how MPI ranks are distributed across physical nodes.
    *
    *  Collects processor names via MPI_Get_processor_name and classifies the
-   *  rank-to-node assignment pattern.  The result matters for performance:
-   *  ranks sharing a node can use fast peer-to-peer transfers, so for LapH
-   *  eigenvector computations it is desirable that all ranks on the same node
-   *  cover different t-slices (achieved by choosing the right ordering function
-   *  to pass to QUDA's initCommsGridQuda).
+   *  rank-to-node assignment pattern; rank 0 decides and broadcasts the result,
+   *  so this is a collective call.  The result selects the rank map that the
+   *  main program passes to QUDA's initCommsGridQuda: x fastest for 'B', t
+   *  fastest for 'C', QUDA's default (also t fastest) for 'O'.  The aim is that
+   *  the ranks of one node hold sublattices that differ only in space (the same
+   *  time slices), so that the work done time slice by time slice (the LapH
+   *  eigenvectors) can use fast peer-to-peer communication within the node, and
+   *  so that a bug of QUDA's split-grid communicator, triggered by different
+   *  time slices on one node (see the README), is avoided.  Whether the aim is
+   *  reached also depends on the partitions: see wiki/layout_info.md.
    *
    *  @return @c 'B' — block: consecutive ranks fill one node before moving to
    *                   the next (ranks 0…k on node 0, k+1…2k on node 1, …).

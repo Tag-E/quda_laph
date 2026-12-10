@@ -28,7 +28,7 @@ namespace LaphEnv {
  */
 struct Momentum
 {
- int x,y,z; //spatial coordinates x,y,z
+ int x,y,z; //components of the momentum, in units of 2 pi/L_x, 2 pi/L_y, 2 pi/L_z
 
  // Constructors and operator overloads//
 

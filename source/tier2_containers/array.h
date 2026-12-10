@@ -37,10 +37,14 @@ namespace LaphEnv {
 
 /** @brief N-dimensional array container with column-major storage and rank-agnostic design.
  *
- *  Stores an N-dimensional array (N ≤ 8) as a single flat std::vector<T> with separate
- *  shape metadata. Column-major layout: leftmost indices vary fastest. Supports indexing
- *  via operator()(int, int, ...) for multidimensional access and operator[] for flat indexing.
- *  Optional bounds checking with SAFETY_FLAG macro. Zero-based indexing.
+ *  Stores an N-dimensional array as a single flat std::vector<T> with separate shape
+ *  metadata. The overloads with int arguments handle up to 8 indices; those taking a
+ *  std::vector of sizes or indices handle any number. Column-major layout: leftmost
+ *  indices vary fastest. Supports indexing via operator()(int, int, ...) for
+ *  multidimensional access and operator[] for flat indexing. Zero-based indexing.
+ *  The range checks of the constructors and accessors are compiled only if SAFETY_FLAG
+ *  is defined (it is not, by default); resize() always checks its sizes.
+ *  See wiki/array.md for the layout and the pitfalls.
  */
 template <typename T>
 class Array {
@@ -163,7 +167,8 @@ class Array {
    const T* data() const { return m_store.data(); }
 
    //conjugation of array data
-   /** @brief Applies std::conj() to every element in-place; identity for non-complex types. */
+   /** @brief Applies std::conj() to every element in place. Only for complex T: std::conj of a real number
+    *         returns a std::complex, which cannot be assigned back to the element, so the call does not compile. */
    Array<T>& conj();
 
    //return first element in array
