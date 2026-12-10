@@ -15,10 +15,14 @@ is upstream's `develop` plus:
 - docstrings and comments throughout the sources.
 
 The [README](https://github.com/Tag-E/quda_laph#quda_laph) lists the differences. The fork is not endorsed by the
-authors of quda_laph.
+authors of quda_laph, who are credited [below](#credits).
 
-> This wiki is new: most pages are still placeholders, written one file at a time. Until a page is written, the
-> Doxygen comments in the sources are the documentation.
+> **These pages are written with the help of AI tools**, and their validation is ongoing. Where a page and the code
+> disagree, the code is right; please tell the maintainer of the fork, [Tag-E](https://github.com/Tag-E). How the
+> pages are written and checked is explained [below](#how-these-pages-are-written).
+
+The wiki is written one tier of the sources at a time, starting from tier 1. A page still to be written says
+*To be written*; until then, the Doxygen comments in the sources are the documentation.
 
 ## Where to start
 
@@ -88,3 +92,36 @@ The conventions of the pages, checked by `tests/test_wiki.py`:
 - Inline formulas are written `` $`{...}`$ `` (with the braces), and display formulas in ` ```math ` blocks outside
   lists and quotes.
 - The code points to a page as `wiki/<Page>.md#section`, which can also be read in a clone without a browser.
+
+### How these pages are written
+
+The pages are drafted with the help of AI tools, as are parts of the fork's code and comments (the README and the
+commit messages say which). A page is written only after its source files have been read in full, together with
+the places where the rest of the code uses them. Its statements are checked against the sources; where a page says
+so, a behaviour was also checked with a small test program built from the source files on a computer without GPU.
+Mistakes remain possible: the code is the reference.
+
+The page of a module follows the same plan:
+
+- a line under the title that says where the code comes from;
+- **Overview**: what the module is for, for a reader who knows the physics but not necessarily C++, MPI or QUDA;
+- **Classes and functions**: the interface, in tables;
+- **Usage**: examples taken from the code, and where the module is used;
+- **Notes**: pitfalls, limitations, and the places where the comments of the sources and the code disagree;
+- **Origin**: who wrote the module, what this fork changed in it, and how that was checked.
+
+## Credits
+
+- **quda_laph** was written by the [cosmon collaboration](https://github.com/cosmon-collaboration). The history of
+  upstream's `develop` branch, on which this fork is based, credits most of the code to Colin Morningstar, with
+  contributions by John Bulava. The upstream README acknowledges that the software "has been developed using
+  support from the U.S. National Science Foundation under awards OAC 2311430 and 2608348". If you use quda_laph,
+  please cite and acknowledge it as its authors ask.
+- **[QUDA](https://github.com/lattice/quda)** does most of the work on the GPUs: the Dirac solvers, the eigensolver,
+  the smearing and the LapH projections.
+- **Code of other projects** in the sources: the byte-order and CRC-32 routines of
+  [byte_handler](https://github.com/Tag-E/quda_laph/wiki/byte_handler) come from
+  [QDP++](https://github.com/usqcd-software/qdpxx) (USQCD), and its CRC-32 from [zlib](https://zlib.net) (Jean-loup
+  Gailly and Mark Adler).
+- **The additions of this fork**, and these pages, are by its maintainer, [Tag-E](https://github.com/Tag-E), with the
+  help of AI tools.

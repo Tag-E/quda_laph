@@ -1,5 +1,7 @@
 **[quda_laph](https://github.com/Tag-E/quda_laph/wiki)**
 
+*Written with the help of AI tools: [how these pages are written](https://github.com/Tag-E/quda_laph/wiki#how-these-pages-are-written).*
+
 **Getting started**
 
 - [Home](https://github.com/Tag-E/quda_laph/wiki)
