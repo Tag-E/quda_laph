@@ -19,8 +19,14 @@ namespace LaphEnv {
 /**
  * @brief Utilities for endian byte-swapping and CRC-32 checksum computation.
  *
- * Used when reading binary gauge files that may have been written on a machine
- * with a different byte order (1 = little-endian, 2 = big-endian).
+ * Used by IOFMHandler (tier 3), for the checksums and the byte-order conversion of every
+ * IOMap file, and by the gauge-configuration readers (tier 5), whose CERN files are
+ * little-endian and SciDAC files big-endian.  No member returns the codes 1 and 2 of the
+ * banner above: they come from a comment of QDP++, where these routines come from
+ * (qdp_byteorder.cc and qdp_crc32.cc; the CRC-32 itself is zlib's).
+ *
+ * byte_swap() reverses whole words: a 16-byte word holding a std::complex<double> also has
+ * its real and imaginary parts exchanged (pass size 8 and twice the count to keep them).
  * Copy construction and assignment are disabled.
  */
 class ByteHandler

@@ -17,8 +17,9 @@ namespace LaphEnv {
 /** @brief Tests whether @p file_name exists on disk.
  *  @param file_name Path to the file to check.
  *  @param global_mode If @c true (default), rank 0 performs the check and broadcasts
- *         the result so all ranks agree; if @c false, each rank checks independently.
- *  @return @c true if the file is accessible.
+ *         the result so all ranks agree (a collective call: every rank must make it);
+ *         if @c false, each rank checks independently.
+ *  @return @c true if a file or folder of that name exists (readability is not tested).
  */
 bool doesFileExist(const std::string& file_name, bool global_mode=true);
 
@@ -58,9 +59,10 @@ bool isPrimaryRank();
    // Sends a string from from rank "send_rank" to all other ranks
 
 // Sends the string "stringData" from rank "send_rank" to all other ranks
-/** @brief Broadcasts a string from @p send_rank to every other MPI rank.
+/** @brief Broadcasts a string from @p send_rank to every other MPI rank (a collective call).
  *  @param[in,out] stringData String to broadcast; overwritten on all non-sending ranks.
- *  @param[in] send_rank Rank that owns the string to send (default 0).
+ *  @param[in] send_rank Rank that owns the string to send (default 0).  The length and the
+ *         characters are taken on rank 0 whatever @p send_rank is, so only 0 works.
  *  @note No-op in serial builds.
  */
 void broadcastString(std::string& stringData, int send_rank=0);
@@ -133,7 +135,9 @@ std::vector<uint> unsign(const std::vector<int>& ivector);
  *  @param nbytes Number of bytes to transfer.
  *  @param send_rank MPI rank of the sender.
  *  @param recv_rank MPI rank of the receiver.
- *  @note A comm_barrier() is issued after the exchange. No-op if @p send_rank == @p recv_rank.
+ *  @note A collective call: every rank must make it, not only the two concerned, since all
+ *        ranks meet at a comm_barrier() after the exchange.  No-op if @p send_rank == @p recv_rank.
+ *        @p nbytes is passed to MPI as an @c int, so at most 2 GiB are sent.
  */
 void commSendRecv(void *buffer, size_t nbytes, int send_rank, int recv_rank);
 
@@ -181,10 +185,10 @@ void laph_abort();
  *  @param tagname Name of the child tag whose text content is parsed.
  *  @param ivalues Flat parameter vector; the parsed @c int is placed at @c ivalues[index].
  *  @param index Cursor into @p ivalues; incremented on return.
- *  @param optional If @c true and the tag is absent, @p default_value is stored instead of throwing.
- *  @param default_value Value stored when the tag is absent and @p optional is @c true.
- *  @throws @c std::invalid_argument if the tag is absent and @p optional is @c false,
- *          or if the text cannot be parsed as @c int.
+ *  @param optional If @c true, @p default_value is stored, without any message, when the tag is
+ *         absent, empty, present more than once, or its text cannot be parsed as @c int.
+ *  @param default_value Value stored in those cases when @p optional is @c true.
+ *  @throws @c std::invalid_argument, if @p optional is @c false, in those same cases.
  */
 void xmlsetQLInt(XMLHandler& xmlin, const std::string& tagname,
                  std::vector<int>& ivalues, int& index,
@@ -196,10 +200,10 @@ void xmlsetQLInt(XMLHandler& xmlin, const std::string& tagname,
  *  @param tagname Name of the child tag whose text must be @c "true" or @c "false".
  *  @param ivalues Flat parameter vector; 1 or 0 is placed at @c ivalues[index].
  *  @param index Cursor into @p ivalues; incremented on return.
- *  @param optional If @c true and the tag is absent, @c int(@p default_value) is stored instead.
- *  @param default_value Bool default used when the tag is absent and @p optional is @c true.
- *  @throws @c std::invalid_argument if the tag is absent and @p optional is @c false,
- *          or if the text is neither @c "true" nor @c "false".
+ *  @param optional If @c true, @c int(@p default_value) is stored, without any message, when the tag
+ *         is absent, empty, present more than once, or its text is neither @c "true" nor @c "false".
+ *  @param default_value Bool default used in those cases when @p optional is @c true.
+ *  @throws @c std::invalid_argument, if @p optional is @c false, in those same cases.
  */
 void xmlsetQLBool(XMLHandler& xmlin, const std::string& tagname,
                   std::vector<int>& ivalues, int& index,
@@ -211,10 +215,10 @@ void xmlsetQLBool(XMLHandler& xmlin, const std::string& tagname,
  *  @param tagname Name of the child tag whose text content is parsed.
  *  @param rvalues Flat parameter vector; the parsed @c double is placed at @c rvalues[index].
  *  @param index Cursor into @p rvalues; incremented on return.
- *  @param optional If @c true and the tag is absent, @p default_value is stored instead.
- *  @param default_value Value stored when the tag is absent and @p optional is @c true.
- *  @throws @c std::invalid_argument if the tag is absent and @p optional is @c false,
- *          or if the text cannot be parsed as @c double.
+ *  @param optional If @c true, @p default_value is stored, without any message, when the tag is
+ *         absent, empty, present more than once, or its text cannot be parsed as @c double.
+ *  @param default_value Value stored in those cases when @p optional is @c true.
+ *  @throws @c std::invalid_argument, if @p optional is @c false, in those same cases.
  */
 void xmlsetQLReal(XMLHandler& xmlin, const std::string& tagname,
                   std::vector<double>& rvalues, int& index,
@@ -228,10 +232,10 @@ void xmlsetQLReal(XMLHandler& xmlin, const std::string& tagname,
  *  @param ivalues Flat parameter vector; parsed values are written starting at @c ivalues[index].
  *  @param index Cursor into @p ivalues; incremented by @p nvalues on return.
  *  @param nvalues Exact number of integers expected in the tag's text content.
- *  @param optional If @c true and the tag is absent, @p default_value is stored instead.
- *  @param default_value Vector of @p nvalues defaults used when the tag is absent and @p optional is @c true.
- *  @throws @c std::invalid_argument if the tag is absent and @p optional is @c false,
- *          or if the tag does not contain exactly @p nvalues integers.
+ *  @param optional If @c true, @p default_value is stored, without any message, when the tag is
+ *         absent, empty, present more than once, or does not contain exactly @p nvalues integers.
+ *  @param default_value Vector of @p nvalues defaults used in those cases when @p optional is @c true.
+ *  @throws @c std::invalid_argument, if @p optional is @c false, in those same cases.
  */
 void xmlsetQLIntVector(XMLHandler& xmlin, const std::string& tagname,
                        std::vector<int>& ivalues, int& index, int nvalues,
@@ -251,10 +255,11 @@ void xmlsetQLIntVector(XMLHandler& xmlin, const std::string& tagname,
  *  @param xmlchoices Ordered list of valid string values; the matched position becomes the stored enum value.
  *  @param ivalues Flat parameter vector; the matched index is placed at @c ivalues[index].
  *  @param index Cursor into @p ivalues; incremented on return.
- *  @param optional If @c true and the tag is absent, @p default_index is stored instead.
- *  @param default_index Index into @p xmlchoices used when the tag is absent and @p optional is @c true.
- *  @throws @c std::invalid_argument if the tag is absent and @p optional is @c false,
- *          or if the text does not match any entry in @p xmlchoices.
+ *  @param optional If @c true, @p default_index is stored, without any message, when the tag is
+ *         absent, empty or present more than once.
+ *  @param default_index Index into @p xmlchoices used in those cases when @p optional is @c true.
+ *  @throws @c std::invalid_argument if the text does not match any entry in @p xmlchoices (even
+ *          when @p optional is @c true), and, if @p optional is @c false, in the cases above.
  */
 void xmlsetQLEnum(XMLHandler& xmlin, const std::string& tagname,
                   const std::vector<std::string>& xmlchoices,
@@ -314,7 +319,8 @@ int xmlputQLEnum(const std::string& tagname, const std::vector<int>& quda_enums,
    //  "tagname" as the root; if "tagname" is not found, then an XMLHandler is returned
    //  with just the root tag of "tagname". 
 
-/** @brief Returns an XMLHandler rooted at @c tagname if the child exists, or an empty handler with root @c tagname if not; never throws. */
+/** @brief Returns an XMLHandler rooted at the child @c tagname of the current node if it exists once, or else a new
+ *  document holding only an empty @c <tagname/>; never throws. */
 XMLHandler getXML_nofail(XMLHandler xmlin, const std::string& tagname);
 
 // *************************************************************************************

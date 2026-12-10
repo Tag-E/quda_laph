@@ -323,12 +323,18 @@ std::string charstar_to_string(const char* buffer, int checklength);
  *
  *  Wraps sprintf with a fixed 1024-byte output buffer. Each argument is passed through
  *  to_c_str() so std::string values are handled without explicit .c_str() calls at the
- *  call site. Overloads accept 1–12 typed arguments.
+ *  call site. Overloads accept 1–8 typed arguments (the banner at the top of this file
+ *  says 12, which is the limit of make_str instead).
+ *
+ *  The format is an ordinary run-time string, so nothing checks that its specifiers match
+ *  the types of the arguments: a size_t printed with %d compiles, with an undefined result.
  *
  *  @param fmt   A printf-style format string (e.g. "config %04d timeslice %d residual %.6e").
- *  @param argN  Arguments matching the format specifiers in order (up to 12).
+ *  @param argN  Arguments matching the format specifiers in order (up to 8).
  *  @return      The formatted std::string.
- *  @throws std::invalid_argument if the formatted output exceeds 1024 characters.
+ *  @throws std::invalid_argument if the formatted output has 1024 characters or more. The check
+ *          runs after sprintf, which has then already written past the end of the buffer
+ *          (undefined behaviour): use make_str() for anything that can be long.
  */
 template <typename T1>
 std::string make_strf(const std::string& fmt, const T1& arg1)

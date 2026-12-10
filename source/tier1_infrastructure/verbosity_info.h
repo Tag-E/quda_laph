@@ -160,6 +160,8 @@ class Verbosity
 /**
  * @brief Reads a @c <Verbosity> node from @p xmlin into @p v if present.
  * @return @c true if the tag was found and @p v was updated; @c false if the tag is absent.
+ * @throws std::invalid_argument if the current node of @p xmlin and its children hold more
+ *         than one @c <Verbosity> tag, or an empty one.
  */
 bool xml_read_if(XMLHandler& xmlin, Verbosity& v);
 

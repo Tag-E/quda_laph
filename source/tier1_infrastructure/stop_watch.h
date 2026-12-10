@@ -34,8 +34,9 @@ namespace LaphEnv {
  *
  * Accumulates wall-clock time across successive @c start() / @c stop() pairs.
  * The total is retrieved with @c getTimeInSeconds(); call @c reset() to clear it.
- * Copy construction and assignment are disabled because the underlying timer
- * owns unique host-side state.
+ * The clock is the host's wall clock (gettimeofday, microsecond resolution): GPU work
+ * that is only queued must be synchronised (e.g. cudaDeviceSynchronize) before @c stop().
+ * Copy construction and assignment are disabled (deleted).
  */
 class StopWatch
 {
@@ -64,13 +65,13 @@ class StopWatch
     /** @brief Stops timing and accumulates the elapsed interval; prints a non-fatal warning if the timer is already stopped. */
     void stop();
 
-    /** @brief Resets the accumulated time to zero.  The timer should be stopped before calling this. */
+    /** @brief Resets the accumulated time and the last interval to zero.  On a running timer, QUDA's timer reports an error and aborts the program. */
     void reset();
 
-    /** @brief Returns the total accumulated time in seconds. @throws Fatal error (via @c errorLaph) if called while the timer is running. */
+    /** @brief Returns the total accumulated time in seconds.  Calling it while the timer is running is a fatal error (@c errorLaph aborts the program). */
     double getTimeInSeconds() const;
 
-    /** @brief Returns the duration of the most recent start/stop interval in seconds.  Safe to call while the timer is running. */
+    /** @brief Returns the duration of the most recent completed start/stop interval in seconds.  While the timer is running, this is the interval before the current one. */
     double getLastIntervalInSeconds() const;
 
     /** @brief Returns @c true if the timer is currently running (between a @c start() and @c stop() call). */

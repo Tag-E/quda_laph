@@ -401,6 +401,7 @@ class XMLHandler
 
    /** @brief Copy constructor controlled by @p mode: @c subtree_* roots the new handler at the
     *  current node; @c pointer/@c copy root it at the full document; @c *_copy makes a deep copy.
+    *  @p xmlin must be good(): copying a handler whose cursor points nowhere dereferences a null pointer.
     */
    XMLHandler(const XMLHandler& xmlin, copymode mode=subtree_pointer);
 
@@ -410,11 +411,17 @@ class XMLHandler
        // pointer to a subtree of the same XML document.
 
    /** @brief Copy constructor that seeks to @p newroottag and makes it the new root.
-    *  When @p seek_to_child_only is @c true, only the root and its direct children are searched.
+    *  The search starts at the root of @p xmlin, not at its current node.  When @p seek_to_child_only
+    *  is @c true, only that root and its direct children are searched; otherwise all its descendants.
+    *  Throws if the tag is absent or not unique.
     */
    XMLHandler(const XMLHandler& xmlin, const std::string& newroottag,
               bool seek_to_child_only=true);
 
+   /** @brief As above, but always searches the root of @p xmlin and all its descendants (deep).
+    *  A string literal, e.g. @c XMLHandler(xml,"Tag"), selects this overload rather than the
+    *  @c std::string one, so it searches deep, while @c XMLHandler(xml,tagstring) does not.
+    */
    XMLHandler(const XMLHandler& xmlin, const char* newroottag);
 
 
@@ -436,10 +443,13 @@ class XMLHandler
 
    XMLHandler& set_root(const char* roottagname);
 
-   /** @brief Replaces the current document by parsing @p xmlin as an XML string; throws on malformed input. */
+   /** @brief Replaces the current document by parsing @p xmlin as an XML string.  Malformed input is a
+    *  fatal error: errorLaph() aborts the program. */
    XMLHandler& set_from_string(const std::string& xmlin);
 
-   /** @brief Loads XML from @p filename; rank 0 reads and broadcasts the content to all MPI ranks. */
+   /** @brief Loads XML from @p filename; rank 0 reads and broadcasts the content to all MPI ranks (a
+    *  collective call).  The lines are joined without their line breaks.  If the file cannot be opened,
+    *  a message is printed and the handler is left empty (check fail()); malformed XML is a fatal error. */
    XMLHandler& set_from_file(const std::string& filename);
 
    XMLHandler& set(const XMLHandler& xmlin, copymode mode=subtree_pointer);
@@ -539,7 +549,7 @@ class XMLHandler
    /** @brief Counts @p tagname in the current root and its direct children. */
    int count_to_among_children(const std::string& tagname) const;  // includes current
 
-   /** @brief Counts the total number of direct children of the current node. */
+   /** @brief Counts the total number of direct children of the current node, text nodes included. */
    int count_children() const;
 
        // returns false if "tagname" not current or among children of current,
@@ -555,17 +565,20 @@ class XMLHandler
    /** @brief Returns the DOM node name: the tag name for element nodes, @c "#text" for text nodes. */
    std::string get_node_name() const;
 
-   /** @brief Returns the text content if the current node is a text node; empty string otherwise. */
+   /** @brief Returns the text content if the current node is a text node; otherwise an empty string,
+    *  or, if exceptions are on, throws std::invalid_argument("err"). */
    std::string get_node_value() const;
 
    /** @brief Returns @c true if the current node is a text node (not an element). */
    bool is_text_valued() const;
 
-   /** @brief Returns the tag name of the current element, or an empty string if not an element. */
+   /** @brief Returns the tag name of the current element; if it is not an element, an empty string,
+    *  or, if exceptions are on, throws std::invalid_argument("err"). */
    std::string get_tag_name() const;     // returns empty string if invalid
 
    /** @brief Returns the text content of the current element if it is a simple element
-    *  (single text-node child); returns an empty string if the element is not simple.
+    *  (single text-node child).  If it is not simple (e.g. an empty tag), returns an empty string,
+    *  or, if exceptions are on, throws std::invalid_argument("err").
     */
    std::string get_text_content() const; // returns empty string if invalid
 
@@ -922,7 +935,8 @@ std::string make_string(const std::vector<T>& datavec)
 }
 
 
-/** @brief Converts @p data to a scientific-notation string (10 sig. digits for @c float, 18 for @c double). */
+/** @brief Converts @p data to a scientific-notation string (10 digits after the decimal point for @c float,
+ *  18 for @c double). */
 inline std::string scientific_to_string(const float& data)
 {
  std::ostringstream oss;
@@ -981,8 +995,8 @@ std::string int_to_string(int ival);
     // name of the class which called this function.
     // Note that a **tag name** should be used.
 
-/** @brief Seeks @p tagname anywhere in @p xmlin (full subtree), parses text as @c T; throws on failure.
- *  @p callingClass is included in error messages for context.
+/** @brief Seeks the unique @p tagname in the current node of @p xmlin and all its descendants, parses its
+ *  text as @c T; throws on failure.  @p callingClass is not used in any message.
  */
 template <typename T>
 void xmlread_deep(XMLHandler& xmlin, const std::string& tagname, T& val,
@@ -1001,8 +1015,10 @@ void xmlread_deep(XMLHandler& xmlin, const std::string& tagname, T& val,
     throw;}
 }
 
-/** @brief Seeks @p tagname within the current root and its immediate children of @p xmlin,
- *  extracts the text content, parses it as @c T, and stores it in @p val; throws on failure.
+/** @brief Seeks the unique @p tagname in the current node of @p xmlin and its direct children,
+ *  extracts the text content, parses it as @c T, and stores it in @p val; throws on failure
+ *  (absent, plural or empty tag, or text that cannot be converted).  @p callingClass is not used
+ *  in any message.
  */
 template <typename T>
 void xmlread(XMLHandler& xmlin, const std::string& tagname, T& val,
@@ -1021,7 +1037,7 @@ void xmlread(XMLHandler& xmlin, const std::string& tagname, T& val,
     throw;}
 }
 
-/** @brief Same as the four-argument xmlread() but omits @p callingClass from error messages. */
+/** @brief Same as the four-argument xmlread(), without the (unused) @p callingClass. */
 template <typename T>
 void xmlread(XMLHandler& xmlin, const std::string& tagname, T& val)
 {
@@ -1061,7 +1077,8 @@ int xml_tag_count_to_among_children(XMLHandler& xmlh, const std::string& tagname
 /** @brief Alias for xml_tag_count_to_among_children(). */
 int xml_tag_count(XMLHandler& xmlh, const std::string& tagname);
 
-/** @brief Asserts exactly one @p tagname exists in root+children; seeks to it; throws otherwise. */
+/** @brief Throws unless exactly one @p tagname is in the current node and its children; then moves the
+ *  cursor to it with seek_unique(), which searches from the root, where it must be unique too. */
 void xml_tag_assert(XMLHandler& xmlh, const std::string& tagname);
 
 /** @brief Same as the two-argument overload; @p infoname is included in the error message. */
@@ -1080,6 +1097,9 @@ void xml_either_tag_assert(XMLHandler& xmlh, const std::string& tagname1,
     // current node, and if not present, throws exception.
     // The found tag becomes current location.
 
+/** @brief Moves the cursor to the unique child @p tagname of the current node.  An error is reported
+ *  (xmlreadfail) only if the exceptions of @p xmlh are on; otherwise @p xmlh is left in the fail() state.
+ */
 void xml_child_assert(XMLHandler& xmlh, const std::string& tagname,
                       const std::string& infoname);
 
@@ -1099,6 +1119,7 @@ void xml_root_assert(XMLHandler& xmlh, const std::string& tagname);
 
 
 
+/** @brief Declared, but defined nowhere in the sources: a call would compile and then fail to link. */
 void xml_cerr(XMLHandler& xmlh, const std::string& msg);
 
 
@@ -1107,7 +1128,9 @@ void xml_cerr(XMLHandler& xmlh, const std::string& msg);
      //  Search deep and return true if only one occurrence found;
      //  otherwise, return false
 
-/** @brief Like xmlread_deep() but returns @c false instead of throwing if @p tagname is absent or non-unique. */
+/** @brief Despite its name, searches only the current node and its children, like xmlreadif() (upstream
+ *  made the searches shallow in January 2025).  Returns @c false if @p tagname is absent or not unique;
+ *  throws if it is present but its text cannot be converted. */
 template <typename T>
 bool xmlreadif_deep(XMLHandler& xmlh, const std::string& tagname, T& val,
                     const std::string& callingClass)
@@ -1130,7 +1153,8 @@ bool xmlreadif_deep(XMLHandler& xmlh, const std::string& tagname, T& val)
      //  Search shallow (current root and children) and return true
      //  if only one occurrence found; otherwise, return false
 
-/** @brief Like xmlread() but returns @c false instead of throwing if @p tagname is absent or non-unique. */
+/** @brief Like xmlread() but returns @c false instead of throwing if @p tagname is absent or not unique;
+ *  still throws if the tag is present but empty or its text cannot be converted. */
 template <typename T>
 bool xmlreadif(XMLHandler& xmlh, const std::string& tagname, T& val)
 {
@@ -1152,7 +1176,8 @@ bool xmlreadif(XMLHandler& xmlh, const std::string& tagname, T& val,
 
 // *********************************************************
 
-/** @brief Calls @c obj1.checkEqual(obj2); prints error and exits if they differ. */
+/** @brief Calls @c obj1.checkEqual(obj2); prints error and exits if they differ (exit(1) ends only the
+ *  calling rank, not the whole parallel job). */
 template <typename T>
 void assertEqual(const T& obj1, const T& obj2, const std::string& callingClass)
 {
