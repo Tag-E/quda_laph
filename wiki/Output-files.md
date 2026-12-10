@@ -128,8 +128,15 @@ they differ. The root element and its content:
 | perambulators | `<PerambulatorHandlerDataFile>` | `<GaugeConfigurationInfo>`, `<GluonStoutSmearingInfo>`, `<QuarkLaphSmearingInfo>`, `<QuarkActionInfo>`, `<FileKey>` with `<SourceTime>` and `<SourceSpin>`, `<NumSpinComponents>` |
 | generalized perambulators | `<GenPerambulatorHandlerDataFile>` | the same, with `<SinkTime>` in `<FileKey>`, then `<InsertionGammas>` (the Dirac matrices) and `<InsertionMomenta>` (the momenta of the current) |
 
-The content of the info elements is described on the pages of
-[tier 4](https://github.com/Tag-E/quda_laph/wiki/Tier-4-Physics-metadata).
+The info elements are those of the input, written back with their defaults and with reals of 12 significant
+digits: [`<GaugeConfigurationInfo>`](https://github.com/Tag-E/quda_laph/wiki/gauge_configuration_info#input),
+[`<GluonStoutSmearingInfo>` and `<QuarkLaphSmearingInfo>`](https://github.com/Tag-E/quda_laph/wiki/field_smearing_info#input),
+[`<QuarkActionInfo>`](https://github.com/Tag-E/quda_laph/wiki/quark_action_info#input). Which of their values the
+comparison uses, and with which tolerance, is said on the page of
+[tier 4](https://github.com/Tag-E/quda_laph/wiki/Tier-4-Physics-metadata#comparisons): in particular, the file name
+and the format of the gauge configuration are not compared, and the eigenvector files are checked without their
+`<GaugeConfigurationInfo>`
+([gauge_configuration_info](https://github.com/Tag-E/quda_laph/wiki/gauge_configuration_info#notes)).
 
 ## Complete and incomplete files
 
