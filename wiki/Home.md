@@ -114,7 +114,9 @@ The page of a module follows the same plan:
 
 - **quda_laph** was written by the [cosmon collaboration](https://github.com/cosmon-collaboration). The history of
   upstream's `develop` branch, on which this fork is based, credits most of the code to Colin Morningstar, with
-  contributions by John Bulava. The upstream README acknowledges that the software "has been developed using
+  contributions by John Bulava. The file I/O of
+  [tier 3](https://github.com/Tag-E/quda_laph/wiki/Tier-3-IO-infrastructure) comes from his earlier LapH software,
+  built on Chroma and QDP++. The upstream README acknowledges that the software "has been developed using
   support from the U.S. National Science Foundation under awards OAC 2311430 and 2608348". If you use quda_laph,
   please cite and acknowledge it as its authors ask.
 - **[QUDA](https://github.com/lattice/quda)** does most of the work on the GPUs: the Dirac solvers, the eigensolver,

@@ -50,7 +50,7 @@ orders that the Info classes of tier 4 give QUDA. A pointer to the data can ther
 
 In files, [io_fm_handler](https://github.com/Tag-E/quda_laph/wiki/io_fm_handler) writes a field in the
 lexicographic order of the global lattice, preceded by the number of dimensions, the four extents and the bytes per
-site.
+site ([Output files](https://github.com/Tag-E/quda_laph/wiki/Output-files#values) gives the format).
 
 ### Memory needed
 
