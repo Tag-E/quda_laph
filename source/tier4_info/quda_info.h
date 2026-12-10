@@ -36,10 +36,12 @@ namespace LaphEnv {
  * @brief Singleton class that stores global QUDA configuration parameters
  *        shared across all physics computations.
  *
- * @details All data members and methods are static; the class is never
- *          instantiated directly.  Call QudaInfo::init() once at startup to
- *          read precision settings from XML; all physics handlers then access
- *          the parameters through the static accessors.
+ * @details All data members and methods are static, and the constructor is
+ *          private: no object of the class is ever created.  The main program
+ *          calls QudaInfo::init() once at startup, and only if the input has a
+ *          <QudaInfo> block, to read the precisions from XML (otherwise the
+ *          defaults below stay); all physics handlers then access the
+ *          parameters through the static accessors.
  *
  *          Three floating-point precision levels are managed: CPU storage
  *          precision (@c cpu_prec), CUDA working precision (@c cuda_prec),
@@ -51,8 +53,9 @@ namespace LaphEnv {
  *          The class also tracks which GPU objects are currently resident on
  *          the device (gauge field, smeared gauge field, clover field) and
  *          provides individual @c clearDevice*() methods to free them.  The
- *          destructor calls clearDevice() so GPU memory is released when the
- *          program exits.
+ *          destructor would call clearDevice(), but since no object exists it
+ *          never runs: the main program calls QudaInfo::clearDevice() itself
+ *          at the end of the run.
  *
  *          XML input block (all fields optional; default is double precision):
  *          @code{.xml}

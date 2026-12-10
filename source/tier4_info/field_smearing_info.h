@@ -71,9 +71,10 @@ namespace LaphEnv {
  * The method `setQudaGaugeSmearParam()` populates a `QudaGaugeSmearParam` struct
  * so that QUDA can perform the smearing on the GPU.
  *
- * `getHeader()` / `getHeader(XMLHandler&)` produce the same XML as `output()` but
- * are called by the I/O infrastructure to embed smearing metadata in data-file
- * headers and to validate consistency when files are read back.
+ * `getHeader()` / `getHeader(XMLHandler&)` produce the same XML as `output()`.
+ * They are not called by the current code: the handlers write `output()` into
+ * the headers of their files, and compare the headers they read back with
+ * `checkEqual()` (or `operator==`).
  */
 class GluonSmearingInfo
 {
@@ -118,10 +119,10 @@ class GluonSmearingInfo
   //function to output the detail of the gluon smearing to xml
   void output(XMLHandler& xmlout) const;
 
-  //returns the XML string identifying this smearing, used as a data-file header
+  //returns the same XML as output(0); not called by the current code
   std::string getHeader() const { return output(0); }
 
-  //fills xmlout with the smearing parameters as a canonical data-file header block
+  //same as output(xmlout); not called by the current code
   void getHeader(XMLHandler& xmlout) const { return output(xmlout); }
 
   //function to set all the quda parameters related to the gauge smearing
@@ -150,8 +151,8 @@ class GluonSmearingInfo
  * @endcode
  *
  * `increaseUpdate()` conditionally replaces this object's values with those of
- * another instance that has a larger @f$N_v@f$; this is used by handlers that
- * discover more eigenvectors available on disk than originally requested.
+ * another instance that has a larger @f$N_v@f$.  It is not called by the current
+ * code (its only caller, QuarkSmearingHandler::updateSmearing, is commented out).
  *
  * `checkOK()` is a relaxed form of `checkEqual()`: it only requires that the
  * other instance has at least as many eigenvectors as this one.
@@ -208,10 +209,10 @@ class QuarkSmearingInfo
   //function to output the detail of the quark smearing to xml
   void output(XMLHandler& xmlout) const;
 
-  //returns the XML string identifying this smearing, used as a data-file header
+  //returns the same XML as output(0); not called by the current code
   std::string getHeader() const { return output(0); }
 
-  //fills xmlout with the smearing parameters as a canonical data-file header block
+  //same as output(xmlout); not called by the current code
   void getHeader(XMLHandler& xmlout) const { return output(xmlout); }
 
  //private methods and attributes

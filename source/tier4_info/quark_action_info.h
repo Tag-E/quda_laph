@@ -46,8 +46,8 @@ namespace LaphEnv {
  * in three typed arrays: @c svalues (strings), @c ivalues (integers), and
  * @c rvalues (doubles).  The array layout is action-specific; for the only
  * currently supported action @c WILSON_CLOVER it encodes the flavor, temporal
- * boundary condition, mass/kappa, anisotropy, clover coefficients, and tadpole
- * factor.
+ * boundary condition, mass/kappa, anisotropy, clover coefficients, tadpole
+ * factor, and whether the clover term is exponentiated.
  *
  * One object is typically created per quark flavor (light @c ud and strange
  * @c s).  The primary downstream use is @c setQudaInvertParam, which

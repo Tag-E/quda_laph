@@ -97,20 +97,21 @@ namespace LaphEnv {
  * and `CutoffEigenvalue` (C) must then be supplied explicitly.
  *
  * `setQudaParam()` populates `QudaInvertParam` and `QudaEigParam` for QUDA's
- * `QUDA_EIG_TR_LANCZOS_3D` solver, with eigenvalues and cutoffs rescaled by 1/6
- * to match QUDA's internal operator normalisation.
+ * `QUDA_EIG_TR_LANCZOS_3D` solver.  QUDA's Laplace operator, as set up there, is
+ * @f$-\Delta/6@f$, so the bounds of the Chebyshev filter are passed divided by 6
+ * (`a_min` = CutoffEigenvalue/6, `a_max` = MaxEigenvalue/6).
  */
 class LaphEigenSolverInfo
 {
 
-  int maxIterations;        //max number of iterations
+  int maxIterations;        //max number of restarts of the Lanczos solver (QudaEigParam::max_restarts)
   int dimKrylov;            //dimension of Krylov space
   double tolerance;         //tolerance
   int chebyshevOrder;       //Chebyshev order (can be omitted)
   double maxEigenvalue;     //max eigenvalue (can be omitted)
   double cutoffEigenvalue;  //cutoff eigenvalue (optional)
   std::string startVector;  //either "equal_components" or "random"
-  bool check_solution;      //whether to verify eigenvector residuals after solving
+  bool check_solution;      //whether to check the eigenvectors on the host after solving (<CheckSolution/>)
 
 
  //public methods and attributes
@@ -130,7 +131,7 @@ class LaphEigenSolverInfo
 
     // output functions
 
-  //return max number of iterations
+  //return the max number of restarts of the Lanczos solver (<MaxIterations>)
   int getMaximumIterations() const { return maxIterations; }
 
   //return dimension of Krylov space
@@ -151,7 +152,8 @@ class LaphEigenSolverInfo
   //return starting vector type, either "equal_components" or "random"
   std::string getStartingVectorType() const { return startVector; }
 
-  //true if eigenvector residuals need to be verified after solving
+  //true if the eigenvectors are to be checked on the host after solving: -Delta is applied to them and the
+  //largest off-diagonal element and the eigenvalues (with their order) are printed for each time slice
   bool doCheckSolution() const { return check_solution;}
 
   //returns a string with the details of the laph eigensolver

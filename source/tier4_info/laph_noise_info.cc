@@ -39,7 +39,7 @@ void LaphNoiseInfo::extract_info_from_reader(XMLHandler& xml_in)
    xmlreadfail(xml_in,"LaphNoiseInfo");}
 }
 
-//checks that N=4,8 or 32 and that 0<=seed<=65535
+//checks that N=4, 8 or 32 (or 1, for debugging) and that 0<=seed<=65535
 void LaphNoiseInfo::check_assignment(int znGroup, int seed)
 {
  if ((znGroup!=4)&&(znGroup!=8)&&(znGroup!=32)&&(znGroup!=1)){

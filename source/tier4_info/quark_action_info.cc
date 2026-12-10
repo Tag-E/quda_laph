@@ -196,8 +196,9 @@ void QuarkActionInfo::set_info_wilson_clover(XMLHandler& xmlr)
     string expclov;   // stays "" for the empty tag
     if (!xmlec.is_empty_tag()){
        xmlread(xmlr,"ExponentialClover",expclov,"QuarkActionInfo");}
-       // tidyString strips tabs, newlines and leading/trailing blanks, so a
-       // whitespace-only value counts as the empty tag
+       // A value of blanks only is no value at all for the XML parser, so
+       // <ExponentialClover> </ExponentialClover> is an empty tag as well.
+       // tidyString strips tabs, newlines and leading/trailing blanks.
     expclov=tidyString(expclov);
     if ((expclov.empty())||(expclov=="true")){
        ivalues[2]=1;}

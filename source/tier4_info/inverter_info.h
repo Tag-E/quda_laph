@@ -272,7 +272,8 @@ namespace LaphEnv {
 /**
  * @brief Parameters for a Krylov-space linear solver M*x=y, parsed from XML.
  *
- * Supports four solver types: @c CGNE (CG on the normal equations),
+ * Supports four solver types: @c CGNE (CG on the normal error equations
+ * M M^dagger u = y, then x = M^dagger u),
  * @c BICGSTAB, @c GCR (restarted generalized conjugate residual), and
  * @c GCR_MULTIGRID (GCR preconditioned by adaptive algebraic multigrid).
  * Solver parameters are stored in the same three typed arrays as

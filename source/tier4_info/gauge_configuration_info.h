@@ -64,14 +64,15 @@ namespace LaphEnv {
  * - the ensemble name and Markov-chain / trajectory numbers that uniquely label
  *   the configuration within a Monte Carlo stream;
  * - the on-disk file name and format (CERN, CLS, SCIDAC, SZINQIO, or USQCD);
- * - the link discretisation (Wilson or WilsonImproved, i.e. Lüscher–Weisz);
+ * - the gauge action of the ensemble (Wilson or WilsonImproved): a label, written
+ *   into the file headers and compared, but not used in any computation;
  * - physical parameters required by QUDA: the gluon anisotropy @f$\xi = a_s/a_t@f$
  *   and the fermion temporal boundary condition (antiperiodic or periodic).
  *
  * Equality (`operator==`) compares ensemble name, config type, config number,
- * Markov-chain number, anisotropy, and fermion BC, but deliberately excludes the
- * file path so that the same configuration can be matched across machines with
- * different directory layouts.
+ * Markov-chain number, anisotropy (within 1e-12), and fermion BC; it ignores the
+ * file name and the file format, so the same configuration read from another
+ * file or in another format compares equal.
  *
  * The method `setQudaGaugeParam()` populates a `QudaGaugeParam` struct with all
  * fields that depend on this metadata, serving as the bridge to the QUDA library.
