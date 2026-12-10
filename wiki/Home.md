@@ -122,6 +122,7 @@ The page of a module follows the same plan:
 - **Code of other projects** in the sources: the byte-order and CRC-32 routines of
   [byte_handler](https://github.com/Tag-E/quda_laph/wiki/byte_handler) come from
   [QDP++](https://github.com/usqcd-software/qdpxx) (USQCD), and its CRC-32 from [zlib](https://zlib.net) (Jean-loup
-  Gailly and Mark Adler).
+  Gailly and Mark Adler); the two functions of [layout_info](https://github.com/Tag-E/quda_laph/wiki/layout_info#origin)
+  that order the MPI ranks for QUDA follow functions of QUDA's `communicator_quda.h`.
 - **The additions of this fork**, and these pages, are by its maintainer, [Tag-E](https://github.com/Tag-E), with the
   help of AI tools.
