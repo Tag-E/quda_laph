@@ -581,9 +581,15 @@ class IOFMHandler
      // "stringvalue".  This routine is used by objects in data_io_handler.h 
      // when the multi-file handlers build up their maps of file keys.
            
-   /** @brief Open @p filename, verify its file-type ID, read one string from @p position bytes
-    *  past the ID header, then close — without affecting the current handler's state.
-    *  Returns false if the file is missing, unreadable, or its ID does not match @p filetype_id. */
+   /** @brief Open @p filename, verify its file-type ID, read one string (an int length, then the
+    *  characters) at @p position bytes past the start of the data (byte 33), then close the file.
+    *  The file is read with a std::ifstream of its own, so a file open in this handler is not
+    *  touched; but the handler's endian-conversion flag is set from the peeked file (on the primary
+    *  rank in global mode, on the calling rank in local mode): do not call it on a handler that has
+    *  a file of the other byte order open.  In global mode the primary rank reads and broadcasts
+    *  the result, so every rank must call it.  Returns false if the name is blank, the file cannot
+    *  be opened or read, its byte-order character is not 'B' or 'L', its ID does not match
+    *  @p filetype_id, or the length is above 16777216. */
    bool peekString(std::string& stringvalue, size_t position, 
                    const std::string& filename,
                    const std::string& filetype_id="");

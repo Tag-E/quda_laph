@@ -34,8 +34,9 @@ namespace LaphEnv {
  *
  *  Filenames take the form @c stub.N for integer @c N in
  *  [@c MinFileNumber, @c MaxFileNumber].  An optional overwrite flag
- *  controls whether existing files may be replaced (overwrite mode) or
- *  must be protected (protect mode, the default).  Configuration is
+ *  is passed on to the data handlers (data_io_handler.h): it allows the
+ *  records already in the files to be overwritten (overwrite mode) or
+ *  forbids it (protect mode, the default).  Files are never erased.  Configuration is
  *  parsed from a @c \<FileListInfo\> XML block; the class can also be
  *  constructed directly from its constituent parameters.
  */
@@ -51,7 +52,7 @@ class FileListInfo
  //public methods and attributes
  public:
 
-   // Constructors, detructors and operator overloads //
+   // Constructors, destructors and operator overloads //
 
    FileListInfo(const XMLHandler& xml_in);
 

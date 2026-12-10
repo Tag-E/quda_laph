@@ -296,7 +296,8 @@ inline size_t numbytes(IOFMHandler& ioh, const UIntKey& uikey)
  *
  * Uses @c IOFMHandler for low-level I/O.  The file holds a header string, sequential data
  * records, and a compact index table (key→byte-offset) appended at @c close() or @c flush().
- * Key type @p K must supply @c operator<, @c numbytes, @c numints, and @c copyTo;
+ * Key type @p K must supply @c operator<, @c numbytes, @c numints, @c copyTo, and a constructor
+ * from <tt>const unsigned int*</tt> (used by the helper @c multi_read);
  * value type @p V must supply free @c read, @c write, and @c numbytes overloads taking
  * an @c IOFMHandler.  Errors during @c get/@c put throw a string rather than aborting.
  */

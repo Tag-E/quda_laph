@@ -344,7 +344,10 @@ class DataGetHandlerMF : public DataGetHandlerBaseMF<H,F,R,D>
 
     /** @brief Returns a const reference to the cached record at (fkey, rkey).
      *  Opens the file for fkey if not already open; reads and caches D on first access.
-     *  Aborts if the file key or record key is not found. */
+     *  Aborts if the file key is not found.  If the record key is not in the file, IOMap::get
+     *  prints an error and throws a std::string, which the catch of std::exception in this
+     *  function does not catch: the string reaches the caller, and an empty D stays in the
+     *  cache, returned without error by a later call with the same keys. */
     const D& getData(const F& fkey, const R& rkey);
 
     void removeData(const F& fkey, const R& rkey);
@@ -367,7 +370,10 @@ class DataGetHandlerMF : public DataGetHandlerBaseMF<H,F,R,D>
     void outputKeys(XMLHandler& xmlout);
 
     /** @brief Closes all open files while retaining all cached D objects in memory.
-     *  Releases file descriptors without discarding data already loaded into m_storage. */
+     *  Releases file descriptors without discarding data already loaded into m_storage.
+     *  The files are not reopened afterwards (their closed IOMap objects are kept): only the
+     *  cached records can still be read; getData of another record fails (IOMap throws a
+     *  std::string) and queryData returns false for it.  clearData() closes the files instead. */
     void closeAll();  // files closed, but data retained
 
 
@@ -721,8 +727,8 @@ void DataGetHandlerMF<H,F,R,D>::outputKeys(XMLHandler& xmlout)
  *  with a fresh suffix from FileListInfo.  Existing files are never erased; a record
  *  is only overwritten when the overwrite flag is set and the replacement is no larger.
  *
- *  Workflow: call open(fkey) to select (or create) the current file, then call the
- *  no-arg putData(rkey, data) to insert records.  Call flush() to persist the record
+ *  Workflow: call open(fkey) to select (or create) the current file, then call
+ *  putData(rkey, data), the overload without file key, to insert records.  Call flush() to persist the record
  *  index to disk without closing; an unflushed IOMap is corrupted if the process
  *  crashes.  Use close() or closeAll() to release file descriptors when done.
  *
@@ -762,8 +768,11 @@ class DataPutHandlerMF : public DataPutHandlerBaseMF<H,F,R,D>
  public:
 
     /** @brief Scans existing files to build the fileMap; no file is left open.
-     *  @param striping_factor  Lustre stripe count for new files (1 = no striping).
-     *  @param striping_unit    Lustre stripe unit in bytes for new files (0 = system default).
+     *  @param striping_factor  MPI-IO hint "striping_factor" for new files (number of storage
+     *                          targets, e.g. the Lustre stripe count); a value of 1 or less sets no
+     *                          hint, so the default of the file system applies.
+     *  @param striping_unit    MPI-IO hint "striping_unit" for new files (stripe size in bytes); a
+     *                          value of 0 or less sets no hint.  Both are ignored in serial builds.
      *  Aborts if any header is inconsistent or if two files share the same file key. */
     DataPutHandlerMF(H& in_handler, const FileListInfo& in_filelist,
                      const std::string& filetype_id,  
@@ -784,12 +793,15 @@ class DataPutHandlerMF : public DataPutHandlerBaseMF<H,F,R,D>
     bool isLocal() const {return !gmode;}
 
 
-    /** @brief Selects @p fkey as the current file for subsequent no-arg putData() calls.
+    /** @brief Selects @p fkey as the current file for subsequent calls of putData(rkey, data).
      *  Opens the file in update mode if it exists, or creates a new file if this file
      *  key has not been seen before.  The previously current file is left open. */
     void open(const F& fkey);
 
-    /** @brief Appends record (@p rkey, @p data) into the current file (selected by open()). */
+    /** @brief Appends record (@p rkey, @p data) into the current file (selected by open()).
+     *  If @p rkey is already in the file, the record is overwritten in place when the FileListInfo
+     *  is in overwrite mode and the new data are not larger; otherwise IOMap::put prints an error
+     *  and throws a std::string, which the catch of std::exception here does not catch. */
     void putData(const R& rkey, const D& data);  // insert into current file
 
     /** @brief Writes the in-memory record index to disk for the current file; file stays open.
@@ -1270,7 +1282,9 @@ class DataGetHandlerSF : public DataGetHandlerBaseSF<H,R,D>
 
     /** @brief Returns a const reference to the cached record for @p rkey.
      *  Reads from disk and caches on first access; subsequent calls are served from memory.
-     *  Aborts if the record is not found. */
+     *  If the record is not in the file, IOMap::get prints an error and throws a std::string,
+     *  which the catch of std::exception in this function does not catch: the string reaches the
+     *  caller, and an empty D stays in the cache, returned without error by a later call. */
     const D& getData(const R& rkey);
 
     void removeData(const R& rkey);
@@ -1452,8 +1466,11 @@ class DataPutHandlerSF : public DataPutHandlerBaseSF<H,R,D>
     /** @brief Opens or creates @p file_name and writes (or verifies) the header.
      *  @param overwrite If true, existing records may be replaced provided the replacement
      *                   is no larger than the stored data.
-     *  @param striping_factor  Lustre stripe count for new files (1 = no striping).
-     *  @param striping_unit    Lustre stripe unit in bytes (0 = system default).
+     *  @param striping_factor  MPI-IO hint "striping_factor" for a new file (number of storage
+     *                          targets, e.g. the Lustre stripe count); a value of 1 or less sets no
+     *                          hint, so the default of the file system applies.
+     *  @param striping_unit    MPI-IO hint "striping_unit" for a new file (stripe size in bytes); a
+     *                          value of 0 or less sets no hint.  Both are ignored in serial builds.
      *  Aborts if the file cannot be opened or an existing header is inconsistent. */
     DataPutHandlerSF(H& inptr, const std::string& file_name, 
                      const std::string& filetype_id,
@@ -1470,7 +1487,10 @@ class DataPutHandlerSF : public DataPutHandlerBaseSF<H,R,D>
     bool isLocal() const {return iomptr->isLocal();}
 
 
-    /** @brief Appends record (@p rkey, @p data) to the file. */
+    /** @brief Appends record (@p rkey, @p data) to the file.
+     *  If @p rkey is already in the file, the record is overwritten in place when the handler was
+     *  built with overwrite=true and the new data are not larger; otherwise IOMap::put prints an
+     *  error and throws a std::string, which the catch of std::exception here does not catch. */
     void putData(const R& rkey, const D& data);
 
     /** @brief Persists the record index to disk; the file stays open for further writes.
