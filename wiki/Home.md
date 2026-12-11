@@ -9,7 +9,8 @@ This wiki documents the fork [Tag-E/quda_laph](https://github.com/Tag-E/quda_lap
 is upstream's `develop` plus:
 
 - the generalized perambulators: a local current inserted between two quark lines, projected onto the momenta of the
-  current, and contracted on the CPU or on the GPU;
+  current, and contracted on the CPU or on the GPU (CMake option `GENPERAMB_CONTRACT`); the ordinary perambulators
+  are written by the same task, from the same solves;
 - the LapH eigenvalues written to a file;
 - the exponential clover term;
 - docstrings and comments throughout the sources.
@@ -115,9 +116,11 @@ The page of a module follows the same plan:
 - **quda_laph** was written by the [cosmon collaboration](https://github.com/cosmon-collaboration). The history of
   upstream's `develop` branch, on which this fork is based, credits most of the code to Colin Morningstar, with
   contributions by John Bulava. The file I/O of
-  [tier 3](https://github.com/Tag-E/quda_laph/wiki/Tier-3-IO-infrastructure) and most of the Info classes of
-  [tier 4](https://github.com/Tag-E/quda_laph/wiki/Tier-4-Physics-metadata#origin) come from Colin Morningstar's
-  earlier LapH software, built on Chroma and QDP++. The upstream README acknowledges that the software "has been
+  [tier 3](https://github.com/Tag-E/quda_laph/wiki/Tier-3-IO-infrastructure), most of the Info classes of
+  [tier 4](https://github.com/Tag-E/quda_laph/wiki/Tier-4-Physics-metadata#origin) and most handlers of
+  [tier 5](https://github.com/Tag-E/quda_laph/wiki/Tier-5-Physics-handlers#origin) come from Colin Morningstar's
+  earlier LapH software, built on Chroma and QDP++ ("the chroma_laph code", as the banner of
+  [dilution_handler](https://github.com/Tag-E/quda_laph/wiki/dilution_handler#origin) calls it). The upstream README acknowledges that the software "has been
   developed using support from the U.S. National Science Foundation under awards OAC 2311430 and 2608348". If you use
   quda_laph, please cite and acknowledge it as its authors ask.
 - **[QUDA](https://github.com/lattice/quda)** does most of the work on the GPUs: the Dirac solvers, the eigensolver,
@@ -128,6 +131,12 @@ The page of a module follows the same plan:
   Gailly and Mark Adler); the two functions of
   [layout_info](https://github.com/Tag-E/quda_laph/wiki/layout_info#origin) that order the MPI ranks for QUDA follow
   functions of QUDA's `communicator_quda.h`, and a comment of
-  [inverter_info](https://github.com/Tag-E/quda_laph/wiki/inverter_info#origin) quotes QUDA's `lib/solve.cpp`.
+  [inverter_info](https://github.com/Tag-E/quda_laph/wiki/inverter_info#origin) quotes QUDA's `lib/solve.cpp`. The
+  random number generator of [laph_noise](https://github.com/Tag-E/quda_laph/wiki/laph_noise#origin) is the C++
+  Mersenne Twister of Richard J. Wagner, based on code by Makoto Matsumoto, Takuji Nishimura and Shawn Cokus.
+- **Formats and conventions of other projects**: the gauge configuration readers of
+  [read_gauge_field](https://github.com/Tag-E/quda_laph/wiki/read_gauge_field#origin) read the export format of
+  openQCD and the SciDAC/ILDG format of the USQCD libraries (QIO, LIME, as written by Chroma); the Dirac matrices and
+  spin bases of [field_ops](https://github.com/Tag-E/quda_laph/wiki/field_ops#origin) are those of QUDA.
 - **The additions of this fork**, and these pages, are by its maintainer, [Tag-E](https://github.com/Tag-E), with the
   help of AI tools.

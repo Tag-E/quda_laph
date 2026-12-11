@@ -14,6 +14,20 @@ The tag `<FileListInfo>`, which names the files of the perambulators and of the 
 described on the page [filelist_info](https://github.com/Tag-E/quda_laph/wiki/filelist_info#input), and the files
 that each task writes on [Output files](https://github.com/Tag-E/quda_laph/wiki/Output-files#the-files).
 
+## Blocks read by the handlers of tier 5
+
+Until the tasks are described here, these blocks are documented with the handlers that read them:
+
+| Block or tag | Task | Read by | Page |
+| --- | --- | --- | --- |
+| `<ComputationSet>` | `LAPH_QUARK_PERAMBULATORS` | `PerambulatorHandler::setComputationSet` | [perambulator_handler](https://github.com/Tag-E/quda_laph/wiki/perambulator_handler#input) |
+| `<ComputationSet>` | `LAPH_GENER_PERAMBULATORS` | `GenPerambulatorHandler::setComputationSet` | [perambulator_handler](https://github.com/Tag-E/quda_laph/wiki/perambulator_handler#input-1) |
+| `<TestingMode>` and the selection tags | the two computing perambulator tasks | the task, then the handlers | [perambulator_handler](https://github.com/Tag-E/quda_laph/wiki/perambulator_handler#the-full-set-and-testing-mode) |
+| `<CheckSet>` | `LAPH_CHECK_PERAMBULATORS` | `PerambulatorHandler::setChecks` | [perambulator_handler](https://github.com/Tag-E/quda_laph/wiki/perambulator_handler#check-and-merge) |
+| `<PerambulatorFileListInfo>` | `LAPH_GENER_PERAMBULATORS` | the task | [perambulator_handler](https://github.com/Tag-E/quda_laph/wiki/perambulator_handler#the-ordinary-perambulators-computed-alongside) |
+| `<LaphEigenvaluesFileName>` | `SMEAR_QUARK_FIELD` | the task, then `QuarkSmearingHandler` | [quark_smearing_handler](https://github.com/Tag-E/quda_laph/wiki/quark_smearing_handler#the-eigenvalue-file-this-fork) |
+| `<SmearedGaugeFileName>`, `<SmearedQuarkFileStub>` | the smearing and perambulator tasks | the task, then the handlers | [gluon_smearing_handler](https://github.com/Tag-E/quda_laph/wiki/gluon_smearing_handler), [quark_smearing_handler](https://github.com/Tag-E/quda_laph/wiki/quark_smearing_handler#the-eigenvector-files) |
+
 ## The common info blocks
 
 Each block below is read by a class, of [tier 4](https://github.com/Tag-E/quda_laph/wiki/Tier-4-Physics-metadata)

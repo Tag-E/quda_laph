@@ -184,6 +184,9 @@ The class only prepares the parameters. The perambulator handlers, which are fri
 `InverterInfo` has no multigrid parameters until `setQudaInvertParam` is called on it, and a new call replaces them:
 the pointers inside `mg_param` (to `mg_inv_param` and to the deflation parameters) are valid only as long as the
 object that made them, and until its next call.
+QUDA's multigrid keeps a reference to `mg_param` until it is destroyed, so the `InverterInfo` must outlive it; the
+handlers delete their `InverterInfo` first, which makes QUDA read freed memory when the multigrid is destroyed
+([perambulator_handler](https://github.com/Tag-E/quda_laph/wiki/perambulator_handler#notes)).
 
 ## Classes and functions
 

@@ -108,11 +108,12 @@ The content of a record of perambulators of the file with source time $`{t}`$ an
 $`{\tau(t', t) \gamma_4}`$, for $`{n = 0, \dots, N_{\mathrm{ev}}-1}`$: entry $`{n}`$ of the record. A record of
 generalized perambulators holds $`{J_\Gamma(t_f, t, t_i; q) \gamma_4}`$ for all the momenta $`{q}`$ of the header,
 entry $`{i_q N_{\mathrm{ev}} + n}`$ for momentum number $`{i_q}`$. The definitions and conventions are on
-[Distillation and LapH](https://github.com/Tag-E/quda_laph/wiki/Distillation-and-LapH) and
-[perambulator_handler](https://github.com/Tag-E/quda_laph/wiki/perambulator_handler); until those pages are
-written, the banner of
-[`source/tier5_handlers/perambulator_handler.h`](https://github.com/Tag-E/quda_laph/blob/HEAD/source/tier5_handlers/perambulator_handler.h)
-is the reference.
+[Distillation and LapH](https://github.com/Tag-E/quda_laph/wiki/Distillation-and-LapH#perambulators) and
+[perambulator_handler](https://github.com/Tag-E/quda_laph/wiki/perambulator_handler#what-the-files-hold), which also
+shows how to fill a numpy array with the generalized perambulators of one pair of times
+([Reading the files](https://github.com/Tag-E/quda_laph/wiki/perambulator_handler#reading-the-files)). A record of
+the eigenvalue file holds $`{\lambda_k(t)}`$, $`{t = 0, \dots, L_t - 1}`$, for the level $`{k}`$ of its key
+([quark_smearing_handler](https://github.com/Tag-E/quda_laph/wiki/quark_smearing_handler#the-eigenvalue-file-this-fork)).
 
 ## Headers
 
