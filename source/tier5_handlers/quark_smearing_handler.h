@@ -62,7 +62,8 @@ namespace LaphEnv {
  *
  * In **compute mode** (@p read_mode = @c false) the handler:
  *   - loads the smeared gauge field via `GluonSmearingHandler` and copies it to the GPU,
- *   - calls QUDA's blocked Lanczos eigensolver (`eigensolveQuda`) on all time slices
+ *   - calls QUDA's thick-restarted Lanczos eigensolver for the 3D Laplacian (`eigensolveQuda`,
+ *     QUDA_EIG_TR_LANCZOS_3D, block size 1) on all time slices
  *     simultaneously according to `LaphEigenSolverInfo` and `QuarkSmearingInfo`,
  *   - applies the phase convention (see note below) to each eigenvector,
  *   - stores the results in HostGlobal, keyed by
@@ -261,7 +262,7 @@ class QuarkSmearingHandler
 
            // access to the info
 
-   //returns true if all three class attributes (pointers to data) are set
+   //returns true if all three class attributes (pointers to the info objects) are set
    bool isInfoSet() const;
 
    //return a reference to the gluon smearing info object; throws an error if the data is not initialized
@@ -415,7 +416,8 @@ class QuarkSmearingHandler
    //throws an error with the specified message
    void failure(const std::string& message);
 
-   //returns true if the stored info matches the file header, false otherwise
+   //returns true if the eigenvector-file header has the same gluon smearing and, in read mode, the same
+   //quark smearing and level `suffix`; the gauge configuration is NOT compared (check commented out)
    bool checkHeader(XMLHandler& xmlr, int suffix);
    
    //sets the phase of the input eigenvectors `laph_eigvecs` such that for each the 0-th color component

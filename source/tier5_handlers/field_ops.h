@@ -53,7 +53,8 @@ void setZeroField(LattField& field);
 void setVariablePhaseField(LattField& field, const std::vector<double>& momfactors,
                            const double& local_phase);
 
-//prints to stdout whether the fields agree within precision (and site type)
+//prints the largest |src1-src2| over all ranks ("Fields AGREE within <max>": there is no tolerance
+//test), or "Fields DIFFER ..." if the precision or the site type differ
 void compare_latt_fields(const LattField& src1, const LattField& src2);
 
 //converts the spin basis of `inferm` according to `from_to` and saves it to `outferm`
@@ -94,7 +95,7 @@ void applyCloverDirac(LattField& outfield, const LattField& infield,
     //  onto "infield", returning result in "outfield".  These fields
     //  must be color vectors
 
-//applies the 3D spatial laplacian with `smeared_gauge_field` to `infield` and saves it to `outfield`;
+//applies minus the 3D spatial laplacian (-Delta) with `smeared_gauge_field` to `infield` and saves it to `outfield`;
 //throws an error if `smeared_gauge_field` has not the right dimension, if its entries are not of the correct type,
 //or if `infield` is not a `ColorVector` field
 void applyMinusSpatialLaplacian(LattField& outfield, const LattField& infield,

@@ -53,9 +53,10 @@ namespace LaphEnv {
  *          -# Call setData() to trigger a file read (if the configuration is
  *             not already in @c HostGlobal) and bind the internal data pointer.
  *          -# Call getData() to access the gauge links.
- *          -# Optionally call applyFermionTemporalAntiPeriodic() to multiply
- *             the temporal links on the last time slice by −1, as required by
- *             QUDA for fermion antiperiodic temporal boundary conditions.
+ *          -# (setData() already multiplies the temporal links on the last time
+ *             slice by −1 when the fermion time b.c. is antiperiodic, through
+ *             applyFermionTemporalAntiPeriodic(); do not call it again: each
+ *             call flips the sign.)
  *          -# Optionally call copyDataToDevice() to load the gauge field onto
  *             the GPU via QUDA.
  *
@@ -64,7 +65,7 @@ namespace LaphEnv {
  *          GPU device if present); use eraseDataOnHost() and eraseDataOnDevice()
  *          to explicitly remove data from those locations.
  *
- *          Copy construction and assignment are deleted.
+ *          Copying is disabled (copy constructor and assignment are private and not defined).
  */
 class GaugeConfigurationHandler
 {

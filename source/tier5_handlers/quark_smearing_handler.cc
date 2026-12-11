@@ -767,7 +767,8 @@ void QuarkSmearingHandler::writeHeader(XMLHandler& xmlw, const LevelKey& fkey,
  fkey.output(xmltmp); xmlw.put_child(xmltmp);
 }
 
-//returns true if the stored info matches the file header, false otherwise
+//returns true if the eigenvector-file header has the same gluon smearing and, in read mode, the same
+//quark smearing and level `suffix`; the gauge configuration is NOT compared (check commented out)
 bool QuarkSmearingHandler::checkHeader(XMLHandler& xml_in, int suffix)
 {
  if (xml_tag_count(xml_in,"LaphEigenvectors")!=1) return false;
@@ -976,8 +977,8 @@ bool QuarkSmearingHandler::checkHeader(XMLHandler& xml_in)
  XMLHandler xmlr(xml_in,"LaphEigenvalues");
  try {
        // The info constructors throw if their XML is missing or invalid.  The comparisons use
-       // operator== rather than checkEqual, because checkEqual prints the two infos to std::cerr
-       // on every rank before throwing; the caller prints one message instead.
+       // operator== rather than checkEqual, because checkEqual prints the two infos before throwing
+       // (the smearing infos on std::cerr of every rank); the caller prints one message instead.
        // (GaugeConfigurationInfo::operator== ignores the file name and format of the config.)
     GaugeConfigurationInfo gauge_check(xmlr);
     GluonSmearingInfo gsmear_check(xmlr);

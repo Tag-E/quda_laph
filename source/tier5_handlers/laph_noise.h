@@ -47,7 +47,7 @@ namespace LaphEnv {
  * 2^19937-1 and 623-dimensional equidistribution.  Used internally by
  * LaphZnNoise to drive Z(N) noise generation.
  *
- * Based on code by M. Matsumoto, T. Nishimura, and Shawn Cokus (v0.8, 2002).
+ * C++ version v0.8 (2002) by R. J. Wagner, based on code by M. Matsumoto, T. Nishimura and Shawn Cokus.
  * Reference: M. Matsumoto and T. Nishimura, "Mersenne Twister: A
  * 623-Dimensionally Equidistributed Uniform Pseudo-Random Number Generator",
  * ACM Trans. on Modeling and Computer Simulation, Vol. 8, No. 1, Jan. 1998.
@@ -143,7 +143,8 @@ inline uint32_t UniformDeviate32::generate()
  *
  * Both methods consume the RNG sequentially from t=0 so that each
  * (t, spin, eigenvector) triple always receives the same noise value for a
- * given seed, regardless of which timeslice is requested.
+ * given seed, regardless of which timeslice is requested, for a newly constructed object
+ * (both methods continue the object's RNG stream).
  *
  * Copying is explicitly disabled to prevent accidental RNG state duplication.
  */

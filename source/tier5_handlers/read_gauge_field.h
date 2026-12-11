@@ -127,7 +127,7 @@ class GaugeCERNConfigReader
 
    ByteHandler BH;      //byte handler
    
-   bool endian_convert; //true if we need to convert to little endian
+   bool endian_convert; //true on a big-endian host: the (little-endian) file data must be byte-swapped
 
  //public methods and attributes
  public:
@@ -271,7 +271,7 @@ class GaugeSCIDACConfigReader
 
    ByteHandler BH;       //byte handler
    
-   bool endian_convert;  //true if we need to convert to big endian
+   bool endian_convert;  //true on a little-endian host: the (big-endian) file data must be byte-swapped
 
  //public methods and attributes
  public:

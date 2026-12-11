@@ -42,8 +42,8 @@ namespace LaphEnv {
  *
  * In **read mode** (@p readmode = @c true, the default) the handler:
  *   - loads a pre-computed smeared field from disk into HostGlobal on demand,
- *   - can transfer it to the GPU via `copyDataToDevice()` for use in eigensolves or
- *     inversions.
+ *   - can transfer it to the GPU via `copyDataToDevice()` for the LapH
+ *     eigensolve (the inversions use the unsmeared gauge field).
  *
  * The class is non-copyable because it may proxy a large 4D color-matrix field.
  */
@@ -109,7 +109,7 @@ class GluonSmearingHandler
            // "h_filename".
 
   ///compute the smeared gauge field, stores in host global and "h_filename"
-  /// @note No-op (returns silently) if the smeared field is already in HostGlobal,
+  /// @note Returns without computing (with a notice if the file exists) if the smeared field is already in HostGlobal,
   ///       or if @c h_filename is non-empty and the output file already exists.
   ///       Throws if called in read mode.
    void computeSmearedGaugeField();

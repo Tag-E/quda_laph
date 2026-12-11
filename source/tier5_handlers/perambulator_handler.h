@@ -132,6 +132,8 @@ namespace LaphEnv {
 // *  A run that stops before the end (e.g. job time limit) can    *
 // *  simply be restarted with the same input: records already on  *
 // *  file are not recomputed (unless the file mode is overwrite). *
+// *  A file being written when the job stopped is incomplete      *
+// *  and must be removed first.                                   *
 // *  Results of separate runs saved into separate file sets       *
 // *  (e.g. different source times, or, in testing mode, different *
 // *  sets of source ev indices) can be combined into a single     *
@@ -163,8 +165,8 @@ namespace LaphEnv {
  * On-disk layout: results are distributed across files with a common stub and integer suffixes
  * (stub.0, stub.1, …).  Each file corresponds to a unique (src_time, src_spin) pair (FileKey)
  * and contains records addressed by a RecordKey (snk_spin, snk_time, src_eigvec_index).
- * Each record stores a vector of @c nev complex doubles representing a column of τ projected
- * onto the LapH eigenbasis at the sink.
+ * Each record stores a vector of @c nev complex doubles representing a column of τγ₄ projected
+ * onto the LapH eigenbasis at the sink (the source carries γ₄, see make_source()).
  *
  * @note The Dirac-Pauli gamma-matrix convention is used throughout.
  * @note Copying is disabled; the handler may hold large amounts of lattice data.
@@ -185,8 +187,8 @@ class PerambulatorHandler
    /**
     * @brief Bit-packed integer key addressing one record within a perambulator data file.
     *
-    * A record holds the vector τ_{α,k}(t',t) of length @c nev for fixed sink spin α,
-    * sink time t', and source eigenvector index k (over all sink eigenvector indices n).
+    * A record holds the vector [τ(t',t)γ₄]_{α b}^{n k}, n = 0..nev-1 (b = source spin of the file), of
+    * length @c nev for fixed sink spin α, sink time t', and source eigenvector index k.
     * The three indices are packed into a single <tt>unsigned long</tt>:
     *   - bits  1–0  : sink Dirac spin minus one (0–3, representing spins 1–4)
     *   - bits 16–2  : sink time slice (15 bits, supports up to 32768 time slices)
@@ -355,8 +357,8 @@ class PerambulatorHandler
     * @param upper_spin_components_only If @c true, Nspin = 2 (upper two Dirac components only);
     *                                   otherwise Nspin = 4 (full Dirac spinor).
     * @param in_mode                    Handler mode (default @c ReadOnly).
-    * @param gauge_str                  Registry label for the gauge field handler
-    *                                   (default @c "default_gauge_field"); only relevant in @c Compute mode.
+    * @param gauge_str                  Not used (kept in the interface; default
+    *                                   @c "default_gauge_field").
     */
    PerambulatorHandler(const GaugeConfigurationInfo& gaugeinfo,
                        const GluonSmearingInfo& gluonsmear,
@@ -390,7 +392,7 @@ class PerambulatorHandler
    //clears the class
    void clear();
 
-   //return true if the essential class pointers to data have been set
+   //return true if the pointers to the info objects have been set
    bool isInfoSet() const;
 
    // Getters //
@@ -438,21 +440,22 @@ class PerambulatorHandler
    //writes the suffix map to `xmlout`
    void outputSuffixMap(XMLHandler& xmlout);
 
-   //stores a pointer to `invinfo` in the class and sets up the QUDA invert parameters;
+   //stores a copy of `invinfo` in the class and sets up the QUDA invert parameters;
    //throws an error unless in Compute mode, if the class is uninitialized, if there
    //is an allocation error, or if the Dirac-Pauli basis is not in use
    void setInverter(const InverterInfo& invinfo);
 
-   //return a reference to the `InverterInfo` class instance stored in the class; throws an error if the inverter is not set
+   //return a reference to the `InverterInfo` class instance stored in the class; meant to throw if the
+   //inverter is not set, but the test is inverted: it throws when the inverter IS set
    const InverterInfo& getInverterInfo() const;
 
-   //initializes the GCR_MULTIGRID solver in QUDA; returns true if successful, false if a different solver was specified;
+   //creates QUDA's multigrid preconditioner (newMultigridQuda) for the GCR_MULTIGRID solver; returns true if successful, false if a different solver was specified;
    //throws an error unless in Compute mode, if the class is uninitialized, or if the multigrid parameters are not configured
    bool setUpPreconditioning(QudaInvertParam& invParam);
 
         // compute quark perambulators
 
-   //clears the list with the info regarding the individual computations (sink time and eigenvec indices set)
+   //clears the list with the info regarding the individual computations (source time and source eigvec index set)
    void clearComputationSet();
       
    /**
@@ -473,8 +476,8 @@ class PerambulatorHandler
     * Required parameters inside @c \<ComputationSet\>:
     *   - @c \<NumSinksBeforeProject\>  — quark solutions to accumulate before LapH projection (max nev × Nspin).
     *   - @c \<NumSinksInProjectBatch\> — sub-batch size passed to laphSinkProject() at once.
-    *   - @c \<NumEigsInProjectBatch\>  — eigenvectors per laphSinkProject() call.
-    *   - @c \<UseMultiSrcInverter\>    — @c "yes" (default) uses invertMultiSrcQuda();
+    *   - @c \<NumEigsInProjectBatch\>  — eigenvector tile (batch) size inside each laphSinkProject() call.
+    *   - @c \<UseMultiSrcInverter\>    — @c "yes" (default; also YES, Yes, Y, y) uses invertMultiSrcQuda();
     *                                     any other value uses invertQuda() one source at a time.
     *
     * @param xmlcmp        XML handler containing a @c \<ComputationSet\> block.
@@ -503,11 +506,11 @@ class PerambulatorHandler
     *
     * Requires the handler to be in @c Compute mode with both info and inverter set.
     *
-    * @param extra_soln_check  If @c true, verifies each solution by applying the Dirac
-    *                          operator via MatQuda and comparing the result to the source.
+    * @param extra_soln_check  If @c true, applies the Dirac operator to each solution (MatQuda) and
+    *                          prints the largest |M x - source|; no pass/fail test.
     * @param print_coeffs      If @c true, prints all computed perambulator matrix elements
     *                          to stdout.
-    * @param report_gflops     If @c true, reports QUDA inversion throughput in Gflop/s.
+    * @param report_gflops     If @c true, prints QUDA's `gflops` value of each solve (a GFLOP count, not a rate, in QUDA's develop branch).
     *
     * @throws errorLaph if not in @c Compute mode, or if info or inverter have not been set.
     */
@@ -517,13 +520,13 @@ class PerambulatorHandler
 
         // get routines
 
-   //returns a vector of nev complex doubles τ_{n, src_eigvec_index}(snk_time, src_time, snk_spin, src_spin)
+   //returns a vector of nev complex doubles [τ(snk_time,src_time) γ4]_{snk_spin,src_spin}^{n,src_eigvec_index}
    //for all sink eigenvector indices n = 0..nev-1;
    //throws an error if in Compute mode, if the class is uninitialized, or if any index is out of range
    const DataType& getData(int snk_time, int snk_spin, int src_time, int src_spin,
                            int src_eigvec_index) const;
 
-   //returns the nEigsUse×nEigsUse matrix of perambulator elements result(n, k) = τ_{n,k}(snk_time, src_time, snk_spin, src_spin)
+   //returns the nEigsUse×nEigsUse matrix of perambulator elements result(n, k) = [τ(snk_time,src_time) γ4]_{snk_spin,src_spin}^{n,k}
    //for all sink eigenvector indices n and source eigenvector indices k in 0..nEigsUse-1;
    //note: each record is evicted from the in-memory cache after reading (calls removeData internally);
    //throws an error if in Compute mode, if the class is uninitialized, or if any index is out of range
@@ -602,10 +605,10 @@ class PerambulatorHandler
    //no-op if already set; throws an error if there is an allocation problem
    void connectQuarkSmearingHandler(const std::string& smeared_quark_filestub);
 
-   //resets the static gaugeHandler, releasing the gauge field and all associated data;
+   //resets the static gaugeHandler, (the handler only: the gauge field stays in HostGlobal and on the device);
    //throws an error if the reset fails
    void disconnectGaugeConfigurationHandler();
-   //resets the static qSmearHandler, releasing the eigenvectors and all associated data;
+   //resets the static qSmearHandler, (the handler only: the eigenvectors stay in HostGlobal);
    //throws an error if the reset fails
    void disconnectQuarkSmearingHandler();
 
@@ -620,8 +623,8 @@ class PerambulatorHandler
     * @param src_evindices          Set of source LapH eigenvector indices to invert.
     * @param evList                 Host pointers to each LapH eigenvector field.
     * @param print_coeffs           If @c true, prints perambulator coefficients to stdout.
-    * @param extra_soln_check       If @c true, verifies solutions via MatQuda.
-    * @param report_gflops          If @c true, reports inversion throughput in Gflop/s.
+    * @param extra_soln_check       If @c true, prints the largest |M x - source| (MatQuda); no pass/fail test.
+    * @param report_gflops          If @c true, prints QUDA's `gflops` value of each solve (a GFLOP count, not a rate, in QUDA's develop branch).
     * @param makesrc_time           Accumulated source-construction time (seconds, updated in place).
     * @param inv_time               Accumulated inversion time (seconds, updated in place).
     * @param evproj_time            Accumulated LapH projection time (seconds, updated in place).
@@ -649,8 +652,8 @@ class PerambulatorHandler
     * @param src_evindices   Set of source LapH eigenvector indices to invert.
     * @param evList          Host pointers to each LapH eigenvector field.
     * @param print_coeffs    If @c true, prints perambulator coefficients to stdout.
-    * @param extra_soln_check  If @c true, verifies solutions via MatQuda.
-    * @param report_gflops   If @c true, reports inversion throughput in Gflop/s.
+    * @param extra_soln_check  If @c true, prints the largest |M x - source| (MatQuda); no pass/fail test.
+    * @param report_gflops   If @c true, prints QUDA's `gflops` value of each solve (a GFLOP count, not a rate, in QUDA's develop branch).
     * @param makesrc_time    Accumulated source-construction time (seconds, updated in place).
     * @param inv_time        Accumulated inversion time (seconds, updated in place).
     * @param evproj_time     Accumulated LapH projection time (seconds, updated in place).
@@ -676,8 +679,8 @@ class PerambulatorHandler
     * @param src_evindices   Set of source LapH eigenvector indices to invert.
     * @param evList          Host pointers to each LapH eigenvector field.
     * @param print_coeffs    If @c true, prints perambulator coefficients to stdout.
-    * @param extra_soln_check  If @c true, verifies solutions via MatQuda.
-    * @param report_gflops   If @c true, reports inversion throughput in Gflop/s.
+    * @param extra_soln_check  If @c true, prints the largest |M x - source| (MatQuda); no pass/fail test.
+    * @param report_gflops   If @c true, prints QUDA's `gflops` value of each solve (a GFLOP count, not a rate, in QUDA's develop branch).
     * @param makesrc_time    Accumulated source-construction time (seconds, updated in place).
     * @param inv_time        Accumulated inversion time (seconds, updated in place).
     * @param evproj_time     Accumulated LapH projection time (seconds, updated in place).
@@ -1043,8 +1046,8 @@ class GenPerambulatorHandler
    /**
     * @brief Bit-packed key (two 32-bit words) addressing one record within a generalized perambulator file.
     *
-    * A record holds the vector rec[n] (n = sink LapH eigenvector index, length @c nev) for fixed
-    * sink spin α, insertion time t, source eigenvector index k and Dirac-matrix index g.
+    * A record holds rec[iq*nev + n] (iq = momentum index, n = sink LapH eigenvector index; length
+    * N_q*nev) for fixed sink spin α, insertion time t, source eigenvector index k and Dirac-matrix index g.
     *   - word0 bits  1–0  : sink Dirac spin minus one (0–3, representing spins 1–4)
     *   - word0 bits 16–2  : insertion time slice (15 bits)
     *   - word0 bits 31–17 : source LapH eigenvector index (15 bits)
@@ -1308,8 +1311,8 @@ class GenPerambulatorHandler
     *                                   file headers: existing files are accepted only if they have
     *                                   the same momenta (files without momentum info count as 0).
     * @param in_mode                    Handler mode (default @c ReadOnly).
-    * @param gauge_str                  Registry label for the gauge field handler
-    *                                   (default @c "default_gauge_field"); only relevant in @c Compute mode.
+    * @param gauge_str                  Not used (kept in the interface; default
+    *                                   @c "default_gauge_field").
     *
     * @throws errorLaph if q²max < 0 or if its momenta alias on this lattice.
     */
@@ -1347,7 +1350,7 @@ class GenPerambulatorHandler
    //clears the class
    void clear();
 
-   //return true if the essential class pointers to data have been set
+   //return true if the pointers to the info objects have been set
    bool isInfoSet() const;
 
    // Static helpers for the Dirac matrices //
@@ -1479,7 +1482,7 @@ class GenPerambulatorHandler
    //writes the suffix map to `xmlout`
    void outputSuffixMap(XMLHandler& xmlout);
 
-   //stores a pointer to `invinfo` in the class and sets up the QUDA invert parameters;
+   //stores a copy of `invinfo` in the class and sets up the QUDA invert parameters;
    //throws an error unless in Compute mode, if the class is uninitialized, if there
    //is an allocation error, or if the Dirac-Pauli basis is not in use
    void setInverter(const InverterInfo& invinfo);
@@ -1487,7 +1490,7 @@ class GenPerambulatorHandler
    //return a reference to the `InverterInfo` class instance stored in the class; throws an error if the inverter is not set
    const InverterInfo& getInverterInfo() const;
 
-   //initializes the GCR_MULTIGRID solver in QUDA; returns true if successful, false if a different solver was specified;
+   //creates QUDA's multigrid preconditioner (newMultigridQuda) for the GCR_MULTIGRID solver; returns true if successful, false if a different solver was specified;
    //throws an error unless in Compute mode, if the class is uninitialized, or if the multigrid parameters are not configured
    bool setUpPreconditioning(QudaInvertParam& invParam);
 
@@ -1548,7 +1551,7 @@ class GenPerambulatorHandler
     *                                     same meaning as for LAPH_QUARK_PERAMBULATORS.
     *   - @c \<NumEigsInProjectBatch\>  — (required) ordinary perambulators: number of LapH
     *                                     eigenvectors per laphSinkProject() tile (1..nev).
-    *   - @c \<UseMultiSrcInverter\>    — @c "yes" (default) uses invertMultiSrcQuda();
+    *   - @c \<UseMultiSrcInverter\>    — @c "yes" (default; also YES, Yes, Y, y) uses invertMultiSrcQuda();
     *                                     any other value uses invertQuda() one source at a time.
     *   - @c \<InsertionGammas\>        — (optional here) if present it must coincide with the
     *                                     list given to the constructor.
@@ -1596,9 +1599,9 @@ class GenPerambulatorHandler
     * if its generalized OR its ordinary perambulator records are missing (or the corresponding
     * file list is in overwrite mode), and only the missing kind is written.
     *
-    * @param extra_soln_check  If @c true, verifies each solution via MatQuda.
+    * @param extra_soln_check  If @c true, prints the largest |M x - source| (MatQuda); no pass/fail test.
     * @param print_coeffs      If @c true, prints all computed matrix elements to stdout.
-    * @param report_gflops     If @c true, reports QUDA inversion throughput in Gflop/s.
+    * @param report_gflops     If @c true, prints QUDA's `gflops` value of each solve (a GFLOP count, not a rate, in QUDA's develop branch).
     *
     * @throws errorLaph if not in @c Compute mode, if info, inverter or the perambulator file list
     *         (setPerambulatorFileList()) have not been set, or if a sink-leg inversion fails to converge.
@@ -1678,9 +1681,9 @@ class GenPerambulatorHandler
    //throws an error if there is an allocation problem
    void connectQuarkSmearingHandler(const std::string& smeared_quark_filestub);
 
-   //resets the static gaugeHandler, releasing the gauge field and all associated data
+   //resets the static gaugeHandler, (the handler only: the gauge field stays in HostGlobal and on the device)
    void disconnectGaugeConfigurationHandler();
-   //resets the static qSmearHandler, releasing the eigenvectors and all associated data
+   //resets the static qSmearHandler, (the handler only: the eigenvectors stay in HostGlobal)
    void disconnectQuarkSmearingHandler();
 
    /**
@@ -1692,8 +1695,8 @@ class GenPerambulatorHandler
     * @param srcBatchData      Sources (host, Dirac-Pauli basis); only the first @p nSinks are used.
     * @param sinkBatchData     Output solutions; only the first @p nSinks are filled.
     * @param nSinks            Number of sources in this batch.
-    * @param extra_soln_check  If @c true, verifies each solution via MatQuda.
-    * @param report_gflops     If @c true, reports inversion throughput in Gflop/s.
+    * @param extra_soln_check  If @c true, prints the largest |M x - source| (MatQuda); no pass/fail test.
+    * @param report_gflops     If @c true, prints QUDA's `gflops` value of each solve (a GFLOP count, not a rate, in QUDA's develop branch).
     * @param converged         On return, converged[i] is @c true if solution i can be used.
     * @param timers            Accumulated timings (inversion time updated in place).
     */

@@ -82,9 +82,10 @@ namespace LaphEnv {
  *  Each of the three data members has a companion info pointer (GaugeConfigurationInfo,
  *  GluonSmearingInfo, QuarkSmearingInfo) recording the parameters used to produce it. The
  *  data members form a dependency chain: the smeared gauge configuration depends on the
- *  gauge configuration, and the Laph eigenvectors depend on both. The `set` routines enforce
- *  this chain by clearing dependent data whenever an upstream info object changes, so stale
- *  results are never left associated with a new configuration; the `get` routines instead
+ *  gauge configuration, and the Laph eigenvectors depend on both. setGaugeConfig() clears
+ *  all data when the configuration changes; setSmearedGaugeConfig() and setLaphEigvecs() throw
+ *  if a given upstream info differs from the stored one, and clear their own data (and the
+ *  eigenvectors) when their own info changes; the `get` routines instead
  *  throw if the requested info does not match what is currently stored. See the block
  *  comment above for the full member-function usage summary.
  *

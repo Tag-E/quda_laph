@@ -229,7 +229,7 @@ void PerambulatorHandler::connectGaugeConfigurationHandler()
        errorLaph("allocation problem in PerambulatorHandler::connectGaugeConfigurationHandler");}}
 }
 
-//resets the data in the gauge configuration handler; throws an error if the delete is not successful
+//destroys the gauge configuration handler (the gauge field stays in HostGlobal and on the device); throws an error if the delete is not successful
 void PerambulatorHandler::disconnectGaugeConfigurationHandler()
 {
  try{ gaugeHandler.reset();}
@@ -250,7 +250,7 @@ void PerambulatorHandler::connectQuarkSmearingHandler(const string& smeared_quar
        errorLaph("allocation problem in PerambulatorHandler::connectQuarkSmearingHandler");}}
 }
 
-//resets the data in the quark smearing handler; throws an error if the delete is not successful
+//destroys the quark smearing handler (the eigenvectors stay in HostGlobal); throws an error if the delete is not successful
 void PerambulatorHandler::disconnectQuarkSmearingHandler()
 {
  try{ qSmearHandler.reset();}
@@ -260,7 +260,7 @@ void PerambulatorHandler::disconnectQuarkSmearingHandler()
 
 
 
-//stores a pointer to `invinfo` in the class and sets up the QUDA invert parameters;
+//stores a copy of `invinfo` in the class and sets up the QUDA invert parameters;
 //throws an error unless in Compute mode, if the class is uninitialized, if there
 //is an allocation error, or if the Dirac-Pauli basis is not in use
 void PerambulatorHandler::setInverter(const InverterInfo& invinfo)
@@ -286,7 +286,8 @@ void PerambulatorHandler::setInverter(const InverterInfo& invinfo)
     errorLaph("The Dirac-Pauli basis must be used");}
 }
 
-//return a reference to the `InverterInfo` class instance stored in the class; throws an error if the inverter is not set
+//return a reference to the `InverterInfo` class instance stored in the class; meant to throw if the
+//inverter is not set, but the test is inverted: it throws when the inverter IS set
 const InverterInfo& PerambulatorHandler::getInverterInfo() const 
 {
  if (invertPtr!=0){
@@ -295,7 +296,7 @@ const InverterInfo& PerambulatorHandler::getInverterInfo() const
 }
 
 
-//clears the list with the info regarding the individual computations (sink time and eigenvec indices set)
+//clears the list with the info regarding the individual computations (source time and source eigvec index set)
 void PerambulatorHandler::clearComputationSet()
 {
  perambComps.computations.clear();
@@ -307,7 +308,8 @@ void PerambulatorHandler::clearComputationSet()
  *        @c \<SourceLaphEigvecIndexMin\> and @c \<SourceLaphEigvecIndexMax\> tags of a
  *        computation (or check) block, adjusting it into [0, nEigs-1] where possible.
  *
- * Shared by LAPH_PERAMBULATORS, LAPH_CHECK_PERAMBULATORS and LAPH_GENER_PERAMBULATORS.
+ * Shared by LAPH_QUARK_PERAMBULATORS (its messages say "LAPH_PERAMBULATORS"), LAPH_CHECK_PERAMBULATORS
+ * and LAPH_GENER_PERAMBULATORS.
  * The adjustments are the same ones these tasks always made, but each is now
  * reported with a warning (printed on the primary rank) instead of happening silently:
  *   - Min < 0       : Min is set to 0;
@@ -604,7 +606,7 @@ void PerambulatorHandler::outputSuffixMap(XMLHandler& xmlout)
 }
 
 
-//return true if the essential class pointers to data have been set
+//return true if the pointers to the info objects have been set
 bool PerambulatorHandler::isInfoSet() const
 {
  return ((uPtr!=0)&&(gSmearPtr!=0)&&(qSmearPtr!=0)&&(fPtr!=0)
@@ -727,7 +729,7 @@ void PerambulatorHandler::writeHeader(XMLHandler& xmlout,
  // ************************************************************************************
 
 
-//initializes the GCR_MULTIGRID solver in QUDA; returns true if successful, false if a different solver was specified;
+//creates QUDA's multigrid preconditioner (newMultigridQuda) for the GCR_MULTIGRID solver; returns true if successful, false if a different solver was specified;
 //throws an error unless in Compute mode, if the class is uninitialized, or if the multigrid parameters are not configured
 bool PerambulatorHandler::setUpPreconditioning(QudaInvertParam& invParam)
 {
@@ -757,8 +759,8 @@ bool PerambulatorHandler::setUpPreconditioning(QudaInvertParam& invParam)
  
 
 //executes the full perambulator computation for all entries in the computation set;
-//verifies solutions if `extra_soln_check`, prints matrix elements to stdout if `print_coeffs`,
-//reports QUDA inversion throughput in Gflop/s if `report_gflops`
+//prints the largest |M x - source| of each solution if `extra_soln_check`, the matrix elements if
+//`print_coeffs`, and QUDA's `gflops` value (a GFLOP count, not a rate) if `report_gflops`
 void PerambulatorHandler::computePerambulators(bool extra_soln_check, bool print_coeffs, bool report_gflops)
 {
 
@@ -833,7 +835,7 @@ void PerambulatorHandler::computePerambulators(bool extra_soln_check, bool print
  int count=0;
  int ncomp=perambComps.computations.size();
 
- //// Loop over the different (in sink time and eigenvec indices) perambulator computations //
+ //// Loop over the different (in source time and eigenvec indices) perambulator computations //
 
  for (list<PerambComputation>::const_iterator it=perambComps.computations.begin();
       it!=perambComps.computations.end();count++,it++){
@@ -1053,9 +1055,8 @@ void PerambulatorHandler::computePerambulatorsMS(int src_time, const set<int>& s
           laphSinkProject(qudaResPtr, done_sinks_ptr, nSinks, nSinksBatch, evs_ptr, nEigs, 
                           nEigQudaBatch, &quda_inv_param, LayoutInfo::getRankLattExtents().data());
 
-          // ! -> where the inversion is actually performed: call to QUDA laphSinkProject;
-          // qudaResPtr gets filled with the contraction between the set of quark fields sinks_ptr
-          // and the array of eigenvectors of the 3d laplacian evs_ptr
+          // call to QUDA laphSinkProject: projects the converged solutions done_sinks_ptr onto the
+          // LapH eigenvectors evs_ptr, time slice by time slice; qudaResPtr receives the inner products
 
           bulova.stop(); 
           double addevprojtime=bulova.getTimeInSeconds();
@@ -1244,9 +1245,8 @@ void PerambulatorHandler::computePerambulatorsSS(int src_time, const set<int>& s
        laphSinkProject(qudaResPtr, sinks_ptr, nSinks, nSinksBatch, evs_ptr, nEigs, 
                        nEigQudaBatch, &quda_inv_param, LayoutInfo::getRankLattExtents().data());
       
-       // ! -> where the inversion is actually performed: call to QUDA laphSinkProject;
-       // qudaResPtr gets filled with the contraction between the set of quark fields sinks_ptr
-       // and the array of eigenvectors of the 3d laplacian evs_ptr
+       // call to QUDA laphSinkProject: projects the solutions sinks_ptr onto the LapH eigenvectors
+       // evs_ptr, time slice by time slice; qudaResPtr receives the inner products
 
        bulova.stop(); 
        double addevprojtime=bulova.getTimeInSeconds();
@@ -1363,7 +1363,7 @@ void PerambulatorHandler::make_source(LattField& ferm_src, const void* ev_src_pt
 }
 
 
-//returns a vector of nev complex doubles τ_{n, src_eigvec_index}(snk_time, src_time, snk_spin, src_spin)
+//returns a vector of nev complex doubles [τ(snk_time,src_time) γ4]_{snk_spin,src_spin}^{n,src_eigvec_index}
 //for all sink eigenvector indices n = 0..nev-1;
 //throws an error if in Compute mode, if the class is uninitialized, or if any index is out of range
 const PerambulatorHandler::DataType& PerambulatorHandler::getData(
@@ -1386,7 +1386,7 @@ const PerambulatorHandler::DataType& PerambulatorHandler::getData(
 }
 
 
-//returns the nEigsUse×nEigsUse matrix result(n, k) = τ_{n,k}(snk_time, src_time, snk_spin, src_spin);
+//returns the nEigsUse×nEigsUse matrix result(n, k) = [τ(snk_time,src_time) γ4]_{snk_spin,src_spin}^{n,k};
 //each record is evicted from the in-memory cache after reading (calls removeData internally);
 //throws an error if in Compute mode, if the class is uninitialized, or if any index is out of range
 Array<std::complex<double>> PerambulatorHandler::getFullData(
@@ -1456,7 +1456,7 @@ bool PerambulatorHandler::queryFullData(int snk_time, int snk_spin,
 
         // merge data
 
-//merge the perambulator files in `input_files` into a single file, pointed by `DHputPtr`;
+//merge the perambulator files in `input_files` into the output files of this handler (DHputPtr), file key by file key;
 //throws an error if called with the class uninitialized or not in merge mode
 void PerambulatorHandler::mergeData(const FileListInfo& input_files)
 {
@@ -2130,7 +2130,7 @@ void GenPerambulatorHandler::connectGaugeConfigurationHandler()
        errorLaph("allocation problem in GenPerambulatorHandler::connectGaugeConfigurationHandler");}}
 }
 
-//resets the data in the gauge configuration handler; throws an error if the delete is not successful
+//destroys the gauge configuration handler (the gauge field stays in HostGlobal and on the device); throws an error if the delete is not successful
 void GenPerambulatorHandler::disconnectGaugeConfigurationHandler()
 {
  try{ gaugeHandler.reset();}
@@ -2149,7 +2149,7 @@ void GenPerambulatorHandler::connectQuarkSmearingHandler(const string& smeared_q
        errorLaph("allocation problem in GenPerambulatorHandler::connectQuarkSmearingHandler");}}
 }
 
-//resets the data in the quark smearing handler; throws an error if the delete is not successful
+//destroys the quark smearing handler (the eigenvectors stay in HostGlobal); throws an error if the delete is not successful
 void GenPerambulatorHandler::disconnectQuarkSmearingHandler()
 {
  try{ qSmearHandler.reset();}
@@ -2158,7 +2158,7 @@ void GenPerambulatorHandler::disconnectQuarkSmearingHandler()
 }
 
 
-//stores a pointer to `invinfo` in the class and sets up the QUDA invert parameters;
+//stores a copy of `invinfo` in the class and sets up the QUDA invert parameters;
 //throws an error unless in Compute mode, if the class is uninitialized, if there
 //is an allocation error, or if the Dirac-Pauli basis is not in use
 void GenPerambulatorHandler::setInverter(const InverterInfo& invinfo)
@@ -2606,7 +2606,7 @@ void GenPerambulatorHandler::outputSuffixMap(XMLHandler& xmlout)
 }
 
 
-//return true if the essential class pointers to data have been set
+//return true if the pointers to the info objects have been set
 bool GenPerambulatorHandler::isInfoSet() const
 {
  return ((uPtr!=0)&&(gSmearPtr!=0)&&(qSmearPtr!=0)&&(fPtr!=0)
@@ -2853,7 +2853,7 @@ void GenPerambulatorHandler::writeHeader(XMLHandler& xmlout,
  // ************************************************************************************
 
 
-//initializes the GCR_MULTIGRID solver in QUDA; returns true if successful, false if a different solver was specified;
+//creates QUDA's multigrid preconditioner (newMultigridQuda) for the GCR_MULTIGRID solver; returns true if successful, false if a different solver was specified;
 //throws an error unless in Compute mode, if the class is uninitialized, or if the multigrid parameters are not configured
 bool GenPerambulatorHandler::setUpPreconditioning(QudaInvertParam& invParam)
 {
@@ -2885,8 +2885,8 @@ bool GenPerambulatorHandler::setUpPreconditioning(QudaInvertParam& invParam)
 
 
 //executes the full generalized perambulator computation for all entries in the computation set;
-//verifies solutions if `extra_soln_check`, prints matrix elements to stdout if `print_coeffs`,
-//reports QUDA inversion throughput in Gflop/s if `report_gflops`
+//prints the largest |M x - source| of each solution if `extra_soln_check`, the matrix elements if
+//`print_coeffs`, and QUDA's `gflops` value (a GFLOP count, not a rate) if `report_gflops`
 void GenPerambulatorHandler::computeGenPerambulators(bool extra_soln_check, bool print_coeffs,
                                                      bool report_gflops)
 {
