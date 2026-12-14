@@ -136,7 +136,7 @@ Errors, all exceptions reported by the main program: `Unsupported number of leve
 `Invalid level 0 block extents 5 4 4 4 in MultiGrid inverter: 24 not divisible by 5` (or
 `Block volume 2048 outside range 4-1024`), `Deflation only allowed on coarsest level`, and for a `<Verbosity>` or
 `<NullSpaceDim>` outside the list `Invalid QL enum read: Not one of the allowed selections`. When the handler sets the
-solver up, a sloppy precision other than single stops the task with
+solver up, a sloppy precision other than single stops the run with
 `Multigrid preconditioner only supports sloppy single precision`.
 
 #### The blocks

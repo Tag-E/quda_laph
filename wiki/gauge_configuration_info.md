@@ -37,7 +37,7 @@ file, and it fills the parameters with which QUDA receives the gauge field.
 | `<FermionTimeBC>` | the temporal boundary condition of the quark fields | `antiperiodic` | `antiperiodic`, `periodic` |
 
 - The values are case-sensitive and must be written exactly as in the table. A value outside the list stops the
-  task with `Invalid <FileFormat> SZIN_SP in GaugeConfigurationInfo` (or `<ConfigType>`, `<FermionTimeBC>`).
+  run with `Invalid <FileFormat> SZIN_SP in GaugeConfigurationInfo` (or `<ConfigType>`, `<FermionTimeBC>`).
 - A required tag that is missing, or given twice, gives `seek unique of tag EnsembleName failed: none or plural`; an
   optional tag given twice is ignored and keeps its default. An empty tag gives the message `err`
   ([xml_handler](https://github.com/Tag-E/quda_laph/wiki/xml_handler#reading-values)).

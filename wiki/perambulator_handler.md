@@ -93,7 +93,7 @@ run: `Invalid value N for <NumSinksBeforeProject>: must be between 1 and nEigs*N
 `Invalid src laph eigvec index`, and the messages below. The other tags of the task (`<TestingMode>`,
 `<UpperSpinComponentsOnly/>`, `<ExtraSolutionChecks/>`, `<PrintCoefficients/>`, `<ReportGflops/>`,
 `<SmearedQuarkFileStub>`, `<FileListInfo>`) are read by the task
-([Tasks and input XML](https://github.com/Tag-E/quda_laph/wiki/Tasks-and-input-XML)).
+([Tasks and input XML](https://github.com/Tag-E/quda_laph/wiki/Tasks-and-input-XML#laph_quark_perambulators)).
 
 #### The full set and testing mode
 
@@ -255,7 +255,7 @@ matrix (row = sink side, column = source side), so the files describe themselves
 
 ### Input
 
-The task reads the files and flags ([Tasks and input XML](https://github.com/Tag-E/quda_laph/wiki/Tasks-and-input-XML));
+The task reads the files and flags ([Tasks and input XML](https://github.com/Tag-E/quda_laph/wiki/Tasks-and-input-XML#laph_gener_perambulators));
 `setComputationSet` reads its `<ComputationSet>`:
 
 ```xml
