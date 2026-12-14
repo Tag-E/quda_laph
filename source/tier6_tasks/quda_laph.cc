@@ -103,7 +103,7 @@ using namespace LaphEnv;
   // Communications partitioning  -npartitions xn yn zn tn  -> return in "npartitions"
 
 //function to parse the command line `argc`, `argv`;
-//command line is expect to have the options -i <input.xml> -npartitions xn yn zn tn
+//command line is expected to have the options -i <input.xml> -npartitions xn yn zn tn
 //<input.xml> is stored in `inputxmlfile`; xn yn zn tn are stored in `npartitions`
 void parse_args(int* argc, char ***argv, std::vector<int>& npartitions, std::string& inputxmlfile)
 {

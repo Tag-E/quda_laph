@@ -189,7 +189,8 @@ static void print_testing_mode_banner(const string& taskname, const string& what
 
 
 //reads GaugeConfigurationInfo, GluonSmearingInfo,QuarkSmearingInfo, QuarkActionInfo, FileListInfo and InverterInfo from `xmltask`;
-//computes perambulators and writes them directly to file (LapH eigenvectors are read from HostGlobal as input)
+//computes perambulators and writes them directly to file (LapH eigenvectors are taken from HostGlobal, or read from
+//the files of <SmearedQuarkFileStub> if they are not there)
 void doLaphQuarkPerambulators(XMLHandler& xmltask)
 {
 
@@ -438,7 +439,7 @@ void doLaphQuarkPerambulators(XMLHandler& xmltask)
 //and ordinary perambulator files) and InverterInfo from `xmltask`, and the inserted Dirac matrices and q^2max (momenta of the
 //current) from its <ComputationSet>; computes the momentum-projected generalized perambulators and, with the same
 //inversions, the ordinary perambulators, and writes them directly
-//to file (LapH eigenvectors are read from file if <SmearedQuarkFileStub> is given, otherwise taken from HostGlobal)
+//to file (LapH eigenvectors are taken from HostGlobal, or read from the files of <SmearedQuarkFileStub> if they are not there)
 void doLaphGenerPerambulators(XMLHandler& xmltask)
 {
 

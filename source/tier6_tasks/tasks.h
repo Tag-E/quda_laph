@@ -24,10 +24,15 @@ namespace LaphEnv {
  *
  * Reads a GaugeConfigurationInfo and a GluonSmearingInfo (stout-smearing
  * parameters) from the @c \<Task\> XML block, then computes the stout-smeared
- * gauge field on the GPU device via a GluonSmearingHandler. The result is
- * always left in HostGlobal and remains resident on the GPU device after the
- * task completes; if the optional @c \<SmearedGaugeFileName\> tag is present,
- * the smeared field is also written to file.
+ * gauge field on the GPU device via a GluonSmearingHandler. The result is put
+ * into HostGlobal and, if the optional @c \<SmearedGaugeFileName\> tag is
+ * present, also written to that file. The smeared field is then freed on the
+ * GPU; the (unsmeared) gauge field stays there and in HostGlobal.
+ *
+ * Nothing is computed if HostGlobal already holds this smeared field (then no
+ * file is written either), or if the file of @c \<SmearedGaugeFileName\>
+ * already exists (then nothing is put into HostGlobal: a later task must read
+ * the file).
  *
  * Expected XML input:
  * @code
@@ -52,14 +57,17 @@ void doSmearGaugeField(XMLHandler& xmltask);
  *
  * Reads a GaugeConfigurationInfo, GluonSmearingInfo, QuarkSmearingInfo, and
  * LaphEigenSolverInfo from the @c \<Task\> XML block, then computes the LapH
- * eigenvectors via a QuarkSmearingHandler. If the optional
- * @c \<SmearedGaugeFileName\> tag is set, the smeared gauge field is read
- * from file; otherwise it must already reside in HostGlobal (an error
- * results if not). The eigenvectors are always returned in HostGlobal; if
- * the optional @c \<SmearedQuarkFileStub\> tag is set, they are also written
- * to file. Unlike the smeared gauge field, the LapH eigenvectors are removed
- * from GPU device memory afterward, since that memory is assumed to be
- * needed next for quark propagator computations.
+ * eigenvectors via a QuarkSmearingHandler. The smeared gauge field is taken
+ * from HostGlobal or, if it is not there, read from the file named by the
+ * optional @c \<SmearedGaugeFileName\> tag; without either, the run stops.
+ * The eigenvectors are put into HostGlobal; if the optional
+ * @c \<SmearedQuarkFileStub\> tag is set, they are also written to the files
+ * \<stub\>_level.0 ... \<stub\>_level.(nev-1). If one of these files already
+ * exists, the eigensolve is skipped and nothing is put into HostGlobal (a
+ * later task must read the files). After the eigensolve the smeared gauge
+ * field is removed from HostGlobal and from the GPU, and the gauge field is
+ * freed on the GPU, since that memory is assumed to be needed next for quark
+ * propagator computations; the eigenvectors stay in host memory.
  *
  * If the optional @c \<LaphEigenvaluesFileName\> tag is set, the eigenvalues
  * of minus the Laplacian (nev x T real numbers, one spectrum per time slice,
@@ -72,7 +80,7 @@ void doSmearGaugeField(XMLHandler& xmltask);
  * computation is skipped because eigenvector files exist), an existing
  * eigenvalue file is never overwritten, and an unusable path (missing or
  * read-only directory, a directory name, a clash with another output file)
- * aborts the task before the eigensolve. So does an unusable existing
+ * stops the run before the eigensolve. So does an unusable existing
  * eigenvalue file (incomplete, of another configuration/smearing/nev, or not
  * an eigenvalue file) when eigenvector files are to be written; without
  * @c \<SmearedQuarkFileStub\> it only gives a warning.
@@ -123,12 +131,12 @@ void doLaphQuarkLineEnds(XMLHandler& xmltask);
  * @c \<QuarkPerambulatorInfo\> XML block, then drives a PerambulatorHandler in
  * @c Compute mode to invert the Dirac matrix via QUDA and write the resulting
  * perambulators directly to the output file(s) described by FileListInfo.
- * If the optional @c \<SmearedQuarkFileStub\> tag is set, the LapH
- * eigenvectors are read from file; otherwise they must already reside in
- * HostGlobal (an error results if not) — the perambulators themselves are
- * never stored in HostGlobal. The @c \<ComputationSet\> block selects which
- * source time slices to compute, along with batching parameters for the
- * projection step.
+ * The LapH eigenvectors are taken from HostGlobal or, if they are not there,
+ * read from the files of the optional @c \<SmearedQuarkFileStub\> tag;
+ * without either, the run stops. The perambulators themselves are never
+ * stored in HostGlobal. The @c \<ComputationSet\> block selects which
+ * source time slices to compute, along with the batch sizes of the
+ * inversions and of the projection onto the LapH eigenvectors.
  *
  * By default every source time gets the FULL perambulator: all nev source and
  * all nev sink LapH eigenvectors, all sink times and spins, i.e.
@@ -153,7 +161,10 @@ void doLaphQuarkLineEnds(XMLHandler& xmltask);
  *       <QuarkLaphSmearingInfo> ... </QuarkLaphSmearingInfo>
  *       <SmearedQuarkFileStub>/path/sq_field</SmearedQuarkFileStub>  (optional)
  *       <QuarkActionInfo> ... </QuarkActionInfo>
- *       <FileListInfo>/path/quark_perambs_1</FileListInfo>
+ *       <FileListInfo>
+ *          <FileNameStub>/path/quark_perambs_1</FileNameStub>
+ *          <MaxFileNumber>255</MaxFileNumber>   (4 files per source time)
+ *       </FileListInfo>
  *       <InverterInfo> ... </InverterInfo>
  *       <ExtraSolutionChecks/>  (optional)
  *    </QuarkPerambulatorInfo>
@@ -215,8 +226,8 @@ void doLaphQuarkPerambulators(XMLHandler& xmltask);
  * the @c \<FileListInfo\> that is a direct child of it (generalized perambulator files) and the
  * one inside @c \<PerambulatorFileListInfo\> (ordinary perambulator files; required).  The inserted
  * Dirac matrices, batching parameters and computations come from @c \<ComputationSet\>; then a
- * GenPerambulatorHandler is driven in @c Compute mode.  If the optional @c \<SmearedQuarkFileStub\>
- * tag is set, the LapH eigenvectors are read from file; otherwise they must already reside in HostGlobal.
+ * GenPerambulatorHandler is driven in @c Compute mode.  The LapH eigenvectors are taken from HostGlobal
+ * or, if they are not there, read from the files of the optional @c \<SmearedQuarkFileStub\> tag.
  *
  * Each @c \<Computation\> needs a @c \<SourceTime\> and a @c \<SinkTime\>; in testing mode it may
  * also give the insertion times (@c \<InsertionTimes\> list or @c \<InsertionTimeMin\>/
@@ -251,9 +262,15 @@ void doLaphQuarkPerambulators(XMLHandler& xmltask);
  *       <QuarkLaphSmearingInfo> ... </QuarkLaphSmearingInfo>
  *       <SmearedQuarkFileStub>/path/sq_field</SmearedQuarkFileStub>  (optional)
  *       <QuarkActionInfo> ... </QuarkActionInfo>
- *       <FileListInfo> ... /path/quark_gen_perambs_1 ... </FileListInfo>     (generalized perambulators)
- *       <PerambulatorFileListInfo>                                            (ordinary perambulators)
- *          <FileListInfo> ... /path/quark_perambs_1 ... </FileListInfo>
+ *       <FileListInfo>                                       (generalized perambulators)
+ *          <FileNameStub>/path/quark_gen_perambs_1</FileNameStub>
+ *          <MaxFileNumber>1000</MaxFileNumber>
+ *       </FileListInfo>
+ *       <PerambulatorFileListInfo>                           (ordinary perambulators)
+ *          <FileListInfo>
+ *             <FileNameStub>/path/quark_perambs_1</FileNameStub>
+ *             <MaxFileNumber>1000</MaxFileNumber>
+ *          </FileListInfo>
  *       </PerambulatorFileListInfo>
  *       <InverterInfo> ... </InverterInfo>
  *       <ExtraSolutionChecks/>  (optional)
@@ -297,9 +314,11 @@ void doLaphGenerPerambulators(XMLHandler& xmltask);
  * @c \<QuarkPerambulatorInfo\> XML block, then drives a PerambulatorHandler in
  * @c Check mode to load the pre-computed perambulators named by FileListInfo
  * and validate them (e.g. completeness, absence of NaNs), writing the
- * results to the log file named by @c \<LogFileStub\>. The @c \<CheckSet\>
+ * results to the log files \<LogFileStub\>_\<n\>.checklog, one per (check,
+ * source spin), each written by one MPI rank (the optional
+ * @c \<LogFileStub\> defaults to perambs_check). The @c \<CheckSet\>
  * block selects which source time slices and source LapH eigenvector indices
- * to check.
+ * to check (all eigenvectors by default; a subset needs no testing mode).
  *
  * Expected XML input:
  * @code
@@ -310,7 +329,10 @@ void doLaphGenerPerambulators(XMLHandler& xmltask);
  *       <GluonStoutSmearingInfo> ... </GluonStoutSmearingInfo>
  *       <QuarkLaphSmearingInfo> ... </QuarkLaphSmearingInfo>
  *       <QuarkActionInfo> ... </QuarkActionInfo>
- *       <FileListInfo>/path/quark_perambs_1</FileListInfo>
+ *       <FileListInfo>
+ *          <FileNameStub>/path/quark_perambs_1</FileNameStub>
+ *          <MaxFileNumber>255</MaxFileNumber>
+ *       </FileListInfo>
  *    </QuarkPerambulatorInfo>
  *    <CheckSet>
  *       <Check>
@@ -319,7 +341,7 @@ void doLaphGenerPerambulators(XMLHandler& xmltask);
  *       </Check>
  *       ...
  *    </CheckSet>
- *    <LogFileStub>/path/logfilestub</LogFileStub>
+ *    <LogFileStub>/path/logfilestub</LogFileStub>  (optional)
  *    <VerboseOutput/>  (optional)
  * </Task>
  * @endcode
@@ -337,7 +359,10 @@ void doLaphCheckPerambulators(XMLHandler& xmltask);
  * PerambulatorHandler in @c Merge mode to consolidate the perambulator files
  * listed under @c \<InputFileListInfos\> (each a separate FileListInfo,
  * typically produced by separate @c LAPH_QUARK_PERAMBULATORS runs covering
- * different source eigenvector indices) into a single combined output.
+ * different source times, or, in testing mode, different source eigenvector
+ * indices) into a single combined output. A record that is already in the
+ * output files stops the program, unless the output file list is in
+ * overwrite mode.
  *
  * Expected XML input:
  * @code
@@ -347,13 +372,15 @@ void doLaphCheckPerambulators(XMLHandler& xmltask);
  *       <GaugeConfigurationInfo> ... </GaugeConfigurationInfo>
  *       <GluonStoutSmearingInfo> ... </GluonStoutSmearingInfo>
  *       <QuarkLaphSmearingInfo> ... </QuarkLaphSmearingInfo>
- *       <SmearedQuarkFileStub>/path/sq_field</SmearedQuarkFileStub>
  *       <QuarkActionInfo> ... </QuarkActionInfo>
- *       <FileListInfo>/path/quark_perambs_1</FileListInfo>
+ *       <FileListInfo>                                  (the merged output)
+ *          <FileNameStub>/path/quark_perambs</FileNameStub>
+ *          <MaxFileNumber>255</MaxFileNumber>
+ *       </FileListInfo>
  *    </QuarkPerambulatorInfo>
  *    <InputFileListInfos>
- *       <FileListInfo>/path/quark_perambs_1</FileListInfo>
- *       <FileListInfo>/path/quark_perambs_2</FileListInfo>
+ *       <FileListInfo> <FileNameStub>/path/quark_perambs_1</FileNameStub> ... </FileListInfo>
+ *       <FileListInfo> <FileNameStub>/path/quark_perambs_2</FileNameStub> ... </FileListInfo>
  *       ...
  *    </InputFileListInfos>
  * </Task>
