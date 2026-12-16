@@ -148,9 +148,12 @@ on the slices of the rank and summed over the ranks (`contractAndWrite`):
   $`{O(p) = \sum_x e^{-ip\cdot x} O(x)}`$ at the sink (and their conjugates at the source), the record of momentum
   $`{q}`$ contributes to $`{p_f = p_i - q}`$; take the record of $`{-q}`$ for $`{p_f = p_i + q}`$.
 - **Global coordinates.** The phases use the global coordinates of the sites, with the origin at lattice site 0;
-  the same convention must be used when the records are combined with hadron momenta.
+  the same convention must be used when the records are combined with hadron momenta. Putting the origin at the site $`{d}`$
+  (coordinates $`{x - d}`$) multiplies a record by $`{e^{iq\cdot d}}`$, which cancels in a correlation function built
+  with one origin throughout.
 - **Load balance.** Only the ranks that hold an insertion time slice contract it; with ranks split in time, the
-  others wait in the MPI sum. The timing report prints the minimum and maximum over the ranks for this reason.
+  others wait in the MPI sum. The timing report prints the minimum and maximum over the ranks for this reason. A
+  split in space spreads the slices over all the ranks.
 - **The MPI sums use `MPI_COMM_WORLD`**, as the other collective functions of quda_laph do
   ([utils](https://github.com/Tag-E/quda_laph/wiki/utils)).
 

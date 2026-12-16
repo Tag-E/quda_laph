@@ -36,6 +36,7 @@ Every page is written, except the general part of [Building](https://github.com/
 | understand the method | [Distillation and LapH](https://github.com/Tag-E/quda_laph/wiki/Distillation-and-LapH) |
 | find your way in the sources | [Source layout](#source-layout) below, then the pages of the tiers and of the files |
 | change the code or these pages | [Development](https://github.com/Tag-E/quda_laph/wiki/Development) |
+| see what could be improved | [Proposed improvements](https://github.com/Tag-E/quda_laph/wiki/Proposed-improvements) |
 
 The input XML file lists the tasks to run, in order. There are six: `SMEAR_GAUGE_FIELD`, `SMEAR_QUARK_FIELD` (the
 LapH eigenvectors), `LAPH_QUARK_PERAMBULATORS`, `LAPH_GENER_PERAMBULATORS`, `LAPH_CHECK_PERAMBULATORS` and

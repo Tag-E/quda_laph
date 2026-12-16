@@ -45,7 +45,10 @@ A file `<stub>.<N>` has its key in its header, not in $`{N}`$: a new key gets th
 ([filelist_info](https://github.com/Tag-E/quda_laph/wiki/filelist_info), [data_io_handler](https://github.com/Tag-E/quda_laph/wiki/data_io_handler)).
 The headers hold the gauge configuration, the two smearings, the quark action and the number of spins; those of the
 generalized perambulators also the list of $`{\Gamma}`$ (names and matrices) and the momenta
-([Output files](https://github.com/Tag-E/quda_laph/wiki/Output-files#headers)). The inverter is not recorded.
+([Output files](https://github.com/Tag-E/quda_laph/wiki/Output-files#headers)). The inverter is not recorded. A file
+of generalized perambulators written before the momenta existed has no list of momenta: it holds $`{q = 0}`$ only,
+and is read, and can be completed, as a file of $`{q^2_\mathrm{max} = 0}`$. A run with another list of $`{\Gamma}`$ or
+another $`{q^2_\mathrm{max}}`$ than the files of its stub stops: it needs a new stub.
 
 ## PerambulatorHandler
 
@@ -109,7 +112,7 @@ Selecting a subset is only allowed in testing mode: add <TestingMode>true</Testi
 
 With or without testing mode, a selection tag given twice, or only one of Min and Max, stops the run
 (`each of ... may appear at most once`, `... must be given together`); in `LAPH_CHECK_PERAMBULATORS` it silently
-means all eigenvectors. Min $`{\ge N_\mathrm{ev}}`$ stops it
+means all eigenvectors. If both a list and a range are given, the list is used, without a message. Min $`{\ge N_\mathrm{ev}}`$ stops it
 (`SourceLaphEigvecIndexMin = ... is not a valid index`); a negative Min becomes 0 and a Max beyond
 $`{N_\mathrm{ev}-1}`$ becomes $`{N_\mathrm{ev}-1}`$, each with a `WARNING`. Upstream accepted any subset, ignored a
 repeated tag or a lone Min or Max (and computed all eigenvectors), and for Min $`{\ge N_\mathrm{ev}}`$ inserted an
@@ -242,9 +245,24 @@ whether $`{\gamma_\mu}`$ is a factor, multiplied from the left), are computed:
 | 6 | `gamma2 gamma3` | 14 | `gamma2 gamma3 gamma4` |
 | 7 | `gamma1 gamma2 gamma3` | 15 | `gamma1 gamma2 gamma3 gamma4` |
 
-They are a basis of the $`{4 \times 4}`$ matrices ($`{\mathrm{Tr}\,\Gamma_g^\dagger\Gamma_h = 4\delta_{gh}}`$), so any local
-Dirac structure is $`{\pm 1}`$ or $`{\pm i}`$ times one of them: for example $`{\gamma_5 = -\Gamma_{15}}`$,
-$`{\gamma_3\gamma_5 = -\Gamma_{11}}`$... (computing them all costs no extra inversion).
+They are a basis of the $`{4 \times 4}`$ matrices ($`{\mathrm{Tr}\,\Gamma_g^\dagger\Gamma_h = 4\delta_{gh}}`$), so the
+generalized perambulator of any local $`{\Gamma}`$ follows from the stored ones,
+$`{J_\Gamma = \frac14 \sum_g \mathrm{Tr}(\Gamma_g^\dagger\Gamma)\, J_{\Gamma_g}}`$, and computing all 16 costs no extra
+inversion. Each standard structure is a single $`{\Gamma_g}`$ times $`{\pm 1}`$ or $`{\pm i}`$, with
+$`{\gamma_5 = \gamma_4\gamma_1\gamma_2\gamma_3}`$ and $`{\sigma_{\mu\nu} = \frac{i}{2}[\gamma_\mu, \gamma_\nu]}`$:
+
+| Structure | In the list | Structure | In the list |
+| --- | --- | --- | --- |
+| $`{1}`$ | $`{\Gamma_0}`$ | $`{\gamma_5}`$ | $`{-\Gamma_{15}}`$ |
+| $`{\gamma_1}`$ | $`{\Gamma_1}`$ | $`{\gamma_1\gamma_5}`$ | $`{-\Gamma_{14}}`$ |
+| $`{\gamma_2}`$ | $`{\Gamma_2}`$ | $`{\gamma_2\gamma_5}`$ | $`{\Gamma_{13}}`$ |
+| $`{\gamma_3}`$ | $`{\Gamma_4}`$ | $`{\gamma_3\gamma_5}`$ | $`{-\Gamma_{11}}`$ |
+| $`{\gamma_4}`$ | $`{\Gamma_8}`$ | $`{\gamma_4\gamma_5}`$ | $`{\Gamma_7}`$ |
+| $`{\sigma_{12}}`$ | $`{i\,\Gamma_3}`$ | $`{\sigma_{23}}`$ | $`{i\,\Gamma_6}`$ |
+| $`{\sigma_{13}}`$ | $`{i\,\Gamma_5}`$ | $`{\sigma_{24}}`$ | $`{i\,\Gamma_{10}}`$ |
+| $`{\sigma_{14}}`$ | $`{i\,\Gamma_9}`$ | $`{\sigma_{34}}`$ | $`{i\,\Gamma_{12}}`$ |
+
+For example, the records of $`{\gamma_3\gamma_5}`$ are those of $`{g = 11}`$ with the opposite sign.
 
 **Names.** In testing mode, `<InsertionGammas>` can give another list: each `<Gamma>` is a product, from the left, of
 the factors `1` (or `identity`), `gamma1` to `gamma5`, `gammax`, `gammay`, `gammaz`, `gammat` and `gamma0` (both
@@ -300,7 +318,9 @@ default order). `<UpperSpinComponentsOnly/>` is refused: the method needs all fo
      the file list is in overwrite mode;
    - **ordinary records** are needed if one of the $`{4L_t}`$ records of $`{(t_i, b, k)}`$ is missing from the ordinary
      file list ([below](#the-ordinary-perambulators-computed-alongside));
-   - if neither, the source is skipped (`these generalized and ordinary perambulators already computed...`);
+   - if neither, the source is skipped (`these generalized and ordinary perambulators already computed...`); if only
+     one is needed, the log says so (`... inverting for the ordinary perambulators only`, or
+     `... inverting for the generalized perambulators only`);
 4. computes the sink leg if generalized records are needed and the cached one does not cover this sink time and its
    insertion times ([The sink leg](#the-sink-leg));
 5. builds the source as `PerambulatorHandler` does, into the next slot of the batch, and inverts the batch when it is
@@ -331,7 +351,10 @@ $`{t_f}`$, which are written if needed.
 The solves of both legs are exactly those of `LAPH_QUARK_PERAMBULATORS` (the same source, the same QUDA parameters), so
 every run also writes ordinary perambulators, with no extra inversion: for source time $`{t_i}`$ with the computed
 source eigenvectors (all by default) and, whenever the sink leg is computed, for source time $`{t_f}`$ with all
-eigenvectors. They go to a second file list, `<PerambulatorFileListInfo>`, which must have another stub, in the format
+eigenvectors. For one computation $`{(t_i, t_f)}`$ with the set $`{K}`$ of source eigenvectors, the task makes
+$`{4\vert K\vert + 4N_\mathrm{ev}}`$ solves and writes $`{J_\Gamma}`$, $`{\tau(\cdot, t_i)}`$ and $`{\tau(\cdot, t_f)}`$; separate
+runs of the two tasks would need $`{8\vert K\vert + 8N_\mathrm{ev}}`$ solves for the same three. The ordinary
+perambulators go to a second file list, `<PerambulatorFileListInfo>`, which must have another stub, in the format
 of `PerambulatorHandler`: the handler writes them through an internal `PerambulatorHandler` in `Merge` mode
 (`setPerambulatorFileList`), which only opens the files and checks their headers. The list may therefore be shared
 with `LAPH_QUARK_PERAMBULATORS` runs, and read by the check and merge tasks. A record already on file is kept (unless
@@ -348,10 +371,19 @@ the list is in overwrite mode, and then it is rewritten at most once per run); t
   reused. The log prints the suffix maps, which file holds which key, before and after the computation.
 - **Jobs running at the same time must not share a stub.** Each job reads the keys of the existing files once, at its
   start, and does not see the files that another job creates later: two jobs can then create two files with the same
-  key, after which every handler of that stub stops (`duplicate keys in fileMap`); if both create a file at the same
-  moment, one stops with `file collision: another process has created a file`. Give each job its own stubs (for
+  key, after which every handler of that stub stops (`duplicate keys in fileMap`). If both pick the same new suffix,
+  the second stops with `file collision: another process has created a file` when the first file exists already,
+  but when both look before either file exists, both write the same file, without a message. Two jobs that add
+  records to the same existing file each keep their own record map and write it at every flush: the records of
+  one job are lost, or the file is corrupted. Give each job its own stubs (for
   example with $`{t_i}`$ and $`{t_f}`$ in them); the ordinary perambulators can be merged afterwards with
   `LAPH_MERGE_PERAMBULATORS` (in overwrite mode if the same record is in several lists).
+- **Why the file names carry no times.** A file is found by the key in its header, never by its name, so runs one
+  after another need no times in the names. Times in the names would not help jobs at the same time either: two
+  computations with a common time (say $`{(0, 12)}`$ and $`{(0, 20)}`$) both write the ordinary perambulators of that
+  source time. Changing the names now would also stop restarts from finding the files of existing data sets, and
+  every reader that is given a stub (the check and merge tasks, analysis scripts) would have to change. A stub per
+  job, which the input already allows, solves it.
 
 ### MPI
 
@@ -359,7 +391,18 @@ Every rank runs the same code; QUDA's calls, the file accesses and the sums are 
 contracts only the insertion slices of its sublattice; one `MPI_Allreduce` per chunk adds the partial sums, and ranks
 that hold none of the slices add zeros. The decisions (what is needed, what converged) depend only on the files and on
 QUDA's results, which all ranks see alike. With ranks split in time, the ranks without insertion slices wait in the
-sum; the timing report prints the minimum and maximum of the contraction time over the ranks.
+sum; the timing report prints the minimum and maximum of the contraction time over the ranks. Split the lattice in
+space rather than in time (`-npartitions`, [Running](https://github.com/Tag-E/quda_laph/wiki/Running#the-mpi-ranks-and-the-lattice)),
+so that the insertion slices are spread over all the ranks and GPUs.
+
+**The log.** At the start, the task says where the contraction runs, with
+`Generalized perambulator contraction on the host CPU (host CBLAS zgemm)` or
+`Generalized perambulator contraction on the GPU with cuBLAS (rank 0: device N, name)`, and how many host threads it
+has (`Host threading: ...`). After each batch it prints the times of the extraction, of the contraction with its
+parts (phases, zgemm with its Gflop/s, projection, and the copies in the GPU build), of the MPI sum and of the
+output; at the end their totals, and the minimum and maximum over the ranks of the contraction, zgemm and MPI-sum
+times. The other times are those of rank 0. Compare the contraction with the time in the inverter to see which
+dominates: the contraction grows as $`{N_\mathrm{ev}^2 N_q}`$, the solves only as $`{N_\mathrm{ev}}`$.
 
 ### Memory and cost
 
@@ -394,6 +437,21 @@ for path in files:
         rec = read_vector(path, position, "<c16").reshape(nq, nev)      # [iq, n]
         Jg4[g, :, t - tmin, :, k, a, b] = rec
 J = Jg4.copy(); J[..., 2:] *= -1                                         # remove the gamma_4: source spins 3, 4
+```
+
+The ordinary perambulators of one source time (four files, one per $`{b}`$) fit an array `P[t', a, b, n, k]` of
+shape $`{(L_t, 4, 4, N_\mathrm{ev}, N_\mathrm{ev})}`$:
+
+```python
+P = np.full((Lt, 4, 4, nev, nev), np.nan, complex)                     # missing records stay NaN
+# files: the four files whose <FileKey> has this SourceTime (see their headers)
+for path in files:
+    file_id, header, records = read_iomap(path)
+    b = int(header.split("<SourceSpin>")[1].split("<")[0]) - 1          # source spin, 0-based
+    for (w0,), position in records.items():
+        a, tp, k = w0 & 3, (w0 >> 2) & 0x7FFF, w0 >> 17                  # sink spin, sink time, source eigvec
+        P[tp, a, b, :, k] = read_vector(path, position, "<c16")         # entry n: sink eigenvector
+tau = P.copy(); tau[:, :, 2:] *= -1                                     # remove the gamma_4: source spins 3, 4
 ```
 
 ### Validation
@@ -510,7 +568,11 @@ Problems found while writing these pages, by reading the code and with the test 
 - **Partly filled generalized files.** Whether a source is needed is decided for all its generalized records at once.
   If a file holds only some of them (for example from a testing-mode run with fewer insertion times on the same
   stub), the default run computes the source again and meets the existing records: outside overwrite mode `IOMap`
-  throws a `std::string` that nothing catches, and the program terminates. Use a new stub or overwrite mode.
+  throws a `std::string` that nothing catches, and the program terminates. Use a new stub or overwrite mode
+  (a fix is proposed on [Proposed improvements](https://github.com/Tag-E/quda_laph/wiki/Proposed-improvements#generalized-perambulators)).
+- **Nothing left to compute, but the whole set-up.** When every record is on file, both tasks still load the gauge
+  field, compute the clover term, read the eigenvectors and set up the multigrid solver before the check of each
+  source finds nothing to do ([Proposed improvements](https://github.com/Tag-E/quda_laph/wiki/Proposed-improvements#smaller-points)).
 - **Check mode keeps everything.** Each rank reads the headers of all files, and the records it checks stay in memory
   until the end (over the ranks, 16 $`{L_t N_\mathrm{ev}^2}`$ complex numbers per source time). A corrupted file stops the whole check
   instead of being reported.
@@ -552,7 +614,11 @@ Problems found while writing these pages, by reading the code and with the test 
     [305cc6c](https://github.com/Tag-E/quda_laph/commit/305cc6c), [f8eecd2](https://github.com/Tag-E/quda_laph/commit/f8eecd2)
     and [139ad0c](https://github.com/Tag-E/quda_laph/commit/139ad0c) the GPU contraction, its timers and their
     comments. Why: three-point functions need the generalized perambulators for the quark line of the current and the
-    ordinary ones for the other lines; the inversions, by far the most expensive part, serve both.
+    ordinary ones for the other lines; the inversions, by far the most expensive part, serve both. It is a class of
+    its own, not a mode of `PerambulatorHandler`, because the data handlers are templates on the keys of their
+    handler (here with the sink time in the file key and the index of $`{\Gamma}`$ in the record key), and its
+    headers hold the list of $`{\Gamma}`$ and the momenta; `PerambulatorHandler` got only a `friend` line, in
+    beacecc, so that the generalized handler can write ordinary perambulators through it.
   - *`PerambulatorHandler`*: the changes listed [above](#changes-in-this-fork-to-perambulatorhandler).
   - *Comments*: Doxygen docstrings and comments, in commit [5e172ac](https://github.com/Tag-E/quda_laph/commit/5e172ac),
     and the banners of the new class, with later corrections; the move into tier folders,

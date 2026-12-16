@@ -23,7 +23,19 @@ The eigenvalues and the generalized perambulators are additions of this fork. Th
 
 For the files of perambulators, the number `N` of a file says nothing about its content: a new file gets the lowest
 free number, and the *file key* (source time and spin, and for the generalized perambulators the sink time) is
-written in the XML header of the file ([Headers](#headers)). To find a file, read the headers.
+written in the XML header of the file ([Headers](#headers)). To find a file, read the headers, or the log, which
+prints the "suffix map" of each file list before and after the computation. In a shell, this line prints the key
+of every file of a stub (the header starts at byte 46, and 64 kB is far more than it needs):
+
+```bash
+for f in /path/quark_gen_perambs.*; do printf '%s  ' "$f"; head -c 65536 "$f" | tr -d '\n' | grep -a -o '<FileKey>.*</FileKey>' | head -1; done
+```
+
+```text
+/path/quark_gen_perambs.4  <FileKey><SourceTime>0</SourceTime><SinkTime>20</SinkTime><SourceSpin>1</SourceSpin></FileKey>
+```
+
+The files of ordinary perambulators have no `<SinkTime>` in their key.
 
 ## The container
 
@@ -128,6 +140,33 @@ they differ. The root element and its content:
 | LapH eigenvalues | `<LaphEigenvalues>` | `<GluonStoutSmearingInfo>`, `<GaugeConfigurationInfo>`, `<QuarkLaphSmearingInfo>` |
 | perambulators | `<PerambulatorHandlerDataFile>` | `<GaugeConfigurationInfo>`, `<GluonStoutSmearingInfo>`, `<QuarkLaphSmearingInfo>`, `<QuarkActionInfo>`, `<FileKey>` with `<SourceTime>` and `<SourceSpin>`, `<NumSpinComponents>` |
 | generalized perambulators | `<GenPerambulatorHandlerDataFile>` | the same, with `<SinkTime>` in `<FileKey>`, then `<InsertionGammas>` (the Dirac matrices) and `<InsertionMomenta>` (the momenta of the current) |
+
+The two blocks that only the generalized perambulators have, as a file with $`{q^2_\mathrm{max} = 1}`$ holds them
+(the header is one line in the file):
+
+```xml
+<InsertionGammas>
+   <NumGammas>16</NumGammas>
+   <Gamma><Index>0</Index><Name>1</Name><Matrix>1 0 0 0 0 0 0 0 0 0 1 0 0 0 0 0 0 0 0 0 1 0 0 0 0 0 0 0 0 0 1 0</Matrix></Gamma>
+   <Gamma><Index>1</Index><Name>gamma1</Name><Matrix>0 0 0 0 0 0 0 -1 0 0 0 0 0 -1 0 0 0 0 0 1 0 0 0 0 0 1 0 0 0 0 0 0</Matrix></Gamma>
+   ...
+</InsertionGammas>
+<InsertionMomenta>
+   <MaxMomentumSquared>1</MaxMomentumSquared>
+   <NumMomenta>7</NumMomenta>
+   <PhaseConvention>sum over the sites x of the insertion time slice of exp(-2 pi i (nx X/Lx + ny Y/Ly + nz Z/Lz)), (X,Y,Z) = global site coordinates</PhaseConvention>
+   <RecordLayout>record entry iq*nev + n: momentum index iq (Index below), sink LapH eigvec n</RecordLayout>
+   <Momentum><Index>0</Index><Components>0 0 0</Components></Momentum>
+   <Momentum><Index>1</Index><Components>-1 0 0</Components></Momentum>
+   ...
+</InsertionMomenta>
+```
+
+`<Matrix>` holds the 16 entries of the matrix row by row (row: sink-side spin, column: source-side spin), each as its
+real and imaginary part, written with `%g`. The `<Index>` of a `<Gamma>` is the index $`{g}`$ of the record keys, and
+that of a `<Momentum>` the index $`{i_q}`$ of the record entries. `<PhaseConvention>` and `<RecordLayout>` describe the
+file and are not compared; a file written before the momenta existed has no `<InsertionMomenta>` and holds
+$`{q = 0}`$ only ([perambulator_handler](https://github.com/Tag-E/quda_laph/wiki/perambulator_handler#what-the-files-hold)).
 
 The info elements are those of the input, written back with their defaults and with reals of 12 significant
 digits: [`<GaugeConfigurationInfo>`](https://github.com/Tag-E/quda_laph/wiki/gauge_configuration_info#input),

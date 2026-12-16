@@ -69,6 +69,7 @@
 **Development**
 
 - [Development](https://github.com/Tag-E/quda_laph/wiki/Development)
+- [Proposed improvements](https://github.com/Tag-E/quda_laph/wiki/Proposed-improvements)
 
 ---
 

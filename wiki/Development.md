@@ -148,3 +148,28 @@ input files and read its output. A change of any of these breaks them:
 - the output: file IDs, headers, file and record keys, the layout of the records.
 
 Such a change goes together with the matching change of distillation_workspace, and the two are pushed together.
+
+## The fork's design notes
+
+Until December 2026, the main additions of this fork came with a design note at the root of the repository, a PDF
+or a text file written with the change: the method, the code changes, the input and output, and the checks made on a
+computer without GPU at the time. Their content is now on the pages below. Each note describes the code of its
+commit, and later notes changed some of what earlier ones say: where they differ, the pages are right. The notes
+can still be read from the history, for example at commit
+[382dbad](https://github.com/Tag-E/quda_laph/commit/382dbad): `git show 382dbad:doc_gen_per.pdf > doc_gen_per.pdf`.
+
+| Note | Commit | Its content is now on |
+| --- | --- | --- |
+| `doc_gen_per.pdf`: the generalized perambulators | [49eb768](https://github.com/Tag-E/quda_laph/commit/49eb768) | [perambulator_handler](https://github.com/Tag-E/quda_laph/wiki/perambulator_handler#genperambulatorhandler), [Distillation and LapH](https://github.com/Tag-E/quda_laph/wiki/Distillation-and-LapH#generalized-perambulators), [Output files](https://github.com/Tag-E/quda_laph/wiki/Output-files) |
+| `doc_peramb_with_gen_per.pdf`: the ordinary perambulators computed alongside | [beacecc](https://github.com/Tag-E/quda_laph/commit/beacecc) | [perambulator_handler](https://github.com/Tag-E/quda_laph/wiki/perambulator_handler#the-ordinary-perambulators-computed-alongside), [Distillation and LapH](https://github.com/Tag-E/quda_laph/wiki/Distillation-and-LapH#checks) |
+| `note_sink_leg_gamma5.txt`: why the sink leg is an ordinary solve | [4ec4f63](https://github.com/Tag-E/quda_laph/commit/4ec4f63) | [perambulator_handler](https://github.com/Tag-E/quda_laph/wiki/perambulator_handler#the-method), [Distillation and LapH](https://github.com/Tag-E/quda_laph/wiki/Distillation-and-LapH#generalized-perambulators) |
+| `doc_full_range_defaults.pdf`: the full set by default, testing mode, the 16 matrices | [5a27c74](https://github.com/Tag-E/quda_laph/commit/5a27c74) | [Tasks and input XML](https://github.com/Tag-E/quda_laph/wiki/Tasks-and-input-XML#testing-mode), [perambulator_handler](https://github.com/Tag-E/quda_laph/wiki/perambulator_handler#dirac-matrices), [Output files](https://github.com/Tag-E/quda_laph/wiki/Output-files#reading-the-files) |
+| `note_eigvec_reuse.txt`: reusing the eigenvectors, and proposals | [280f363](https://github.com/Tag-E/quda_laph/commit/280f363) | [Tasks and input XML](https://github.com/Tag-E/quda_laph/wiki/Tasks-and-input-XML#reusing-the-eigenvectors), [quark_smearing_handler](https://github.com/Tag-E/quda_laph/wiki/quark_smearing_handler#notes), [Proposed improvements](https://github.com/Tag-E/quda_laph/wiki/Proposed-improvements#reusing-the-laph-eigenvectors) |
+| `note_file_naming_multiple_runs.txt`: file names, and runs one after another or at the same time | [bf5e69b](https://github.com/Tag-E/quda_laph/commit/bf5e69b) | [perambulator_handler](https://github.com/Tag-E/quda_laph/wiki/perambulator_handler#repeated-and-concurrent-runs), [data_io_handler](https://github.com/Tag-E/quda_laph/wiki/data_io_handler#file-keys-and-suffixes), [Output files](https://github.com/Tag-E/quda_laph/wiki/Output-files#the-files) |
+| `doc_laph_eigenvalues.pdf`: the eigenvalue file | [54bb727](https://github.com/Tag-E/quda_laph/commit/54bb727) | [quark_smearing_handler](https://github.com/Tag-E/quda_laph/wiki/quark_smearing_handler#the-eigenvalue-file-this-fork), [task_smear_quark_field](https://github.com/Tag-E/quda_laph/wiki/task_smear_quark_field#the-eigenvalue-file-name), [Output files](https://github.com/Tag-E/quda_laph/wiki/Output-files) |
+| `doc_gen_per_momentum.pdf`: the momenta of the current | [5bec64d](https://github.com/Tag-E/quda_laph/commit/5bec64d) | [gen_perambulator_kernels](https://github.com/Tag-E/quda_laph/wiki/gen_perambulator_kernels), [Distillation and LapH](https://github.com/Tag-E/quda_laph/wiki/Distillation-and-LapH#generalized-perambulators) |
+| `doc_gen_per_gpu.pdf`: the contraction on the GPU | [305cc6c](https://github.com/Tag-E/quda_laph/commit/305cc6c), revised in [f8eecd2](https://github.com/Tag-E/quda_laph/commit/f8eecd2) | [gen_perambulator_gpu](https://github.com/Tag-E/quda_laph/wiki/gen_perambulator_gpu), [Building](https://github.com/Tag-E/quda_laph/wiki/Building#the-contraction-of-the-generalized-perambulators) |
+
+The improvements that the notes proposed and that are not implemented are on
+[Proposed improvements](https://github.com/Tag-E/quda_laph/wiki/Proposed-improvements). New design notes go into
+these pages, on the page of the module or there, and not into files at the root of the repository.

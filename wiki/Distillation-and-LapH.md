@@ -100,7 +100,10 @@ $`{M^{-1}(y;x) = \gamma_5\,M^{-1}(x;y)^\dagger\,\gamma_5}`$:
 ```
 
 since $`{\gamma_5}`$ swaps spins 1 and 3, 2 and 4 ($`{a' = a \pm 2}`$). Both $`{\gamma_5}`$ act outside the inverse: the sink
-leg is the ordinary solve of source time $`{t_f}`$, and the sign convention of $`{\gamma_5}`$ cancels. The contraction
+leg is the ordinary solve of source time $`{t_f}`$, and the sign convention of $`{\gamma_5}`$ cancels. The ordinary
+perambulators $`{\tau(\cdot, t_f)}`$ that the sink leg also gives therefore do not rely on $`{\gamma_5}`$-hermiticity,
+which only glues the two legs; a $`{\gamma_5}`$ inside a solve would appear only in other methods, a sequential source
+or solves with $`{M^\dagger = \gamma_5 M \gamma_5}`$, whose inverse is $`{\gamma_5 M^{-1} \gamma_5}`$. The contraction
 is then local on the slice $`{t}`$, a sum over its sites, color and spin:
 
 ```math
@@ -120,6 +123,13 @@ insertion time, but gives all sink times at once.
 **Momentum.** With hadron operators $`{O(p) = \sum_x e^{-ip\cdot x} O(x)}`$ at the sink and their conjugates at the
 source, the record of momentum $`{q}`$ contributes to the momentum transfer $`{p_f = p_i - q}`$; the list of momenta
 contains $`{-q}`$ with $`{q}`$. Momenta that are equal on the lattice ($`{n_i}`$ and $`{n_i - L_i}`$) are refused.
+`<InsertionMomentumSquaredMax>` counts $`{n^2 = n_x^2 + n_y^2 + n_z^2}`$ with $`{q_i = 2\pi n_i/L_i}`$, not $`{(aq)^2}`$ in
+lattice units. For scale, in a cubic box with
+$`{L = 24a}`$ and $`{a \approx 0.1}`$ fm, $`{2\pi/L \approx 0.52}`$ GeV, so $`{n^2 = 6}`$ is $`{\vert q\vert^2 \approx 1.6}`$
+GeV². $`{Q^2}`$ itself is invariant, but the $`{Q^2}`$ that a given $`{\vert q\vert^2}`$ gives depends on the hadron
+momenta. For the same hadron, of mass $`{M}`$, before and after the current: $`{Q^2 = \vert q\vert^2}`$ in the Breit
+frame, and $`{Q^2 = 2M\,(\sqrt{M^2 + \vert q\vert^2} - M)}`$ when the hadron is at rest before the current (1.3 GeV²
+for $`{M = 1.2}`$ GeV and $`{\vert q\vert^2 = 1.6}`$ GeV²).
 
 ## Checks
 

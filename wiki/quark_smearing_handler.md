@@ -113,12 +113,29 @@ does the eigensolve again. No code of quda_laph reads the file back; the readers
 
 Why: the eigenvalues were only printed (`<PrintEigenvalues/>`); the file keeps them next to the eigenvectors, for
 checks of the smearing and for analyses, at almost no cost ($`{N_\mathrm{ev} L_t}`$ numbers, about 1 MB for
-$`{N_\mathrm{ev} = 768}`$, $`{L_t = 192}`$, against terabytes of eigenvectors).
+$`{N_\mathrm{ev} = 768}`$, $`{L_t = 192}`$, against terabytes of eigenvectors). The perambulators do not use them; the
+file shows:
+
+- **the real cutoff.** The code keeps a fixed number of eigenvectors, and
+  `<LaphSigmaCutoff>` is only a label ([field_smearing_info](https://github.com/Tag-E/quda_laph/wiki/field_smearing_info#the-laph-smearing));
+  the smallest and the largest $`{\lambda_{N_\mathrm{ev}-1}(t)}`$ over the time slices say which cutoff the chosen
+  $`{N_\mathrm{ev}}`$ corresponds to, on each configuration;
+- **the margin of the Chebyshev window.** `<CutoffEigenvalue>`, in the same units, should lie just above the largest
+  $`{\lambda_{N_\mathrm{ev}-1}(t)}`$ ([laph_eigen_info](https://github.com/Tag-E/quda_laph/wiki/laph_eigen_info#the-chebyshev-acceleration));
+- **the input of a smooth smearing profile** $`{f(\lambda)}`$, a Gaussian for example, in place of the sharp projector,
+  which needs $`{\lambda_k(t)}`$ for every mode and time slice;
+- **the fluctuations of the spectrum** over the time slices and the configurations, and how it changes with the stout
+  smearing.
 
 **Validation.** On the host, a test program built on the sources of tiers 1 to 5, with QUDA's eigensolver replaced by
 a stand-in that returns known values in QUDA's layout, checked the file (the factor 6, the layout, the header), every
 row of the table above, the message of the printout and the incomplete-file detection. It has not yet been checked on
-the cluster against the eigenvalues that QUDA prints.
+the cluster. A run on a small lattice with `<SmearedQuarkFileStub>`, `<LaphEigenvaluesFileName>`,
+`<PrintEigenvalues/>` and `<CheckSolution/>` can check:
+the same numbers as the printout; agreement, to the tolerance of the solver, with the values that `<CheckSolution/>`
+computes on the host; increasing values on every time slice; $`{\lambda_{N_\mathrm{ev}-1}(t)}`$ below
+`<CutoffEigenvalue>`; eigenvectors of norm 1 on every time slice (read with a script); and the same file from a run
+with another layout of the ranks.
 
 ## Classes and functions
 
@@ -163,22 +180,32 @@ skips the eigensolve) and to the perambulator task (which reads the files).
   `checkHeader` ("TO MATCH USQCD CHANGE LATER!!", already so in the first commit of upstream): files of another
   configuration with the same smearing are read without a message, and the perambulators are then wrong. A test
   program read eigenvectors written for configuration 1 into a run on configuration 9. Put the configuration number
-  into the stub. (The eigenvalue file of this fork does compare it.)
+  into the stub. (The eigenvalue file of this fork does compare it.) A fix is proposed on
+  [Proposed improvements](https://github.com/Tag-E/quda_laph/wiki/Proposed-improvements#b-check-the-gauge-configuration-of-the-eigenvector-files).
 - **Any existing eigenvector file stops the eigensolve.** One file of an incomplete set (left by a job that was
   killed while writing) is enough: the eigensolve is skipped, and the perambulator task stops later, when a file is
   missing or unreadable. Remove all the `_level` files of an incomplete set. With an empty stub, the check looks for
-  the files `_level.0`, ... in the working directory (seen with a test program).
+  the files `_level.0`, ... in the working directory (seen with a test program). A check of the whole set is
+  proposed on [Proposed improvements](https://github.com/Tag-E/quda_laph/wiki/Proposed-improvements#a-check-the-whole-set-of-eigenvector-files).
 - **After that early return the eigenvectors are not in HostGlobal**, so the following perambulator task must read
   them with its own `<SmearedQuarkFileStub>`.
 - **The number of eigenvectors must match exactly.** Files of 768 eigenvectors cannot serve a run with 512: the
-  header check compares $`{N_\mathrm{ev}}`$ exactly (`QuarkSmearingInfo::checkOK`, which would allow it, is not used).
+  header check compares $`{N_\mathrm{ev}}`$ exactly (`QuarkSmearingInfo::checkOK`, which would allow it, is not used;
+  [Proposed improvements](https://github.com/Tag-E/quda_laph/wiki/Proposed-improvements#smaller-points)).
 - **A second `SMEAR_QUARK_FIELD` on the same configuration can fail.** The first frees the gauge field on the GPU but
   leaves it in HostGlobal; unless a task in between loaded it onto the GPU again (`SMEAR_GAUGE_FIELD`, a perambulator
   task) or the second returns early, the second sees it in HostGlobal, does not load it again, and QUDA's eigensolver stops ("Precise gauge field
   doesn't exist" in QUDA's `develop` branch; seen with a test program in which a stand-in plays QUDA's check). The
   smeared field must also be read from a file the second time ([gluon_smearing_handler](https://github.com/Tag-E/quda_laph/wiki/gluon_smearing_handler#notes)).
 - **The eigenvalue file does not record the eigensolver.** A matching file can come from other solver settings.
-  If the file appears while the eigensolve runs (another job), it is not overwritten and a warning is printed.
+  If the file appears while the eigensolve runs (another job), it is not overwritten and a warning is printed; if it
+  appears in the short moment between that last check and the writing, the run stops instead, and that file is not
+  truncated. An existing file is never replaced: to compute it again, remove it, and the eigenvector files
+  `<stub>_level.*` if they exist (otherwise the eigensolve is skipped).
+- **The name of the eigenvalue file is compared as written.** The checks against the smeared-field file and the
+  eigenvector files compare the names as spelled, so `./a` and `a` count as different files.
+- **An eigenvalue file with a broken header** (the right file ID, but XML that cannot be read, which needs a damaged
+  file) stops the run before the eigensolve, instead of giving a warning.
 - **Almost unreachable code.** The `catch` that should print `unable to read Laph eigenvectors from file(s)` is reached
   only for allocation failures:
   the data handlers stop the run themselves, or throw a `std::string` that nothing catches
