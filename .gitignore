@@ -6,6 +6,11 @@ intellisense_stubs/
 # pattern without the leading "/" would also hide every new CMakeLists.txt.
 /*.pdf
 /*.txt
+# ... except the list of the development tools, which is part of the project
+!/requirements-dev.txt
 
 # Python byte-code caches, written when the checks in tests/ are run
 __pycache__/
+
+# The development venv, set up from requirements-dev.txt (CMake for tests/test_cmake.py)
+.venv/

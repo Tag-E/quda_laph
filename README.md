@@ -21,6 +21,11 @@
 > generated, submitted and converted to HDF5 on JURECA with
 > [distillation_workspace](https://github.com/Tag-E/distillation_workspace).
 >
+> How to build quda_laph, with distillation_workspace or with CMake alone
+> (`cmake -S source -B build -DQUDA_DIR=<QUDA install>`, then `cmake --build build`), is on the wiki page
+> [Building](https://github.com/Tag-E/quda_laph/wiki/Building). The Ruby build scripts that the original README
+> mentions below were removed: `source/CMakeLists.txt` now finds by itself most of what they set.
+>
 > The original README follows.
 
 Lattice QCD computations with stochastic Laph and distillation using the QUDA library.

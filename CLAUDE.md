@@ -75,8 +75,12 @@ tiers, never of a higher one.**
 - `source/CMakeLists.txt` is the CMake project root (there is no top-level one). Its `target_sources` lists every
   `.cc` file with its folder: add new files there. Don't re-sort the list: its order is the link order, which
   fixes the initialisation order of the global objects.
-  - distillation_workspace's build script patches its `set(CMAKE_CXX_STANDARD 17)` line and greps it for
-    `GENPERAMB_CONTRACT`: changing either is a build change (rule 7).
+  - The file sets the standard with exactly `set(CMAKE_CXX_STANDARD 20)` (QUDA's headers need C++20).
+    distillation_workspace's build script greps for that line (it would raise a 17 to 20) and for the word
+    `GENPERAMB_CONTRACT`: changing either is a build change (rule 7). Never write the C++17 form of the line, even
+    in a comment: the script's sed would act on it. `tests/test_cmake.py` checks both.
+  - Only `QUDA_DIR` is required: `ARCH`, the GPU toolkit and the CBLAS library default to what QUDA's package and
+    the search find. The meaning of every option must stay as it is (the workspace passes them all).
 - A new file goes into the lowest tier whose headers are enough for it.
   - The one known upward include is `tier1_infrastructure/utils.cc` including `tier4_info/quda_info.h`, for
     `laph_abort()`. It is listed in `ALLOWED_UPWARD_INCLUDES` of `tests/test_layout.py`.
@@ -117,12 +121,18 @@ were kept at the root until December 2026 are listed in `wiki/Development.md` ("
 
 - There is no QUDA or CUDA build on a development machine. quda_laph is built and run on the cluster with
   [distillation_workspace](https://github.com/Tag-E/distillation_workspace) (`build-quda-laph.sh --repo-path
-  <checkout>`, with `GENPERAMB_CONTRACT=HOST` or `CUBLAS`). Only the user can run it: ask them for builds and
-  test runs, and say which ones a change needs.
-- The repository checks need only the Python standard library, and run in CI (`.github/workflows/checks.yml`):
-  `python3 -m unittest discover -s tests -v`.
+  <checkout>`, with `GENPERAMB_CONTRACT=HOST` or `CUBLAS`), or by hand with CMake (`wiki/Building.md`). Only the
+  user can run it: ask them for builds and test runs, and say which ones a change needs.
+- The repository checks need only the Python standard library, and run in CI (`.github/workflows/checks.yml`).
+  - `tests/test_cmake.py` also needs CMake: it configures `source/CMakeLists.txt` against a stand-in QUDA package
+    (no compilation). Locally CMake comes from the venv `.venv/` (gitignored), set up once with
+    `python3 -m venv .venv && .venv/bin/pip install -r requirements-dev.txt`.
+  - Run everything with `.venv/bin/python -m unittest discover -s tests -v`. Without CMake, the configure tests are
+    skipped; in CI, `QUDA_LAPH_REQUIRE_CMAKE=1` makes a missing CMake a failure.
+  - A change of `source/CMakeLists.txt` also needs its test in `tests/test_cmake.py`, and the option table of
+    `wiki/Building.md` updated.
 - Type-check a changed file without QUDA's build:
-  `g++ -std=c++17 -fsyntax-only -DARCH_SERIAL -DUSE_OPENBLAS -I<stub-headers> -Isource -I<quda>/include source/<tier>/<file>.cc`.
+  `g++ -std=c++20 -fsyntax-only -DARCH_SERIAL -DUSE_OPENBLAS -I<stub-headers> -Isource -I<quda>/include source/<tier>/<file>.cc`.
   - The stub headers are local stand-ins: mpi.h, cuda.h, and a quda.h with the fields of the QUDA branch used on
     the cluster, such as `clover_exponential`.
   - QUDA's own headers already give errors under this command, so compare the error list before and after the

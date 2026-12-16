@@ -4,7 +4,10 @@
 #   - tests/test_layout.py: the tier layout of source/ (every file in a tier folder, no include of a higher tier,
 #     the source list of source/CMakeLists.txt);
 #   - tests/test_wiki.py: the pages of wiki/ and the other Markdown files (links, sections, paths, sidebar,
-#     formulas, and a page for every source file).
+#     formulas, and a page for every source file);
+#   - tests/test_cmake.py: the CMake build (source/CMakeLists.txt configured against a stand-in QUDA package). It
+#     uses the CMake, make and gcc that GitHub's ubuntu-24.04 image already has. On a development machine without
+#     CMake it is skipped; here QUDA_LAPH_REQUIRE_CMAKE=1 turns a missing CMake into a failure instead.
 # The C++ code itself is not compiled here: it needs QUDA and CUDA, and is built on the cluster.
 # It runs after every push to the default branch (gen-peramb), on every pull request, and on demand (the "Run
 # workflow" button of the Actions tab).
@@ -41,4 +44,6 @@ jobs:
           persist-credentials: false
 
       - name: Run the checks of tests/
+        env:
+          QUDA_LAPH_REQUIRE_CMAKE: "1"
         run: python3 -m unittest discover -s tests -v

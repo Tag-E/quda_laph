@@ -181,3 +181,18 @@ timers show the need:
 - **Fewer operations.** Contract the colour indices site by site first, then take a separable Fourier transform per
   direction, in the global coordinates: 3 to 15 times fewer operations, but it needs GPU kernels of its own (today
   quda_laph compiles no CUDA code).
+
+## The build
+
+The build with CMake ([Building](https://github.com/Tag-E/quda_laph/wiki/Building#building-with-cmake)) could use
+more of what QUDA's CMake package offers.
+
+- **Link the target `QUDA::quda`.** `source/CMakeLists.txt` finds QUDA's package, but links QUDA's library by its
+  name (`-lquda`), and adds QUDA's include folder, the macros `MPI_COMMS` and `MULTI_GPU`, and MPI itself. The
+  package's target `QUDA::quda` carries all of these and more: the libraries QUDA was linked with (MPI, OpenMP, the
+  CUDA driver, NVML, ...), and macros such as `QUDA_OPENMP`, `QUDA_PRECISION` and `QUDA_RECONSTRUCT`. Linking it
+  would replace several lines, and would make sure that quda_laph sees QUDA's headers as QUDA was built. But it
+  changes the compile and link commands: `QUDA_OPENMP` turns on the line of the log with the number of threads, which
+  is wrong as it is ([quda_laph](https://github.com/Tag-E/quda_laph/wiki/quda_laph#notes)), and the new libraries
+  must link on the cluster. Test: build with distillation_workspace (`HOST` and `CUBLAS`), compare the compile
+  commands (`compile_commands.json`) with those of the current build, and run a short job of each task.

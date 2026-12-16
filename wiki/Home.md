@@ -22,9 +22,6 @@ authors of quda_laph, who are credited [below](#credits).
 > disagree, the code is right; please tell the maintainer of the fork, [Tag-E](https://github.com/Tag-E). How the
 > pages are written and checked is explained [below](#how-these-pages-are-written).
 
-Every page is written, except the general part of [Building](https://github.com/Tag-E/quda_laph/wiki/Building)
-(requirements and CMake options), which is still to be written.
-
 ## Where to start
 
 | If you want to… | Read |

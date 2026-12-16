@@ -14,9 +14,10 @@ the same rules, are in the [`CLAUDE.md`](https://github.com/Tag-E/quda_laph/blob
 - **Includes** name the folder relative to `source/`, for example `#include "tier1_infrastructure/xml_handler.h"`.
   Only `source/` is on the include path; never add the tier folders to it, because QUDA's own `array.h` would then be
   confused with `source/tier2_containers/array.h`.
-- **CMake.** `source/CMakeLists.txt` is the project (there is no top-level one). Its `target_sources` lists every `.cc`
-  file with its folder: add new files there, and do not re-sort the list, whose order is the link order, which fixes
-  the order in which the global objects are initialized.
+- **CMake.** `source/CMakeLists.txt` is the project (there is no top-level one;
+  [Building](https://github.com/Tag-E/quda_laph/wiki/Building#building-with-cmake)). Its `target_sources` lists every
+  `.cc` file with its folder: add new files there, and do not re-sort the list, whose order is the link order, which
+  fixes the order in which the global objects are initialized.
 - **A new task** needs its function, its declaration in `source/tier6_tasks/tasks.h`, a line in the table of the
   main program, its section on [Tasks and input XML](https://github.com/Tag-E/quda_laph/wiki/Tasks-and-input-XML)
   ([tasks](https://github.com/Tag-E/quda_laph/wiki/tasks#usage)).
@@ -45,39 +46,47 @@ the same rules, are in the [`CLAUDE.md`](https://github.com/Tag-E/quda_laph/blob
 
 ### The checks of the repository
 
-The folder [`tests/`](https://github.com/Tag-E/quda_laph/tree/HEAD/tests) holds two Python files that need only the
+The folder [`tests/`](https://github.com/Tag-E/quda_laph/tree/HEAD/tests) holds three Python files that need only the
 standard library:
 
 | File | Checks |
 | --- | --- |
 | `tests/test_layout.py` | `source/` holds only the tier folders; every file sits in one, with a unique name; every local include names its folder and an existing file; no include points to a higher tier; `source/CMakeLists.txt` lists every `.cc` file |
 | `tests/test_wiki.py` | every page is in the sidebar and has no title line; every module has its page and the page of its tier lists it; links to pages, sections and files resolve, with full addresses; paths named in the text exist; references to wiki pages in the code exist; formulas are written so that GitHub renders them |
+| `tests/test_cmake.py` | the configure step of `source/CMakeLists.txt`, run against a stand-in for QUDA's CMake package: the compile flags and the link command, the defaults, the automatic choices and the error messages of [Building](https://github.com/Tag-E/quda_laph/wiki/Building#the-cmake-options); and the lines of the file that distillation_workspace reads ([below](#changes-that-concern-distillation_workspace)) |
 
-Run them from the root of the repository:
+`tests/test_cmake.py` needs CMake, a C and a C++ compiler, and `make`; it never compiles quda_laph. A computer without
+QUDA usually has no CMake either: the development venv `.venv/` (ignored by git) provides it, set up once from
+`requirements-dev.txt`, which pins the version. Run the checks from the root of the repository:
 
 ```sh
-python3 -m unittest discover -s tests -v
+python3 -m venv .venv && .venv/bin/pip install -r requirements-dev.txt    # once
+.venv/bin/python -m unittest discover -s tests -v
 ```
 
-The workflow [`.github/workflows/checks.yml`](https://github.com/Tag-E/quda_laph/blob/HEAD/.github/workflows/checks.yml)
-runs them on GitHub after every push to the default branch and on every pull request.
+Without CMake, `python3 -m unittest discover -s tests -v` runs the other checks and skips the configure tests. The
+workflow [`.github/workflows/checks.yml`](https://github.com/Tag-E/quda_laph/blob/HEAD/.github/workflows/checks.yml)
+runs every check on GitHub after every push to the default branch and on every pull request, with the CMake of
+GitHub's runner; there a missing CMake is a failure, not a skip (`QUDA_LAPH_REQUIRE_CMAKE=1`).
 
 ### The C++ code
 
 quda_laph needs QUDA and a GPU, so it is not compiled by the checks of the repository. It is built and run on the
 cluster with [distillation_workspace](https://github.com/Tag-E/distillation_workspace) (`build-quda-laph.sh` with
-`GENPERAMB_CONTRACT=HOST` or `CUBLAS`, [Building](https://github.com/Tag-E/quda_laph/wiki/Building)). A change of the
-code is finished only when it has been built there and, if it changes what the program computes, run.
+`GENPERAMB_CONTRACT=HOST` or `CUBLAS`), or by hand with CMake
+([Building](https://github.com/Tag-E/quda_laph/wiki/Building)). A change of the code is finished only when it has
+been built there and, if it changes what the program computes, run.
 
 On a computer without QUDA's build, a changed file can still be type-checked against QUDA's headers:
 
 ```sh
-g++ -std=c++17 -fsyntax-only -DARCH_SERIAL -DUSE_OPENBLAS -I<stub headers> -Isource -I<quda>/include source/<tier>/<file>.cc
+g++ -std=c++20 -fsyntax-only -DARCH_SERIAL -DUSE_OPENBLAS -I<stub headers> -Isource -I<quda>/include source/<tier>/<file>.cc
 ```
 
 The stub headers stand in for `mpi.h`, `cuda.h`, and a `quda.h` with the fields of the QUDA used on the cluster (such
-as `clover_exponential`). QUDA's own headers already give errors under this command, so compare the list of errors
-before and after the change, rather than expecting none.
+as `clover_exponential`). C++20 is the standard of the build: QUDA's headers need it. They still give errors under
+this command (the stand-ins lack CUDA's types), so compare the list of errors before and after the change, rather
+than expecting none.
 
 Small pieces of the code without QUDA (the XML parser, the layout, the lattice fields, the file layer) can be linked
 into test programs on any computer. The behaviour described on these pages was checked that way, with the sources of
@@ -142,8 +151,10 @@ upstream's BSD 3-Clause licence, whose copyright line stays as it is.
 The scripts of [distillation_workspace](https://github.com/Tag-E/distillation_workspace) build quda_laph, write its
 input files and read its output. A change of any of these breaks them:
 
-- the build: the CMake options, the location of `source/CMakeLists.txt` and the lines that its build script edits
-  (the C++ standard; it also looks for `GENPERAMB_CONTRACT`);
+- the build: the CMake options and their meanings, the location of `source/CMakeLists.txt`, and the two things its
+  build script looks for in that file: the line `set(CMAKE_CXX_STANDARD 20)` (it would raise a 17 to 20, and stops
+  for any other standard) and the word `GENPERAMB_CONTRACT` (it passes that option only if the word is there).
+  `tests/test_cmake.py` checks both, and the messages of the configure step that its wiki quotes;
 - the input: task names, tags, defaults, checks;
 - the output: file IDs, headers, file and record keys, the layout of the records.
 

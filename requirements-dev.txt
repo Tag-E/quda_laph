@@ -1,0 +1,22 @@
+# The packages of the development venv (.venv/ at the root of the repository, ignored by git), for the checks of
+# tests/ on a development machine. Set it up once, from the root of the repository:
+#
+#     python3 -m venv .venv
+#     .venv/bin/pip install -r requirements-dev.txt
+#
+# and run the checks with the venv's Python, which finds the tools installed next to it:
+#
+#     .venv/bin/python -m unittest discover -s tests -v
+#
+# Nothing else reads this file: quda_laph itself is built with the CMake of the machine it is built on (wiki page
+# Building), and the workflow .github/workflows/checks.yml uses the CMake that GitHub's runner already has.
+#
+# The tools are pinned to exact versions ("==X.Y.Z"), so that every venv runs the same version and gets the same
+# result. pip enforces the pin: a venv with another version gets the pinned one at the next install. Bump the pin
+# deliberately, and run the checks after the bump.
+
+# CMake, for tests/test_cmake.py: it configures source/CMakeLists.txt against a stand-in QUDA package, without
+# building anything. The "cmake" package of PyPI ships the cmake executable itself, prebuilt, as a wheel, so no
+# system package is needed. A development machine without QUDA and CUDA usually has no CMake either; with this one,
+# the build system can still be checked there.
+cmake==4.5.1
