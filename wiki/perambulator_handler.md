@@ -629,7 +629,6 @@ Problems found while writing these pages, by reading the code and with the test 
   range check also applies to `LAPH_CHECK_PERAMBULATORS`), two `#include` lines for the new class and a simplified
   boolean expression; the
   rest of the files is `GenPerambulatorHandler`. The tests and the state of the validation are described
-  [above](#validation). The design notes written with each addition (the root files `doc_gen_per.pdf`,
-  `doc_peramb_with_gen_per.pdf`, `doc_full_range_defaults.pdf`, `doc_gen_per_momentum.pdf`, `doc_gen_per_gpu.pdf`,
-  `note_sink_leg_gamma5.txt` and `note_file_naming_multiple_runs.txt`) record the host checks made then; this page
+  [above](#validation). The design notes written with each addition ([Development](https://github.com/Tag-E/quda_laph/wiki/Development#the-forks-design-notes)) record the host
+  checks made then; this page
   replaces them where they differ from the current code.

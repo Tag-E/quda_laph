@@ -171,7 +171,7 @@ on the slices of the rank and summed over the ranks (`contractAndWrite`):
 - **Why.** To project the generalized perambulators onto the momenta of the current (the open spatial index $`{x}`$,
   $`{L^3}`$ values, would be far too large to store), at a contraction cost that stays small next to the inversions.
 - **How this was checked.**
-  - *When it was written* (recorded in the root file `doc_gen_per_momentum.pdf`): a host test of the kernels on
+  - *When it was written* (recorded in the design note of 5bec64d, [Development](https://github.com/Tag-E/quda_laph/wiki/Development#the-forks-design-notes)): a host test of the kernels on
     emulated MPI ranks against a brute-force sum in global coordinates, against the earlier per-$`{\Gamma}`$ kernel
     at $`{q = 0}`$, against `makeMomentumPhaseField`, with column chunks, and of the record assembly; differences of
     order $`{10^{-13}}`$, and a control with the opposite phase sign failing.

@@ -183,7 +183,8 @@ static void print_testing_mode_banner(const string& taskname, const string& what
 // *   Two jobs running AT THE SAME TIME must NOT share a FileNameStub (suffix race,       *
 // *   duplicated FileKeys): give each job its own stub.  The suffix map (suffix -> source *
 // *   time, source spin) is printed before and after the computation; the second print    *
-// *   also lists the files created by this run.  See note_file_naming_multiple_runs.txt.  *
+// *   also lists the files created by this run.  See                                      *
+// *   wiki/perambulator_handler.md#repeated-and-concurrent-runs.                          *
 // *                                                                                       *
 // *****************************************************************************************
 
@@ -311,7 +312,7 @@ void doLaphQuarkPerambulators(XMLHandler& xmltask)
 // *   zero momentum only), and write them to file(s) (records store J_G gamma_4, as for   *
 // *   the perambulators, one record holding all momenta: entry iq*nev + n; see            *
 // *   perambulator_handler.h for conventions and the binary file format, and              *
-// *   doc_gen_per_momentum.pdf).                                                          *
+// *   wiki/perambulator_handler.md#the-method).                                           *
 // *                                                                                       *
 // *   The ORDINARY perambulators tau(t',t0) = V^dag(t') M^{-1}(t',t0) V(t0) are ALWAYS    *
 // *   computed alongside, reusing the same inversions (no extra inversion), and written   *
@@ -432,7 +433,7 @@ void doLaphQuarkPerambulators(XMLHandler& xmltask)
 // *      same key): give each job its own pair of stubs, e.g. with t_i and t_f in them.   *
 // *      Both suffix maps are printed before and after the computation (the second print  *
 // *      also lists the files created by this run).                                       *
-// *      See note_file_naming_multiple_runs.txt.                                          *
+// *      See wiki/perambulator_handler.md#repeated-and-concurrent-runs.                   *
 // *****************************************************************************************
 
 //reads GaugeConfigurationInfo, GluonSmearingInfo, QuarkSmearingInfo, QuarkActionInfo, the two FileListInfos (generalized

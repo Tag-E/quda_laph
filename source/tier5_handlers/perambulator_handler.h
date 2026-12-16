@@ -67,8 +67,8 @@ namespace LaphEnv {
 // *     suffix, so runs done one after another with the same      *
 // *     stub and different source times never overwrite or        *
 // *     skip each other.  Jobs running at the SAME TIME must      *
-// *     use different stubs.  See the repository note             *
-// *     note_file_naming_multiple_runs.txt.                       *
+// *     use different stubs.  See                                 *
+// *     wiki/perambulator_handler.md#repeated-and-concurrent-runs *
 // *                                                               *
 // *   - The header info in each file has a common part and a      *
 // *     part that is specific to that one file:                   *
@@ -930,8 +930,8 @@ class PerambulatorHandler
 // *     headers of all existing files of the stub, and a key not yet on file gets      *
 // *     a new file with the first free suffix.  So runs done one after another with    *
 // *     the same stubs and different (t_i, t_f) never overwrite or skip each other;    *
-// *     jobs running at the SAME TIME must use different stubs (see the repository     *
-// *     note note_file_naming_multiple_runs.txt).                                      *
+// *     jobs running at the SAME TIME must use different stubs (see                    *
+// *     wiki/perambulator_handler.md#repeated-and-concurrent-runs).                    *
 // *   - XML header:                                                                    *
 // *        <GenPerambulatorHandlerDataFile>                                            *
 // *           <GaugeConfigurationInfo>, <GluonStoutSmearingInfo>,                      *
@@ -1018,7 +1018,7 @@ class PerambulatorHandler
  * The stored records are [J_Γ(t_f,t,t_i;q) γ4]_{αβ}^{nk} (same γ4 convention as PerambulatorHandler),
  * one record per (α, t, k, Γ) holding all momenta: entry iq·nev + n.
  * See the banner comment above for the full formulae and the byte-by-byte file format, and
- * doc_gen_per_momentum.pdf in the repository for the derivation.
+ * wiki/perambulator_handler.md#the-method for the derivation.
  *
  * Because the inversions dominate the cost and both legs are ordinary perambulator solves, in
  * @c Compute mode the handler ALSO writes the ordinary perambulators [τ(t',t0) γ4] (all sink times t')

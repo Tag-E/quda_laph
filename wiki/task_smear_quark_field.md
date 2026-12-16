@@ -146,7 +146,7 @@ it gives the same stub to `SMEAR_QUARK_FIELD` (which then skips the eigensolve) 
 - **How this was checked.** With the comments removed and the include paths written the same way, the file differs
   from that of upstream's `develop` branch at commit
   [`e74c74b`](https://github.com/cosmon-collaboration/quda_laph/tree/e74c74b) only by the lines of the eigenvalue
-  file name. The design note of 54bb727 (`doc_laph_eigenvalues.pdf`) records a unit test of the tag parsing (absent,
+  file name. The design note of 54bb727 ([Development](https://github.com/Tag-E/quda_laph/wiki/Development#the-forks-design-notes)) records a unit test of the tag parsing (absent,
   normal, blanks, empty, `NOM_`, repeated, together with a stub). For these pages the task was run again whole, on a
   computer without GPU, through the real main program with QUDA replaced by stand-ins
   ([Tier 6](https://github.com/Tag-E/quda_laph/wiki/Tier-6-Tasks-and-main-driver#origin)): every message above, the

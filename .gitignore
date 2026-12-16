@@ -1,7 +1,11 @@
 # IDE configuration and IntelliSense stubs (laptop-specific, not part of the project)
 .vscode/
 intellisense_stubs/
-PhysRevD.*.pdf
+
+# Local notes and papers kept at the root of a checkout (design notes belong in wiki/). Only at the root: a
+# pattern without the leading "/" would also hide every new CMakeLists.txt.
+/*.pdf
+/*.txt
 
 # Python byte-code caches, written when the checks in tests/ are run
 __pycache__/

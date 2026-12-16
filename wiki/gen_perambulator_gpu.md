@@ -127,7 +127,7 @@ The MPI sum and the writing of the records are the same in both paths.
   comments; the move into tier folders, [a6775f1](https://github.com/Tag-E/quda_laph/commit/a6775f1), changed the
   include paths.
 - **How this was checked.**
-  - *When it was written* (recorded in the root file `doc_gen_per_gpu.pdf`): syntax checks of both build
+  - *When it was written* (recorded in the design note of 305cc6c, [Development](https://github.com/Tag-E/quda_laph/wiki/Development#the-forks-design-notes)): syntax checks of both build
     configurations, and a host test in which the CUDA and cuBLAS functions were replaced by plain loops: the GPU path
     agreed with the host path and with a brute-force sum to about $`{10^{-15}}`$, for several groupings of the
     momenta, and two deliberately wrong versions were caught.

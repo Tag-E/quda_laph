@@ -98,6 +98,7 @@ wiki. Many pages are still stubs: until a page is written, the Doxygen comments 
 | each task and its XML tags and defaults | `wiki/Tasks-and-input-XML.md` |
 | file formats (IOMap, file IDs, headers, keys) | `wiki/Output-files.md` |
 | conventions, checks, porting from upstream | `wiki/Development.md` |
+| improvements proposed but not implemented | `wiki/Proposed-improvements.md` |
 | one tier | `wiki/Tier-<N>-<Name>.md`, e.g. `wiki/Tier-5-Physics-handlers.md` |
 | one source file | the page named after the module, e.g. `wiki/perambulator_handler.md` (both .h and .cc) |
 
@@ -108,8 +109,9 @@ The conventions of the pages are listed on Home ("About these pages") and checke
   `https://github.com/Tag-E/quda_laph/blob/HEAD/<path>` for files;
 - inline math written `` $`{...}`$ ``.
 
-Code cites a page as `wiki/<Page>.md#section`. The root files `doc_*.pdf` and `note_*.txt` are older
-implementation notes, to be moved into the wiki.
+Code cites a page as `wiki/<Page>.md#section`. Design notes go into the wiki (the page of the module, or
+`wiki/Proposed-improvements.md` for what is not implemented), never into files at the root. The design notes that
+were kept at the root until December 2026 are listed in `wiki/Development.md` ("The fork's design notes").
 
 ## Build and checks
 
@@ -166,8 +168,8 @@ implementation notes, to be moved into the wiki.
      - user and account names, e-mail addresses, host names;
      - project or budget codes, tokens, keys.
    - Grep the diff for them before handing a change over.
-   - Local notes stay untracked: `ROADMAP_quda_laph.txt` and `HANDOFF_FOR_CLAUDE.txt` are excluded through
-     `.git/info/exclude`.
+   - Local notes stay untracked: `ROADMAP_quda_laph.txt`, `HANDOFF_FOR_CLAUDE.txt` and any other `.pdf` or `.txt`
+     file at the root are ignored by `.gitignore`.
 7. **Changes that cross into distillation_workspace.** Some changes break the workspace's scripts: anything that
    changes how quda_laph is built, its input XML or its output. That means:
    - the build: CMake options, the location or the patched lines of `source/CMakeLists.txt`, the C++ standard;

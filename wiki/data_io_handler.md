@@ -54,9 +54,10 @@ header it writes with `H::writeHeader`.
 So runs made one after the other with the same file stub add their files to the same list, without overwriting or
 skipping each other. Two jobs that write to the same stub at the same time could pick the same suffix: a put handler
 checks, just before it creates a file, that nobody else has created it, and otherwise stops with
-`file collision: another process has created a file during execution of this program`; but concurrent jobs should
-use different stubs (see the note
-[`note_file_naming_multiple_runs.txt`](https://github.com/Tag-E/quda_laph/blob/HEAD/note_file_naming_multiple_runs.txt)).
+`file collision: another process has created a file during execution of this program`. The check does not catch
+two jobs that look before either has created the file: both then write the same file, without a message.
+Concurrent jobs must use different stubs
+([perambulator_handler](https://github.com/Tag-E/quda_laph/wiki/perambulator_handler#repeated-and-concurrent-runs)).
 The maximum of the FileListInfo must leave room for all the files.
 
 ### Opening, caching and closing

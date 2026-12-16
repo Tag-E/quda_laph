@@ -87,7 +87,6 @@ ANY_REPO_FILE_LINK = re.compile(re.escape(REPO_URL) + r"/(?:blob|tree)/([^/#]+)"
 # `source/tier3_io/io_map.h` or `tests/test_layout.py`, is a path relative to the root and must exist.
 PATH_PREFIXES = (
     "source/", "wiki/", "tests/", "aux/", ".github/", "README.md", "LICENSE", "CLAUDE.md", ".gitignore",
-    "note_", "doc_",
 )  # fmt: skip
 
 # Path components that only exist after a build (e.g. a CMake build folder): paths through them are not checked.

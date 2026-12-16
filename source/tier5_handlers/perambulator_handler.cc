@@ -1644,7 +1644,7 @@ unique_ptr<GaugeConfigurationHandler> PerambulatorHandler::gaugeHandler;
 // *   Most of the members below are duplicated from PerambulatorHandler (see above) so   *
 // *   that the perambulator code is left untouched.  See perambulator_handler.h for the  *
 // *   physics conventions and the file format, gen_perambulator_kernels.h for the        *
-// *   contraction, and doc_gen_per_momentum.pdf for the derivation.                      *
+// *   contraction, and wiki/perambulator_handler.md#the-method for the derivation.       *
 // *                                                                                      *
 // ****************************************************************************************
 // ****************************************************************************************
