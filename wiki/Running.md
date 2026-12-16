@@ -209,6 +209,7 @@ records are then computed again ([Output files](https://github.com/Tag-E/quda_la
 | `IOMap error: key already in map and overwrites disallowed`, then `terminate called ...` | a merge met a record already in its output, or a run met records it did not expect (a file list shared with a testing-mode run) | a new output stub, or `<FileMode>overwrite</FileMode>` ([perambulator_handler](https://github.com/Tag-E/quda_laph/wiki/perambulator_handler#notes)) |
 | `duplicate keys in fileMap ...`, `file collision: another process has created a file` | two jobs wrote into the same file stub at the same time | one stub per job ([perambulator_handler](https://github.com/Tag-E/quda_laph/wiki/perambulator_handler#repeated-and-concurrent-runs)) |
 | QUDA: `Precise gauge field doesn't exist` | a second `SMEAR_QUARK_FIELD` in one run that really runs the eigensolve | one eigensolve per run |
+| `<ExponentialClover> needs a QUDA with the exponentiated clover term ...` | an action with `<ExponentialClover>`, in a build against a QUDA without that term | a build against the QUDA fork that has it ([Building](https://github.com/Tag-E/quda_laph/wiki/Building#which-quda)) |
 
 ## Running again
 

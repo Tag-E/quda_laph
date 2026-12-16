@@ -79,7 +79,7 @@ actions:
 | `mass_normalization` | `QUDA_MASS_NORMALIZATION` |
 | `kappa`, `mass` | $`{\kappa}`$ and $`{m_0}`$; QUDA's clover operator uses $`{\kappa}`$ |
 | `clover_coeff` | $`{c_\mathrm{sw}\,\kappa}`$, with the space-space coefficient |
-| `clover_exponential` | 0 or 1, from `<ExponentialClover>` (a field of the QUDA fork, [below](#the-exponentiated-clover-term)) |
+| `clover_exponential` | 0 or 1, from `<ExponentialClover>` (a field of the QUDA fork, [below](#the-exponentiated-clover-term)); set only in a build against such a QUDA (`HAVE_CLOVER_EXPONENTIAL`) |
 | `clover_rho` | 0 |
 | `clover_order`, `clover_location` | `QUDA_PACKED_CLOVER_ORDER`, the GPU |
 | `clover_cpu_prec`, `clover_cuda_prec` | the host and GPU precisions of [quda_info](https://github.com/Tag-E/quda_laph/wiki/quda_info) |
@@ -131,8 +131,16 @@ option, or by upstream, count as linear.
 
 - The field `clover_exponential` of `QudaInvertParam` is not part of upstream QUDA (it is absent from QUDA's
   `develop` branch as checked in June 2026). It comes from a fork of QUDA that implements the exponentiated clover
-  term, by a colleague of the maintainer, which is not public yet. With an upstream QUDA, `quark_action_info.cc` does
-  not compile ([Building](https://github.com/Tag-E/quda_laph/wiki/Building)).
+  term, by a colleague of the maintainer, which is not public yet.
+- **A build without it.** CMake compiles a test program against the `quda.h` of the QUDA it builds against, and
+  defines `HAVE_CLOVER_EXPONENTIAL` if the field is there; its summary says `exponential clover : yes` or `no`
+  ([Building](https://github.com/Tag-E/quda_laph/wiki/Building#which-quda)). Only with the macro does
+  `setQudaInvertParam` set the field. Without it, quda_laph is built and runs as usual with the linear term, and an
+  action with `<ExponentialClover>` stops the run when a perambulator task sets up its solver (`setInverter`, after
+  the task has printed its parameters and before any solve), on every rank, with
+  `<ExponentialClover> needs a QUDA with the exponentiated clover term (the field clover_exponential of QudaInvertParam), but this build of quda_laph uses a QUDA without it`. The check is made there, and not
+  where the tag is read, because the same reader also reads the headers of existing files: the check and merge
+  tasks, which solve nothing, still read files of the exponentiated term in such a build.
 - QUDA must be built with `QUDA_CLOVER_DYNAMIC` and `QUDA_CLOVER_RECONSTRUCT` off, otherwise the exponentiated term
   is silently wrong: see
   [Clover term build options](https://github.com/Tag-E/distillation_workspace/wiki/Clover-term-build-options) in the
@@ -162,7 +170,7 @@ ensemble with this action, is still to be done.
 | `bool operator==(rhs)` | Compares the strings and the integers exactly, the reals within $`{10^{-12}}`$. |
 | `checkEqual(rhs)` | Throws `std::invalid_argument("QuarkActionInfo contents do not match")` if not equal, without printing anything. |
 | `output(int indent=0)`, `output(XMLHandler&)` | The XML of the action, the form stored in the headers: all the tags, `<Mass>` and `<Kappa>` both, `<clovCoeff>` or the pair `<clovCoeffSS>`, `<clovCoeffST>`, and `<ExponentialClover>true</ExponentialClover>` if set. Reals with 12 significant digits. |
-| `setQudaInvertParam(QudaInvertParam&)` | Fills the QUDA parameters of the operator ([above](#from-xml-to-quda)). |
+| `setQudaInvertParam(QudaInvertParam&)` | Fills the QUDA parameters of the operator ([above](#from-xml-to-quda)). In a build without `HAVE_CLOVER_EXPONENTIAL`, stops the run (`errorLaph`) if the action asks for the exponentiated clover term ([above](#the-exponentiated-clover-term)). |
 
 ## Usage
 
@@ -245,6 +253,11 @@ When it opens an existing perambulator file, the handler rebuilds the action fro
     [49dae75](https://github.com/Tag-E/quda_laph/commit/49dae75) (November 2026), from a code review made with an AI
     tool (its title is "Daily Claude Code Review"), made the class read the value of the tag, so that `false` means
     false, and refuse other values and a second tag; the files it writes did not change.
+  - *Builds against a QUDA without the term.* Why: before, `quark_action_info.cc` did not compile against any public
+    QUDA, so nobody without the QUDA fork could build quda_laph at all. A change of December 2026 sets
+    `clover_exponential` only when CMake has defined `HAVE_CLOVER_EXPONENTIAL`, and otherwise stops a run that asks
+    for the term ([above](#the-exponentiated-clover-term)). Builds against the QUDA fork are unchanged: their compile
+    commands differ only by the new macro.
   - *Comments*: Doxygen docstrings and one-line comments, in commit
     [999eaaf](https://github.com/Tag-E/quda_laph/commit/999eaaf), with later corrections; the lines of the banner
     and of the comment on `ivalues` that describe the new tag; the move of the sources into tier folders,
@@ -259,4 +272,9 @@ When it opens an existing perambulator file, the handler rebuilds the action fro
   `clover_exponential` was added, checked the tags, the defaults, the errors and their messages, every form of
   `<ExponentialClover>`, the headers and their round trip (with old headers without the tag), the comparisons, and
   every QUDA field set, also through the multigrid solver. On the cluster the option was run as described under
-  [Validation](#the-exponentiated-clover-term).
+  [Validation](#the-exponentiated-clover-term). The builds without the term were checked on a computer without GPU:
+  CMake's test finds the field in a copy of QUDA's `quda.h` with it added and not in QUDA's own; the file compiles
+  against both; and the real main program, built serially with a stand-in for QUDA with and without
+  `HAVE_CLOVER_EXPONENTIAL`, computed perambulators with `<ExponentialClover/>` in the first build, stopped with the
+  message above, before any solve and without writing a file, in the second, ran the linear action there, and checked
+  the files of the first build there with `LAPH_CHECK_PERAMBULATORS`.

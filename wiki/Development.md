@@ -80,13 +80,14 @@ been built there and, if it changes what the program computes, run.
 On a computer without QUDA's build, a changed file can still be type-checked against QUDA's headers:
 
 ```sh
-g++ -std=c++20 -fsyntax-only -DARCH_SERIAL -DUSE_OPENBLAS -I<stub headers> -Isource -I<quda>/include source/<tier>/<file>.cc
+g++ -std=c++20 -fsyntax-only -DARCH_SERIAL -DUSE_OPENBLAS -DHAVE_CLOVER_EXPONENTIAL -I<stub headers> -Isource -I<quda>/include source/<tier>/<file>.cc
 ```
 
 The stub headers stand in for `mpi.h`, `cuda.h`, and a `quda.h` with the fields of the QUDA used on the cluster (such
-as `clover_exponential`). C++20 is the standard of the build: QUDA's headers need it. They still give errors under
-this command (the stand-ins lack CUDA's types), so compare the list of errors before and after the change, rather
-than expecting none.
+as `clover_exponential`, hence `-DHAVE_CLOVER_EXPONENTIAL`, which CMake defines for such a QUDA; leave it out, with
+QUDA's own `quda.h`, to check the build against upstream QUDA). C++20 is the standard of the build: QUDA's headers
+need it. They still give errors under this command (the stand-ins lack CUDA's types), so compare the list of errors
+before and after the change, rather than expecting none.
 
 Small pieces of the code without QUDA (the XML parser, the layout, the lattice fields, the file layer) can be linked
 into test programs on any computer. The behaviour described on these pages was checked that way, with the sources of

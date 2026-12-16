@@ -32,7 +32,9 @@ namespace LaphEnv {
 // *       <ExponentialClover/> (optional; use exponentiated SW term) *
 // *         or <ExponentialClover>true</ExponentialClover> (same);   *
 // *         <ExponentialClover>false</ExponentialClover> or no tag   *
-// *         gives the usual linear SW term (default)                 *
+// *         gives the usual linear SW term (default). The            *
+// *         exponentiated term needs a QUDA that has it (see         *
+// *         setQudaInvertParam below)                                *
 // *    </QuarkActionInfo>                                            *
 // *                                                                  *
 // ********************************************************************                           
@@ -99,7 +101,16 @@ class QuarkActionInfo
     //function to output the detail of the quark action to xml
     void output(XMLHandler& xmlout) const;
 
-    //set the QUDA inverter params
+    /**
+     * @brief Set the fields of @p invParam that describe the quark action, for QUDA's inverters: the Dirac
+     *        operator, the mass or kappa, the clover term, the spin basis (Dirac-Pauli), ...
+     *
+     * With @c \<ExponentialClover\> it also sets QUDA's field @c clover_exponential, which only a QUDA that
+     * implements the exponentiated clover term has (upstream QUDA does not). CMake defines
+     * @c HAVE_CLOVER_EXPONENTIAL when the quda.h it builds against declares the field. In a build without it, a
+     * request for the exponentiated term stops the run with @c errorLaph, since QUDA could only apply the linear
+     * term (wiki/Building.md#which-quda).
+     */
     void setQudaInvertParam(QudaInvertParam& invParam) const;
     
     //return the double values stored in the class
@@ -115,7 +126,8 @@ class QuarkActionInfo
     //output the class attributes to xml file, in the WILSON_CLOVER case
     void output_wilson_clover(XMLHandler& xmlout) const;
  
-    //set the QUDA inverter params in the WILSON_CLOVER case
+    /// @brief setQudaInvertParam() in the WILSON_CLOVER case (the only action), with the same check of the
+    ///        exponentiated clover term
     void setQudaInvertParam_wilson_clover(QudaInvertParam& invParam) const;
 
 };

@@ -7,7 +7,8 @@ only reads source/CMakeLists.txt, finds the packages and libraries, checks the o
 it compiles nothing of quda_laph. The tests below run that step against a stand-in for an installed QUDA, written to
 a temporary folder:
 
-  - include/quda.h, a tiny header (the build system only checks that it exists);
+  - include/quda.h, a tiny header that declares QudaInvertParam, with or without the field clover_exponential of the
+    exponentiated clover term (the build compiles a test program against it to find out);
   - lib/cmake/QUDA/QUDAConfig.cmake, the "CMake package" of QUDA: the file that a real QUDA install provides to tell
     the projects that use it how QUDA was built. The stand-in sets the same variables as the real one (QUDA_MPI,
     QUDA_QMP, QUDA_TARGET_CUDA, ...) and creates the targets that the real one makes CMake create (MPI::MPI_CXX,
@@ -100,8 +101,12 @@ def _on_off(flag: bool) -> str:
     return "ON" if flag else "OFF"
 
 
-def write_quda(prefix: Path, *, mpi=True, qmp=False, target="CUDA", cuda_toolkit=True, rocm=None) -> Path:
+def write_quda(prefix: Path, *, mpi=True, qmp=False, target="CUDA", cuda_toolkit=True, rocm=None,
+               exponential_clover=True) -> Path:
     """Write a stand-in for a QUDA install into *prefix* (created), and return *prefix*.
+
+    exponential_clover: whether QudaInvertParam has the field clover_exponential, as in the QUDA fork that implements
+    the exponentiated clover term (True, the maintainer's QUDA) or not, as in upstream QUDA (False).
 
     mpi, qmp: how QUDA was built (QUDA_MPI, QUDA_QMP). With mpi, the package creates MPI::MPI_CXX, as the real one
     does through find_dependency(MPI).
@@ -111,8 +116,9 @@ def write_quda(prefix: Path, *, mpi=True, qmp=False, target="CUDA", cuda_toolkit
     rocm: for a HIP package, the ROCm folder the package sets as ROCM_PATH (none if None).
     """
     (prefix / "include").mkdir(parents=True)
+    field = " int clover_exponential;" if exponential_clover else ""
     (prefix / "include" / "quda.h").write_text(
-        "typedef struct QudaInvertParam_s { double kappa; } QudaInvertParam;\n", encoding="utf-8"
+        f"typedef struct QudaInvertParam_s {{ double kappa;{field} }} QudaInvertParam;\n", encoding="utf-8"
     )
     lines = [
         f"set(QUDA_MPI {_on_off(mpi)})",
@@ -293,6 +299,7 @@ class ConfigureTest(unittest.TestCase):
             "-DARCH_PARALLEL", "-DMPI_COMMS", "-DMULTI_GPU", "-DUSE_OPENBLAS", "-DUSE_CUBLAS_CONTRACTION",
             f"-I{quda / 'include'}", f"-I{cuda / 'include'}", f"-I{SOURCE}", str(blas / "include"),
             "-DSTUB_MPI_CXX", "-DSTUB_CUBLAS",  # linked with MPI::MPI_CXX and CUDA::cublas
+            "-DHAVE_CLOVER_EXPONENTIAL",  # the stand-in QUDA has the exponentiated clover term
         )  # fmt: skip
         link_words = link.split()
         for word in (str(blas / "lib" / "libflexiblas.so"), "-lquda", f"-L{quda / 'lib'}", f"-L{cuda / 'lib64'}"):
@@ -317,6 +324,7 @@ class ConfigureTest(unittest.TestCase):
             "build type : Release",
             "C++ standard : C++20",
             "from the CUDA toolkit found by QUDA's package",
+            "exponential clover : yes (QUDA's QudaInvertParam has clover_exponential)",
             WORKSPACE_QUOTED_MESSAGES[1],
         ):  # fmt: skip
             self.assertIn(line, flat)
@@ -340,6 +348,26 @@ class ConfigureTest(unittest.TestCase):
         _, commands, _ = self.configure_ok(f"-DQUDA_DIR={quda / 'lib' / 'cmake' / 'QUDA'}",
                                            f"-DCMAKE_PREFIX_PATH={blas}", *ISOLATED_SEARCH)  # fmt: skip
         self.assert_every_command(commands, f"-I{quda / 'include'}")
+
+    def test_quda_without_exponential_clover(self):
+        """A QUDA without clover_exponential (upstream QUDA) is accepted, without the macro HAVE_CLOVER_EXPONENTIAL."""
+        quda = write_quda(self.tmp / "quda", exponential_clover=False)
+        blas = write_blas(self.tmp / "blas", "libflexiblas.so", "flexiblas", "cblas.h")
+        output, commands, _ = self.configure_ok(f"-DQUDA_DIR={quda}", f"-DCMAKE_PREFIX_PATH={blas}",
+                                                *ISOLATED_SEARCH)  # fmt: skip
+        self.assert_every_command(commands, "-DUSE_OPENBLAS", absent=("-DHAVE_CLOVER_EXPONENTIAL",))
+        self.assertIn("exponential clover : no (QUDA's QudaInvertParam has no clover_exponential", _flat(output))
+
+    def test_exponential_clover_follows_quda_dir(self):
+        """Changing QUDA_DIR in an existing build folder tests the new QUDA again (CMake would cache the result)."""
+        with_field = write_quda(self.tmp / "quda_fork")
+        without_field = write_quda(self.tmp / "quda_upstream", exponential_clover=False)
+        blas = write_blas(self.tmp / "blas", "libflexiblas.so", "flexiblas", "cblas.h")
+        common = (f"-DCMAKE_PREFIX_PATH={blas}", *ISOLATED_SEARCH)
+        _, commands, _ = self.configure_ok(f"-DQUDA_DIR={with_field}", *common)
+        self.assert_every_command(commands, "-DHAVE_CLOVER_EXPONENTIAL")
+        _, commands, _ = self.configure_ok(f"-DQUDA_DIR={without_field}", *common)  # the same build folder
+        self.assert_every_command(commands, f"-I{without_field / 'include'}", absent=("-DHAVE_CLOVER_EXPONENTIAL",))
 
     def test_serial_quda(self):
         """A QUDA without MPI gives a serial build, without MPI's macros and target."""

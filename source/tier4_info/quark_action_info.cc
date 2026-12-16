@@ -1,5 +1,6 @@
 #include "tier4_info/quark_action_info.h"
 #include "tier4_info/quda_info.h"
+#include "tier1_infrastructure/laph_stdio.h"   // errorLaph: the exponentiated clover term without QUDA's support
 
 using namespace std;
 
@@ -257,7 +258,23 @@ void QuarkActionInfo::setQudaInvertParam_wilson_clover(QudaInvertParam& invParam
 // invParam.clover_order = QUDA_FLOAT8_CLOVER_ORDER;
  invParam.clover_coeff = rvalues[4]*rvalues[2];
  invParam.clover_rho = 0.0;
+     // The exponentiated clover term (ivalues[2]==1, from <ExponentialClover>) is selected by QUDA's field
+     // clover_exponential, which only a QUDA that implements the term has: upstream QUDA does not.  CMake
+     // defines HAVE_CLOVER_EXPONENTIAL when the quda.h of the QUDA it builds against declares the field
+     // (source/CMakeLists.txt).  Without it QUDA can only apply the linear term, so a request for the
+     // exponentiated one stops the run here (errorLaph, on every rank): this function is the only place where
+     // the flag reaches QUDA (the multigrid set-up calls it too), and it runs when a perambulator task sets up
+     // its solver (setInverter), before any solve.  The check is deliberately not made where <ExponentialClover>
+     // is read: the same reader also reads the headers of existing perambulator files, which the check and
+     // merge tasks must still be able to read in such a build (wiki/Building.md#which-quda).
+#ifdef HAVE_CLOVER_EXPONENTIAL
  invParam.clover_exponential = ivalues[2];
+#else
+ if (ivalues[2]==1){
+    errorLaph("<ExponentialClover> needs a QUDA with the exponentiated clover term (the field clover_exponential "
+              "of QudaInvertParam), but this build of quda_laph uses a QUDA without it: see "
+              "wiki/Building.md#which-quda");}
+#endif
 // invParam.clover_csw = clover_csw;
 // invParam.compute_clover_trlog = compute_clover_trlog ? 1 : 0;
  invParam.Ls = 1;    

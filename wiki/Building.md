@@ -36,12 +36,21 @@ No other library is needed: no HDF5, and none of the USQCD libraries (QIO, QMP, 
 quda_laph calls functions that only recent versions of QUDA have (such as `laphSinkProject`, which projects the
 solutions onto the LapH eigenvectors): upstream's README asks for QUDA's `develop` branch.
 
-The fork needs a QUDA whose `QudaInvertParam` has the field `clover_exponential`, which selects the exponentiated
-clover term ([quark_action_info](https://github.com/Tag-E/quda_laph/wiki/quark_action_info#the-exponentiated-clover-term)).
-Upstream QUDA does not have it (checked on its `develop` branch in June 2026): it comes from a fork of QUDA that
-implements the exponentiated clover term, by a colleague of the maintainer, which is not public yet. With an upstream
-QUDA, `source/tier4_info/quark_action_info.cc` does not compile. The README of upstream, which asks for QUDA's
-`develop` branch, predates this option.
+**The exponentiated clover term** (`<ExponentialClover>`,
+[quark_action_info](https://github.com/Tag-E/quda_laph/wiki/quark_action_info#the-exponentiated-clover-term)) needs a
+QUDA whose `QudaInvertParam` has the field `clover_exponential`. Upstream QUDA does not have it (checked on its
+`develop` branch in June 2026): it comes from a fork of QUDA that implements the exponentiated clover term, by a
+colleague of the maintainer, which is not public yet. The README of upstream, which asks for QUDA's `develop` branch,
+predates this option.
+
+quda_laph builds with either QUDA. The configure step compiles a small test program against QUDA's `quda.h` and
+reports the result as `exponential clover : yes` or `no` in its summary:
+
+- **yes**: CMake defines `HAVE_CLOVER_EXPONENTIAL`, and `<ExponentialClover>` works.
+- **no** (upstream QUDA): everything works with the usual, linear clover term. An action with `<ExponentialClover>`
+  stops the run when its perambulator task sets up the solver, before any solve, with
+  `<ExponentialClover> needs a QUDA with the exponentiated clover term ...`. Files of such an action can still be
+  read, e.g. by `LAPH_CHECK_PERAMBULATORS`.
 
 ### The options QUDA must be built with
 
@@ -137,6 +146,7 @@ The first command ends with a summary, for example:
 --   host CBLAS          : OPENBLAS, /path/to/flexiblas/lib/libflexiblas.so (header in /path/to/flexiblas/include/flexiblas)
 --   GPU toolkit         : /path/to/cuda/include, /path/to/cuda/lib64 (from the CUDA toolkit found by QUDA's package)
 --   GENPERAMB_CONTRACT  : HOST
+--   exponential clover  : yes (QUDA's QudaInvertParam has clover_exponential)
 --   OpenMP              : yes (OMP_NUM_THREADS threads in the host loops)
 --   C++ standard        : C++20
 --   build type          : Release
@@ -236,7 +246,8 @@ cd distillation_workspace
 | `ARCH=PARALLEL needs a QUDA built with MPI`, `ARCH=SERIAL needs a QUDA built without MPI or QMP` | `ARCH` and QUDA disagree | leave `ARCH` out, or build QUDA with the matching `QUDA_MPI` |
 | `No CBLAS library for HOSTCBLAS=... found` | no CBLAS library where CMake looks | give `CBLAS_LIB` and `CBLAS_INC`, or add the library's folder to `CMAKE_PREFIX_PATH` |
 | errors inside QUDA's `array.h`, such as `expected constructor, destructor, or type conversion before 'constexpr'` | compiled as C++17: an older `CMakeLists.txt` | use this fork's `source/CMakeLists.txt`, which sets C++20 |
-| `'QudaInvertParam' ... has no member named 'clover_exponential'` | a QUDA without the exponentiated clover term | see [Which QUDA](#which-quda) |
+| at run time: `<ExponentialClover> needs a QUDA with the exponentiated clover term ...` | a build against a QUDA without that term (the summary says `exponential clover : no`) | build against the QUDA that has it ([Which QUDA](#which-quda)) |
+| `'QudaInvertParam' ... has no member named 'clover_exponential'` | an older `CMakeLists.txt`, which does not check for the field, and a QUDA without it | use this fork's `source/CMakeLists.txt` |
 | `undefined reference to 'cblas_zgemm'` (or another `cblas_` function) | an ILP64 BLAS (functions named with `64_`), or a library without the CBLAS interface | use FlexiBLAS or an LP64 OpenBLAS |
 | `undefined reference` to functions of CUDA, when linking | QUDA built as a static library | build QUDA with `QUDA_BUILD_SHAREDLIB=ON` |
 | at run time: `When using MPI for communications, initCommsGridQuda() must be called before initQuda()` | a serial quda_laph with a QUDA built with MPI (CMake now refuses this pair) | rebuild with `ARCH` following QUDA |
@@ -261,11 +272,15 @@ can still be read from the history, e.g. `git show e74c74b:aux/build_quda_laph.r
   and the GPU toolkit from QUDA's package, searches for the CBLAS library, links MPI through `MPI::MPI_CXX`, stops
   with a message when `ARCH` and QUDA disagree or `CUBLAS` meets a HIP QUDA, and prints the summary. The meaning of
   every option is unchanged.
+- December 2026: the test for the field `clover_exponential` (`HAVE_CLOVER_EXPONENTIAL`), so that quda_laph can be
+  built against a public QUDA
+  ([quark_action_info](https://github.com/Tag-E/quda_laph/wiki/quark_action_info#origin)).
 
 **How the build was checked.** No QUDA can be built on a computer without GPU, so the configure step is checked by
 `tests/test_cmake.py` against a stand-in for QUDA's CMake package, on GitHub after every push and on any computer
 with CMake ([Development](https://github.com/Tag-E/quda_laph/wiki/Development#the-checks-of-the-repository)). With
 distillation_workspace's options, the compile and link commands of the old and the new `CMakeLists.txt` were
 compared against that stand-in: they are identical. All sources were compiled as C++20 on such a computer (against
-QUDA's headers, and in host test programs with stand-ins for QUDA). The build of this version on JURECA, with
+QUDA's headers, and in host test programs with stand-ins for QUDA). With the field present, the compile commands
+differ from those before the test only by `-DHAVE_CLOVER_EXPONENTIAL`. The build of this version on JURECA, with
 distillation_workspace and by hand, is still to be checked.

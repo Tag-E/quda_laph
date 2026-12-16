@@ -132,9 +132,12 @@ were kept at the root until December 2026 are listed in `wiki/Development.md` ("
   - A change of `source/CMakeLists.txt` also needs its test in `tests/test_cmake.py`, and the option table of
     `wiki/Building.md` updated.
 - Type-check a changed file without QUDA's build:
-  `g++ -std=c++20 -fsyntax-only -DARCH_SERIAL -DUSE_OPENBLAS -I<stub-headers> -Isource -I<quda>/include source/<tier>/<file>.cc`.
+  `g++ -std=c++20 -fsyntax-only -DARCH_SERIAL -DUSE_OPENBLAS -DHAVE_CLOVER_EXPONENTIAL -I<stub-headers> -Isource -I<quda>/include source/<tier>/<file>.cc`.
   - The stub headers are local stand-ins: mpi.h, cuda.h, and a quda.h with the fields of the QUDA branch used on
     the cluster, such as `clover_exponential`.
+  - `HAVE_CLOVER_EXPONENTIAL` is what CMake defines for a QUDA with that field (`source/CMakeLists.txt`). Without
+    it, `quark_action_info.cc` builds against upstream QUDA and refuses `<ExponentialClover>` at run time: check
+    both variants when touching that code.
   - QUDA's own headers already give errors under this command, so compare the error list before and after the
     change instead of expecting a clean compile.
   - Small QUDA-free pieces (layout_info, latt_field, xml_handler, momenta, laph_stdio) can be linked into host

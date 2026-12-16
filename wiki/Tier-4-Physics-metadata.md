@@ -167,13 +167,17 @@ these pages ran in a serial build.
 | Change | Files, commits | Why | How it was tested |
 | --- | --- | --- | --- |
 | the optional tag `<ExponentialClover>`, which sets `QudaInvertParam::clover_exponential` | `quark_action_info.h`, `.cc`; [e97e4e8](https://github.com/Tag-E/quda_laph/commit/e97e4e8), revised in [49dae75](https://github.com/Tag-E/quda_laph/commit/49dae75) | to compute perambulators on ensembles generated with the exponentiated clover term | on the cluster, with the QUDA fork: runs, solves converge below $`{10^{-11}}`$; no physics check yet. Locally: a test program of the input, headers and QUDA fields ([quark_action_info](https://github.com/Tag-E/quda_laph/wiki/quark_action_info#the-exponentiated-clover-term)) |
+| `clover_exponential` set only in a build against a QUDA that has it (`HAVE_CLOVER_EXPONENTIAL`, defined by CMake); otherwise an action with `<ExponentialClover>` stops the run at the set-up of the solver | `quark_action_info.h`, `.cc`, `source/CMakeLists.txt`; December 2026 | so that quda_laph can be built against a public QUDA | locally: CMake's test against QUDA's `quda.h` with and without the field; the real main program with a stand-in QUDA, built with and without the macro ([quark_action_info](https://github.com/Tag-E/quda_laph/wiki/quark_action_info#origin)) |
 | the call of `check_CLS()` commented out | `gauge_configuration_info.cc`; [af6e1c0](https://github.com/Tag-E/quda_laph/commit/af6e1c0) | the names of the configuration files in use do not fit its pattern | nothing runs in its place; `check_CLS()` itself was tested locally ([gauge_configuration_info](https://github.com/Tag-E/quda_laph/wiki/gauge_configuration_info#notes)) |
 | `friend class GenPerambulatorHandler;` | `inverter_info.h`, `quda_info.h`; [49eb768](https://github.com/Tag-E/quda_laph/commit/49eb768) | the handler of the generalized perambulators sets up the multigrid and the clover term as the perambulator handler does | a syntax check: without the lines, exactly those uses fail to compile ([inverter_info](https://github.com/Tag-E/quda_laph/wiki/inverter_info#origin)) |
 | Doxygen docstrings and comments, later corrected; the include paths of the tier move | every file | documentation | with the comments removed, the other files are identical to upstream's |
 
 The exponentiated clover term needs a QUDA with the field `clover_exponential`, which upstream QUDA does not have:
 it comes from a QUDA fork by a colleague of the maintainer, not public yet
-([Building](https://github.com/Tag-E/quda_laph/wiki/Building)). QUDA must also be built with its options
+([Building](https://github.com/Tag-E/quda_laph/wiki/Building#which-quda)). Against another QUDA, quda_laph is built
+without the term (CMake finds out, and defines `HAVE_CLOVER_EXPONENTIAL` only if the field is there), and a run that
+asks for it stops when its perambulator task sets up the solver
+([quark_action_info](https://github.com/Tag-E/quda_laph/wiki/quark_action_info#the-exponentiated-clover-term)). QUDA must also be built with its options
 `QUDA_CLOVER_DYNAMIC` and `QUDA_CLOVER_RECONSTRUCT` off
 ([Clover term build options](https://github.com/Tag-E/distillation_workspace/wiki/Clover-term-build-options) in the
 wiki of distillation_workspace).

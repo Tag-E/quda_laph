@@ -21,7 +21,8 @@
 #  *       GENPERAMB_CONTRACT   HOST (the default) or CUBLAS: where the generalized perambulators are contracted     *
 #  *       CMAKE_BUILD_TYPE     Release by default                                                                   *
 #  *                                                                                                                 *
-#  *   At the end, the configure step prints a summary of what it chose ("quda_laph configuration").                 *
+#  *   It also finds out whether QUDA has the exponentiated clover term (HAVE_CLOVER_EXPONENTIAL). At the end, it    *
+#  *   prints a summary of what it chose ("quda_laph configuration").                                                *
 #  *                                                                                                                 *
 #  *   The build scripts of distillation_workspace (https://github.com/Tag-E/distillation_workspace) pass all of     *
 #  *   these options explicitly, and they also read this file: they look for the line that sets the C++ standard     *
@@ -230,6 +231,31 @@ else()
 endif()
 
 #  *******************************************************************************************************************
+#  *   The exponentiated clover term: does this QUDA have it?                                                        *
+#  *******************************************************************************************************************
+#  <ExponentialClover> selects the exponentiated clover term through the field clover_exponential of QUDA's struct
+#  QudaInvertParam. Only a QUDA that implements the term has that field; upstream QUDA does not. CMake compiles a tiny
+#  test program against QUDA's quda.h to find out, and defines HAVE_CLOVER_EXPONENTIAL if the field is there. Without
+#  it, quda_laph is still built, and a run that asks for the exponentiated term stops with an error when its
+#  perambulator task sets up the solver (QuarkActionInfo, wiki/Building.md#which-quda).
+#  cmake_push_check_state/cmake_pop_check_state keep the include folder given to the test (CMAKE_REQUIRED_INCLUDES)
+#  away from any later check. The result is cached by CMake; unset() forgets it first, so that every configure run
+#  tests the QUDA of the current QUDA_DIR.
+include(CheckStructHasMember)
+include(CMakePushCheckState)
+cmake_push_check_state(RESET)
+set(CMAKE_REQUIRED_INCLUDES ${QUDA_INCDIR})
+unset(HAVE_CLOVER_EXPONENTIAL CACHE)
+check_struct_has_member("QudaInvertParam" clover_exponential "quda.h" HAVE_CLOVER_EXPONENTIAL LANGUAGE CXX)
+cmake_pop_check_state()
+if(HAVE_CLOVER_EXPONENTIAL)
+   add_compile_definitions(HAVE_CLOVER_EXPONENTIAL)
+   set(LAPH_EXPONENTIAL_CLOVER "yes (QUDA's QudaInvertParam has clover_exponential)")
+else()
+   set(LAPH_EXPONENTIAL_CLOVER "no (QUDA's QudaInvertParam has no clover_exponential: <ExponentialClover> is refused)")
+endif()
+
+#  *******************************************************************************************************************
 #  *   The GPU toolkit                                                                                               *
 #  *******************************************************************************************************************
 #  The headers and libraries of the CUDA (or ROCm) toolkit go on the include and library paths of quda_laph. By
@@ -380,6 +406,7 @@ message(STATUS "  ARCH                : ${LAPH_ARCH} (${LAPH_ARCH_ORIGIN})")
 message(STATUS "  host CBLAS          : ${HOSTCBLAS}, ${CBLAS_LIB} (header in ${CBLAS_INC})")
 message(STATUS "  GPU toolkit         : ${LAPH_GPU_INCDIRS}, ${GPUTOOLKIT_LIBDIR} (from ${GPUTOOLKIT_ORIGIN})")
 message(STATUS "  GENPERAMB_CONTRACT  : ${GENPERAMB_CONTRACT}")
+message(STATUS "  exponential clover  : ${LAPH_EXPONENTIAL_CLOVER}")
 message(STATUS "  OpenMP              : ${LAPH_OPENMP}")
 message(STATUS "  C++ standard        : C++${CMAKE_CXX_STANDARD}")
 message(STATUS "  build type          : ${CMAKE_BUILD_TYPE}")
