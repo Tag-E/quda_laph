@@ -74,10 +74,12 @@ its own ([Development](https://github.com/Tag-E/quda_laph/wiki/Development)).
   `LAPH_QUARK_LINE_ENDS`. Upstream unregistered the task in
   [2379c2c](https://github.com/cosmon-collaboration/quda_laph/commit/2379c2c) (April 2025) and removed its file,
   `task_quark_line_ends.cc`, in [84f9060](https://github.com/cosmon-collaboration/quda_laph/commit/84f9060) ("Removed
-  three currently unused files", June 2025). The declaration is harmless (nothing calls it), but the sample input
-  [`aux/input_quark_sinks_A653.xml`](https://github.com/Tag-E/quda_laph/blob/HEAD/aux/input_quark_sinks_A653.xml)
+  three currently unused files", June 2025). The declaration is harmless (nothing calls it), but upstream's sample input
+  [`aux/input_quark_sinks_A653.xml`](https://github.com/cosmon-collaboration/quda_laph/blob/e74c74b/aux/input_quark_sinks_A653.xml)
   still asks for `LAPH_QUARK_LINE_ENDS`, which now stops the run with `Error on Task 1: Unknown task name` (seen in a
-  host test). The classes of stochastic LapH that this task used are still in tiers 4 and 5, unused.
+  host test). This fork removed upstream's sample inputs, and has a template instead,
+  [`examples/input_template.xml`](https://github.com/Tag-E/quda_laph/blob/HEAD/examples/input_template.xml). The
+  classes of stochastic LapH that this task used are still in tiers 4 and 5, unused.
 - **The banner of the header** says to consult the `.cc` files for the XML input; the docstrings of the header now
   show it too.
 

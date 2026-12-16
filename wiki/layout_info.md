@@ -34,7 +34,8 @@ The extents come from the tag `<LatticeLayoutInfo>`, a child of the root of the 
 ```
 
 and the partitions from the command line of a parallel build, which must give four positive integers, for example
-(from [`aux/README`](https://github.com/Tag-E/quda_laph/blob/HEAD/aux/README)):
+(from the original README, at the end of
+[`README.md`](https://github.com/Tag-E/quda_laph/blob/HEAD/README.md)):
 
 ```sh
 mpirun -n 4 quda_laph -npartitions 1 1 2 2 -i input.xml

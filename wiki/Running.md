@@ -129,9 +129,16 @@ LapH eigenvectors of one configuration and keeps them in files:
 
 The perambulators of the same configuration can be added as a third task, or run by a later job that reads the
 eigenvector files ([Tasks and input XML](https://github.com/Tag-E/quda_laph/wiki/Tasks-and-input-XML#sequences-of-tasks)).
-Sample inputs are in [`aux/`](https://github.com/Tag-E/quda_laph/tree/HEAD/aux): upstream's, with comments and
-`<TestingMode>` added by this fork, and `aux/input_gen_perambulators_A653.xml` of this fork. One of them,
-`aux/input_quark_sinks_A653.xml`, asks for a task that no longer exists.
+A template of a whole job is
+[`examples/input_template.xml`](https://github.com/Tag-E/quda_laph/blob/HEAD/examples/input_template.xml): the four
+tasks that compute, from the smeared gauge field to the generalized perambulators, with the optional tags commented
+out and a comment on each block. Copy it, replace every `/path/to/` with a real path, and set the parameters of your
+ensemble. It was run in the same way as the examples of
+[Tasks and input XML](https://github.com/Tag-E/quda_laph/wiki/Tasks-and-input-XML), and run again in the same folder
+(the second run computed nothing). `tests/test_input_template.py` checks that it names only tasks and tags of the code
+and only placeholder paths. Upstream's sample inputs, written for its own machines, were removed from this fork; they
+are in upstream's repository, in the folder
+[`aux`](https://github.com/cosmon-collaboration/quda_laph/tree/e74c74b/aux) of the commit this fork started from.
 
 ## What happens during a run
 

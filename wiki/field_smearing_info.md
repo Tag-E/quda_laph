@@ -66,9 +66,10 @@ eigenvectors of $`{-\Delta}`$ with eigenvalues below $`{\sigma_s^2}`$. The code 
 them, $`{N_v}`$ = `<NumberLaphEigvecs>`, on every time slice
 ([laph_eigen_info](https://github.com/Tag-E/quda_laph/wiki/laph_eigen_info)); **`<LaphSigmaCutoff>` is not used
 in any computation**. It is a label, written into the headers and compared like the other values. Which convention
-it follows ($`{\sigma_s}`$, as the banner of the header says, or $`{\sigma_s^2}`$) is up to the user; the
-example of upstream (`aux/input_perambulators_E250.xml`) gives it a value close to the cutoff of the eigenvalue
-solver.
+it follows ($`{\sigma_s}`$, as the banner of the header says, or $`{\sigma_s^2}`$) is up to the user; upstream's
+sample input
+[`aux/input_perambulators_E250.xml`](https://github.com/cosmon-collaboration/quda_laph/blob/e74c74b/aux/input_perambulators_E250.xml)
+gives it a value close to the cutoff of the eigenvalue solver.
 
 ## Classes and functions
 

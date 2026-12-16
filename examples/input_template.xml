@@ -1,0 +1,269 @@
+<!--
+   input_template.xml: a template of the input file of quda_laph.
+
+   One job for ONE gauge configuration: it stout-smears the gauge field, computes the LapH eigenvectors,
+   and from them the perambulators and the generalized perambulators. The tasks run in the order of the
+   file and share what they keep in memory: each task finds the fields of the tasks before it.
+
+   How to use it:
+     - copy it and replace every /path/to/ with a real path;
+     - set the parameters of your ensemble: the values below are only examples, those of the CLS
+       ensemble A653 (24^3 x 48) that the wiki uses throughout;
+     - keep the tasks you need: the eigenvector task needs the smeared gauge field, the perambulator
+       tasks need the eigenvectors (from memory, or from the files of an earlier job);
+     - treat one gauge configuration per job: a second one in the same run silently gives wrong results;
+     - optional tags are shown commented out: remove the comment marks around one to switch it on.
+   Run it with
+     quda_laph -i input.xml                                     (serial build)
+     mpirun -n 16 quda_laph -i input.xml -npartitions 1 2 2 4   (parallel build: 16 ranks, one GPU each)
+
+   Every tag, with its default, its accepted values and its errors:
+     https://github.com/Tag-E/quda_laph/wiki/Tasks-and-input-XML
+   That page also has examples of the tasks LAPH_CHECK_PERAMBULATORS and LAPH_MERGE_PERAMBULATORS, which
+   check and merge perambulator files. The structure of the file and the command line:
+     https://github.com/Tag-E/quda_laph/wiki/Running#the-input-file
+   The XML of quda_laph is stricter than standard XML: no attributes, no entities, and a comment must not
+   contain two dashes in a row:
+     https://github.com/Tag-E/quda_laph/wiki/xml_handler#the-xml-that-quda_laph-accepts
+   On a cluster, distillation_workspace (https://github.com/Tag-E/distillation_workspace) generates these
+   files. tests/test_input_template.py checks this template.
+-->
+<QudaLaph>
+
+   <!-- The extents of the lattice: Lx Ly Lz Lt. -->
+   <LatticeLayoutInfo>
+      <XYZTExtents>24 24 24 48</XYZTExtents>
+   </LatticeLayoutInfo>
+
+   <!-- The precisions on the host and on the GPU (optional, double by default). The multigrid solver
+        GCR_MULTIGRID needs single as the sloppy precision. -->
+   <QudaInfo>
+      <CPUPrecision>double</CPUPrecision>
+      <CUDAPrecision>double</CUDAPrecision>
+      <CUDASloppyPrecision>single</CUDASloppyPrecision>
+   </QudaInfo>
+
+   <!-- How much QUDA and the tasks print: none (the default), low, medium or high. -->
+   <Verbosity>low</Verbosity>
+
+   <!-- Print the layout, the precisions and the XML of each task before it runs (optional). -->
+   <EchoXML/>
+
+   <!-- 1. SMEAR_GAUGE_FIELD: stout-smears the spatial links and keeps the result in memory.
+        https://github.com/Tag-E/quda_laph/wiki/Tasks-and-input-XML#smear_gauge_field -->
+   <Task>
+      <Name>SMEAR_GAUGE_FIELD</Name>
+      <GaugeConfigurationInfo>
+         <EnsembleName>CLS_A653</EnsembleName>
+         <FileFormat>CERN</FileFormat>
+         <ConfigType>WilsonImproved</ConfigType>
+         <FileName>/path/to/cfgs/A653r000n1</FileName>
+         <ConfigNumber>1</ConfigNumber>
+      </GaugeConfigurationInfo>
+      <GluonStoutSmearingInfo>
+         <LinkIterations>20</LinkIterations>
+         <LinkStapleWeight>0.1</LinkStapleWeight>
+      </GluonStoutSmearingInfo>
+      <!-- Optional: also write the smeared field to a file. A rerun that finds the file does not smear
+           again, and then leaves the field only in the file: give the same name to task 2.
+      <SmearedGaugeFileName>/path/to/out/smeared_gauge_n1</SmearedGaugeFileName>
+      -->
+   </Task>
+
+   <!-- 2. SMEAR_QUARK_FIELD: computes the LapH eigenvectors of every time slice, keeps them in memory
+        and writes them to files.
+        https://github.com/Tag-E/quda_laph/wiki/Tasks-and-input-XML#smear_quark_field -->
+   <Task>
+      <Name>SMEAR_QUARK_FIELD</Name>
+      <GaugeConfigurationInfo>
+         <EnsembleName>CLS_A653</EnsembleName>
+         <FileFormat>CERN</FileFormat>
+         <ConfigType>WilsonImproved</ConfigType>
+         <FileName>/path/to/cfgs/A653r000n1</FileName>
+         <ConfigNumber>1</ConfigNumber>
+      </GaugeConfigurationInfo>
+      <GluonStoutSmearingInfo>
+         <LinkIterations>20</LinkIterations>
+         <LinkStapleWeight>0.1</LinkStapleWeight>
+      </GluonStoutSmearingInfo>
+      <!-- Optional: the file of task 1, read only if the smeared field is not in memory.
+      <SmearedGaugeFileName>/path/to/out/smeared_gauge_n1</SmearedGaugeFileName>
+      -->
+      <QuarkLaphSmearingInfo>
+         <LaphSigmaCutoff>0.32</LaphSigmaCutoff>
+         <NumberLaphEigvecs>64</NumberLaphEigvecs>
+      </QuarkLaphSmearingInfo>
+      <!-- The eigenvector files (optional, recommended): a rerun of this job, or a later one, reads them
+           instead of solving again. Put the configuration number into the name: the files are read back
+           without a check of their configuration. -->
+      <SmearedQuarkFileStub>/path/to/out/laph_eigvecs_n1</SmearedQuarkFileStub>
+      <!-- The eigenvalues of minus the Laplacian, in one file (optional, this fork). -->
+      <LaphEigenvaluesFileName>/path/to/out/laph_eigvals_n1</LaphEigenvaluesFileName>
+      <LaphEigenSolverInfo>
+         <ResidualTolerance>1.0e-12</ResidualTolerance>
+         <MaxIterations>200</MaxIterations>
+         <KrylovDimension>128</KrylovDimension>
+         <ChebyshevOrder>8</ChebyshevOrder>
+         <MaxEigenvalue>15.0</MaxEigenvalue>
+         <CutoffEigenvalue>0.5</CutoffEigenvalue>
+      </LaphEigenSolverInfo>
+      <Verbosity>low</Verbosity>
+      <!-- Optional: print the eigenvalues of every time slice.
+      <PrintEigenvalues/>
+      -->
+   </Task>
+
+   <!-- 3. LAPH_QUARK_PERAMBULATORS: the perambulators of the source times listed, for all sink times,
+        spins and eigenvectors. Keep this task, task 4, or both.
+        https://github.com/Tag-E/quda_laph/wiki/Tasks-and-input-XML#laph_quark_perambulators -->
+   <Task>
+      <Name>LAPH_QUARK_PERAMBULATORS</Name>
+      <QuarkPerambulatorInfo>
+         <GaugeConfigurationInfo>
+            <EnsembleName>CLS_A653</EnsembleName>
+            <FileFormat>CERN</FileFormat>
+            <ConfigType>WilsonImproved</ConfigType>
+            <FileName>/path/to/cfgs/A653r000n1</FileName>
+            <ConfigNumber>1</ConfigNumber>
+            <FermionTimeBC>antiperiodic</FermionTimeBC>
+         </GaugeConfigurationInfo>
+         <GluonStoutSmearingInfo>
+            <LinkIterations>20</LinkIterations>
+            <LinkStapleWeight>0.1</LinkStapleWeight>
+         </GluonStoutSmearingInfo>
+         <QuarkLaphSmearingInfo>
+            <LaphSigmaCutoff>0.32</LaphSigmaCutoff>
+            <NumberLaphEigvecs>64</NumberLaphEigvecs>
+         </QuarkLaphSmearingInfo>
+         <!-- The eigenvector files of task 2, read only if the eigenvectors are not in memory: with them,
+              the same input also works in a later job. -->
+         <SmearedQuarkFileStub>/path/to/out/laph_eigvecs_n1</SmearedQuarkFileStub>
+         <QuarkActionInfo>
+            <Name>WILSON_CLOVER</Name>
+            <Flavor>ud</Flavor>
+            <Kappa>0.1365716</Kappa>
+            <clovCoeff>2.0668577</clovCoeff>
+            <TimeBC>antiperiodic</TimeBC>
+            <!-- Optional, this fork: the exponentiated clover term, which needs a QUDA that has it.
+                 Switch it on in task 4 too, whose quark action must be the same (see there).
+                 https://github.com/Tag-E/quda_laph/wiki/quark_action_info#the-exponentiated-clover-term
+            <ExponentialClover/>
+            -->
+         </QuarkActionInfo>
+         <!-- The perambulator files: the stub followed by a number, here 0 to 255. One file per source
+              time and source spin, so 4 numbers per source time. -->
+         <FileListInfo>
+            <FileNameStub>/path/to/out/perambs_n1</FileNameStub>
+            <MaxFileNumber>255</MaxFileNumber>
+         </FileListInfo>
+         <!-- The solver, here with the default tolerance, iterations and multigrid set-up:
+              https://github.com/Tag-E/quda_laph/wiki/inverter_info#the-multigrid-solver -->
+         <InverterInfo>
+            <Name>GCR_MULTIGRID</Name>
+         </InverterInfo>
+         <!-- Optional: apply the Dirac matrix to each solution and print its largest difference from
+              the source.
+         <ExtraSolutionChecks/>
+         -->
+      </QuarkPerambulatorInfo>
+      <ComputationSet>
+         <!-- Solve a batch of sources in one call of QUDA (yes, the default) or one at a time. -->
+         <UseMultiSrcInverter>yes</UseMultiSrcInverter>
+         <!-- The batch sizes: sources solved before a projection onto the eigenvectors, and the solutions
+              and eigenvectors that the projection handles at a time on the GPU. -->
+         <NumSinksBeforeProject>8</NumSinksBeforeProject>
+         <NumSinksInProjectBatch>8</NumSinksInProjectBatch>
+         <NumEigsInProjectBatch>16</NumEigsInProjectBatch>
+         <!-- One computation per source time, each with all the source eigenvectors. -->
+         <Computation>
+            <SourceTime>0</SourceTime>
+         </Computation>
+         <Computation>
+            <SourceTime>12</SourceTime>
+         </Computation>
+      </ComputationSet>
+      <Verbosity>low</Verbosity>
+      <!-- Optional flags: print every record (long), print what QUDA reports for each solve, and
+           testing mode, which allows a subset of the source eigenvectors (for tests only):
+           https://github.com/Tag-E/quda_laph/wiki/Tasks-and-input-XML#testing-mode
+      <PrintCoefficients/>
+      <ReportGflops/>
+      <TestingMode>true</TestingMode>
+      -->
+   </Task>
+
+   <!-- 4. LAPH_GENER_PERAMBULATORS (this fork): the generalized perambulators J(t_f, t, t_i; q), with a
+        Dirac matrix inserted on time slice t at momentum q between the source time t_i and the sink time
+        t_f, for the 16 Dirac matrices, every t from t_i to t_f and the momenta below; and, from the same
+        solves, the ordinary perambulators of the source times t_i and t_f.
+        https://github.com/Tag-E/quda_laph/wiki/Tasks-and-input-XML#laph_gener_perambulators -->
+   <Task>
+      <Name>LAPH_GENER_PERAMBULATORS</Name>
+      <QuarkPerambulatorInfo>
+         <GaugeConfigurationInfo>
+            <EnsembleName>CLS_A653</EnsembleName>
+            <FileFormat>CERN</FileFormat>
+            <ConfigType>WilsonImproved</ConfigType>
+            <FileName>/path/to/cfgs/A653r000n1</FileName>
+            <ConfigNumber>1</ConfigNumber>
+            <FermionTimeBC>antiperiodic</FermionTimeBC>
+         </GaugeConfigurationInfo>
+         <GluonStoutSmearingInfo>
+            <LinkIterations>20</LinkIterations>
+            <LinkStapleWeight>0.1</LinkStapleWeight>
+         </GluonStoutSmearingInfo>
+         <QuarkLaphSmearingInfo>
+            <LaphSigmaCutoff>0.32</LaphSigmaCutoff>
+            <NumberLaphEigvecs>64</NumberLaphEigvecs>
+         </QuarkLaphSmearingInfo>
+         <SmearedQuarkFileStub>/path/to/out/laph_eigvecs_n1</SmearedQuarkFileStub>
+         <QuarkActionInfo>
+            <Name>WILSON_CLOVER</Name>
+            <Flavor>ud</Flavor>
+            <Kappa>0.1365716</Kappa>
+            <clovCoeff>2.0668577</clovCoeff>
+            <TimeBC>antiperiodic</TimeBC>
+            <!-- Optional, this fork: the exponentiated clover term, as in task 3.
+            <ExponentialClover/>
+            -->
+         </QuarkActionInfo>
+         <!-- The generalized perambulator files: one per source time, sink time and source spin. A run with
+              another InsertionMomentumSquaredMax cannot add to existing files: it needs a new stub. -->
+         <FileListInfo>
+            <FileNameStub>/path/to/out/gen_perambs_n1</FileNameStub>
+            <MaxFileNumber>1023</MaxFileNumber>
+         </FileListInfo>
+         <!-- The ordinary perambulators of the source times t_i and t_f, in the files of task 3: tasks that
+              run one after the other may share a list. The files of a list have one header, made of the
+              gauge configuration, the two smearings and the quark action: tasks that share the list must
+              give the same values, or the run stops (header info does not match). Jobs that run at the same
+              time need lists of their own, which LAPH_MERGE_PERAMBULATORS can merge afterwards. -->
+         <PerambulatorFileListInfo>
+            <FileListInfo>
+               <FileNameStub>/path/to/out/perambs_n1</FileNameStub>
+               <MaxFileNumber>255</MaxFileNumber>
+            </FileListInfo>
+         </PerambulatorFileListInfo>
+         <InverterInfo>
+            <Name>GCR_MULTIGRID</Name>
+         </InverterInfo>
+      </QuarkPerambulatorInfo>
+      <ComputationSet>
+         <UseMultiSrcInverter>yes</UseMultiSrcInverter>
+         <NumSinksBeforeProject>8</NumSinksBeforeProject>
+         <NumSinksInProjectBatch>8</NumSinksInProjectBatch>
+         <NumEigsInProjectBatch>16</NumEigsInProjectBatch>
+         <!-- The momenta of the inserted current: q = 2 pi n / L for every integer vector n with n^2 up to
+              this value (optional; 0, the default, is q = 0 only). 3 gives 27 momenta. -->
+         <InsertionMomentumSquaredMax>3</InsertionMomentumSquaredMax>
+         <!-- One computation per pair of source and sink times. Computations with the same sink time share
+              the solves of the sink leg. -->
+         <Computation>
+            <SourceTime>2</SourceTime>
+            <SinkTime>14</SinkTime>
+         </Computation>
+      </ComputationSet>
+      <Verbosity>low</Verbosity>
+   </Task>
+
+</QudaLaph>

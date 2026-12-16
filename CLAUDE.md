@@ -131,6 +131,8 @@ were kept at the root until December 2026 are listed in `wiki/Development.md` ("
     skipped; in CI, `QUDA_LAPH_REQUIRE_CMAKE=1` makes a missing CMake a failure.
   - A change of `source/CMakeLists.txt` also needs its test in `tests/test_cmake.py`, and the option table of
     `wiki/Building.md` updated.
+  - `tests/test_input_template.py` checks the input template `examples/input_template.xml`: quda_laph's XML rules,
+    registered tasks, tags named by the sources (also those commented out), and only `/path/to/` placeholder paths.
 - Type-check a changed file without QUDA's build:
   `g++ -std=c++20 -fsyntax-only -DARCH_SERIAL -DUSE_OPENBLAS -DHAVE_CLOVER_EXPONENTIAL -I<stub-headers> -Isource -I<quda>/include source/<tier>/<file>.cc`.
   - The stub headers are local stand-ins: mpi.h, cuda.h, and a quda.h with the fields of the QUDA branch used on
@@ -194,6 +196,8 @@ were kept at the root until December 2026 are listed in `wiki/Development.md` ("
    `.gitignore` ignores untracked files there), saying what has to change in the workspace and why. Tell the user.
    The two sides must be pushed together.
 8. **Keep the wiki in step.** A change of behaviour, of a file name or of a tier updates the matching pages in the
-   same commit. `tests/test_wiki.py` catches stale paths and missing pages, not stale prose.
+   same commit. `tests/test_wiki.py` catches stale paths and missing pages, not stale prose. A change of a task's
+   input (a task or tag renamed, added or removed, a new default) also updates the template
+   `examples/input_template.xml`, the only sample input of the repository.
 9. **Read the local notes first.** If `ROADMAP_quda_laph.txt` or `HANDOFF_FOR_CLAUDE.txt` exists in the root
    (untracked), read it at the start of a session.

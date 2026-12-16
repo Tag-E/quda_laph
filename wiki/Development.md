@@ -38,7 +38,9 @@ the same rules, are in the [`CLAUDE.md`](https://github.com/Tag-E/quda_laph/blob
   same order ([Tier 5](https://github.com/Tag-E/quda_laph/wiki/Tier-5-Physics-handlers#collective-calls)).
 - **Input.** Read optional tags so that a typo cannot go unnoticed where it matters (the way `<TestingMode>` and
   `<LaphEigenvaluesFileName>` refuse a repeated tag), and document every new tag on
-  [Tasks and input XML](https://github.com/Tag-E/quda_laph/wiki/Tasks-and-input-XML).
+  [Tasks and input XML](https://github.com/Tag-E/quda_laph/wiki/Tasks-and-input-XML). Keep the template
+  [`examples/input_template.xml`](https://github.com/Tag-E/quda_laph/blob/HEAD/examples/input_template.xml) in step
+  with a renamed or new tag or task.
 - **Upstream's comments** stay as they are; where they disagree with the code, the wiki page says so in its Notes.
   Comments written by this fork are corrected in the code, in a commit of their own.
 
@@ -46,13 +48,14 @@ the same rules, are in the [`CLAUDE.md`](https://github.com/Tag-E/quda_laph/blob
 
 ### The checks of the repository
 
-The folder [`tests/`](https://github.com/Tag-E/quda_laph/tree/HEAD/tests) holds three Python files that need only the
+The folder [`tests/`](https://github.com/Tag-E/quda_laph/tree/HEAD/tests) holds four Python files that need only the
 standard library:
 
 | File | Checks |
 | --- | --- |
 | `tests/test_layout.py` | `source/` holds only the tier folders; every file sits in one, with a unique name; every local include names its folder and an existing file; no include points to a higher tier; `source/CMakeLists.txt` lists every `.cc` file |
 | `tests/test_wiki.py` | every page is in the sidebar and has no title line; every module has its page and the page of its tier lists it; links to pages, sections and files resolve, with full addresses; paths named in the text exist; references to wiki pages in the code exist; formulas are written so that GitHub renders them |
+| `tests/test_input_template.py` | the template of the input file, [`examples/input_template.xml`](https://github.com/Tag-E/quda_laph/blob/HEAD/examples/input_template.xml), is XML that quda_laph accepts; its tasks are registered, every tag it names (also in its comments) is named by a string of the sources, and every path in it is a placeholder `/path/to/...` |
 | `tests/test_cmake.py` | the configure step of `source/CMakeLists.txt`, run against a stand-in for QUDA's CMake package: the compile flags and the link command, the defaults, the automatic choices and the error messages of [Building](https://github.com/Tag-E/quda_laph/wiki/Building#the-cmake-options); and the lines of the file that distillation_workspace reads ([below](#changes-that-concern-distillation_workspace)) |
 
 `tests/test_cmake.py` needs CMake, a C and a C++ compiler, and `make`; it never compiles quda_laph. A computer without

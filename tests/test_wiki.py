@@ -86,7 +86,7 @@ ANY_REPO_FILE_LINK = re.compile(re.escape(REPO_URL) + r"/(?:blob|tree)/([^/#]+)"
 # Top-level folders and files of the repository. An inline-code word that starts with one of them, e.g.
 # `source/tier3_io/io_map.h` or `tests/test_layout.py`, is a path relative to the root and must exist.
 PATH_PREFIXES = (
-    "source/", "wiki/", "tests/", "aux/", ".github/", "README.md", "LICENSE", "CLAUDE.md", ".gitignore",
+    "source/", "wiki/", "tests/", "examples/", ".github/", "README.md", "LICENSE", "CLAUDE.md", ".gitignore",
     "requirements-dev.txt",
 )  # fmt: skip
 

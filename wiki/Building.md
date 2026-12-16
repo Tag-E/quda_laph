@@ -259,8 +259,9 @@ cd distillation_workspace
 `aux`, `build_quda.rb` and `build_quda_laph.rb`. They recognised upstream's machines by their host names, held their
 folders and modules, and wrote the CMake commands: for QUDA its flags, which distillation_workspace's `build-quda.sh`
 took over, and for quda_laph the options `ARCH`, `HOSTCBLAS`, `CBLAS_LIB`, `CBLAS_INC`, `QUDA_DIR` and
-`GPUTOOLKIT_DIR`, all of which had to be given. This fork never used them, and removed them in December 2026. They
-can still be read from the history, e.g. `git show e74c74b:aux/build_quda_laph.rb`.
+`GPUTOOLKIT_DIR`, all of which had to be given. This fork never used them, and removed them in December 2026, then
+the rest of the folder (an older copy of upstream's README and its sample inputs). They can still be read from the
+history, e.g. `git show e74c74b:aux/build_quda_laph.rb`.
 
 **This fork's changes of `source/CMakeLists.txt`:**
 

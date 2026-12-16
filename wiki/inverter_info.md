@@ -103,9 +103,10 @@ repeated. The two boxed banners of the files explain the method, the set-up and 
 </InverterInfo>
 ```
 
-(shortened from upstream's example `aux/input_perambulators_E250.xml`, for a $`{96^3 \times 192}`$ lattice). All the
-tags but
-`<Name>` are optional, read as above with the QL functions; `<MGPreconditioner>` is a child of `<InverterInfo>`, and
+(shortened from upstream's sample input
+[`aux/input_perambulators_E250.xml`](https://github.com/cosmon-collaboration/quda_laph/blob/e74c74b/aux/input_perambulators_E250.xml),
+for a $`{96^3 \times 192}`$ lattice). All the tags but `<Name>` are optional, read as above with the QL functions;
+`<MGPreconditioner>` is a child of `<InverterInfo>`, and
 the `<LevelN>` blocks are children of `<MGPreconditioner>`, numbered from 0, the finest.
 
 | Tag | Default | Meaning |

@@ -17,6 +17,9 @@ The code of the tasks is described on the pages of [tier 6](https://github.com/T
 the computations on those of [tier 5](https://github.com/Tag-E/quda_laph/wiki/Tier-5-Physics-handlers). The examples of
 this page were run, with smaller extents and file paths of a test folder, through the program built on a computer
 without GPU, with QUDA replaced by stand-ins ([Tier 6](https://github.com/Tag-E/quda_laph/wiki/Tier-6-Tasks-and-main-driver#origin)).
+The four tasks that compute are also in one file, a template of a whole job to copy and fill in:
+[`examples/input_template.xml`](https://github.com/Tag-E/quda_laph/blob/HEAD/examples/input_template.xml)
+([Running](https://github.com/Tag-E/quda_laph/wiki/Running#the-input-file)).
 
 ## How the tasks read their input
 
@@ -616,8 +619,9 @@ The perambulator tasks are `LAPH_QUARK_PERAMBULATORS`, `LAPH_GENER_PERAMBULATORS
 `LAPH_MERGE_PERAMBULATORS`. The blocks `<LaphNoiseInfo>` and `<LaphDilutionScheme>` of stochastic LapH have classes
 ([laph_noise_info](https://github.com/Tag-E/quda_laph/wiki/laph_noise_info),
 [dilution_scheme_info](https://github.com/Tag-E/quda_laph/wiki/dilution_scheme_info)) but no task reads them, and the
-task `LAPH_QUARK_LINE_ENDS` of the sample input `aux/input_quark_sinks_A653.xml` no longer exists
-([tasks](https://github.com/Tag-E/quda_laph/wiki/tasks#notes)).
+task `LAPH_QUARK_LINE_ENDS` of upstream's sample input
+[`aux/input_quark_sinks_A653.xml`](https://github.com/cosmon-collaboration/quda_laph/blob/e74c74b/aux/input_quark_sinks_A653.xml)
+no longer exists ([tasks](https://github.com/Tag-E/quda_laph/wiki/tasks#notes)).
 
 Two rules hold for the blocks of tier 4: a required tag that is missing or given twice stops the run with
 `seek unique of tag X failed: none or plural`, while an optional tag given twice is in most cases ignored without a

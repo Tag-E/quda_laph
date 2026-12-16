@@ -26,6 +26,12 @@
 > [Building](https://github.com/Tag-E/quda_laph/wiki/Building). The Ruby build scripts that the original README
 > mentions below were removed: `source/CMakeLists.txt` now finds by itself most of what they set.
 >
+> A template of the input file is [`examples/input_template.xml`](examples/input_template.xml), and every task is
+> described, with its tags and an example, on the wiki page
+> [Tasks and input XML](https://github.com/Tag-E/quda_laph/wiki/Tasks-and-input-XML). They replace the sample input
+> files that the original README mentions: upstream's folder `aux`, which held them (written for upstream's own
+> machines) and an older copy of the README below, was removed from this fork.
+>
 > The original README follows.
 
 Lattice QCD computations with stochastic Laph and distillation using the QUDA library.

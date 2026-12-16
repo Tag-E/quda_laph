@@ -5,6 +5,8 @@
 #     the source list of source/CMakeLists.txt);
 #   - tests/test_wiki.py: the pages of wiki/ and the other Markdown files (links, sections, paths, sidebar,
 #     formulas, and a page for every source file);
+#   - tests/test_input_template.py: the input template examples/input_template.xml (XML that quda_laph accepts,
+#     registered tasks, tags named by the sources, placeholder paths only);
 #   - tests/test_cmake.py: the CMake build (source/CMakeLists.txt configured against a stand-in QUDA package). It
 #     uses the CMake, make and gcc that GitHub's ubuntu-24.04 image already has. On a development machine without
 #     CMake it is skipped; here QUDA_LAPH_REQUIRE_CMAKE=1 turns a missing CMake into a failure instead.

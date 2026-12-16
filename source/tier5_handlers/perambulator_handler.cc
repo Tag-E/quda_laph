@@ -359,7 +359,7 @@ static void check_srcev_index_range(int& sevmin, int& sevmax, int nEigs, const s
  * <Task> contains <TestingMode>true</TestingMode>.
  *
  * Without testing mode the tags are still ACCEPTED when they select exactly the full default
- * set: older production inputs (e.g. aux/input_perambulators_E250.xml, which writes
+ * set: older production inputs (e.g. upstream's aux/input_perambulators_E250.xml, which writes
  * SourceLaphEigvecIndexMin=0 and SourceLaphEigvecIndexMax=nev-1) keep working unchanged.
  * A real subset is an ERROR: computing less than the full set without asking for it would
  * silently produce incomplete output files.

@@ -106,8 +106,9 @@ When A to C are done, update:
   [`source/tier6_tasks/tasks.h`](https://github.com/Tag-E/quda_laph/blob/HEAD/source/tier6_tasks/tasks.h);
 - the banners of `task_smear_quark_field.cc` and `task_quark_perambulators.cc` (the stub);
 - the class comment and the comment of `computeLaphEigenvectors` in `quark_smearing_handler.h` and `.cc`;
-- the sample inputs of [`aux/`](https://github.com/Tag-E/quda_laph/tree/HEAD/aux): there the stub is commented out or
-  absent; add an example of reuse;
+- the template [`examples/input_template.xml`](https://github.com/Tag-E/quda_laph/blob/HEAD/examples/input_template.xml):
+  its comments on `<SmearedQuarkFileStub>` (B removes the warning about the configuration) and on
+  `<SmearedGaugeFileName>`, and the first task, which C makes unnecessary;
 - the pages [quark_smearing_handler](https://github.com/Tag-E/quda_laph/wiki/quark_smearing_handler),
   [task_smear_quark_field](https://github.com/Tag-E/quda_laph/wiki/task_smear_quark_field) and
   [Tasks and input XML](https://github.com/Tag-E/quda_laph/wiki/Tasks-and-input-XML#sequences-of-tasks).
