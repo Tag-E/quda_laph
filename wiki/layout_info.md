@@ -85,7 +85,7 @@ Where each order is used:
 | Data | Order |
 | --- | --- |
 | lattice fields in the memory of the host ([latt_field](https://github.com/Tag-E/quda_laph/wiki/latt_field)) | even-odd, per rank. It is the site order of `QUDA_DIRAC_ORDER` and `QUDA_QDP_GAUGE_ORDER`, the orders in which the Info classes of tier 4 tell QUDA to expect the host fields, so the fields are handed to QUDA without reordering. |
-| lattice fields in the files of quda_laph ([io_fm_handler](https://github.com/Tag-E/quda_laph/wiki/io_fm_handler)) | lexicographic, on the global lattice: the I/O converts with `evenodd_to_lexico` before writing and `lexico_to_evenodd` after reading. |
+| lattice fields in the files of quda_laph ([hdf5_handler](https://github.com/Tag-E/quda_laph/wiki/hdf5_handler)) | lexicographic, on the global lattice: the I/O converts with `evenodd_to_lexico` before writing and `lexico_to_evenodd` after reading. |
 | the loops of the code over sites | usually lexicographic in the local coordinates, with the even-odd position computed by the formula above. |
 
 ### The grid of ranks
@@ -204,12 +204,13 @@ initCommsGridQuda(LayoutInfo::Ndim,npartitions.data(),commfunc,commfuncdata);
 LayoutInfo::init(xml_layoutinfo,npartitions,echo);
 ```
 
-The lattice I/O, [`source/tier3_io/io_fm_handler.cc`](https://github.com/Tag-E/quda_laph/blob/HEAD/source/tier3_io/io_fm_handler.cc),
-converts a field to the lexicographic order of the files before writing it:
+The lattice I/O, [`source/tier3_io/hdf5_handler.cc`](https://github.com/Tag-E/quda_laph/blob/HEAD/source/tier3_io/hdf5_handler.cc),
+converts a field to the lexicographic order of its sublattice before writing it as one block of the file:
 
 ```cpp
-vector<char> lexbuf(LayoutInfo::getRankLatticeNumSites()*dinfo.getBytesPerSite());
-LayoutInfo::evenodd_to_lexico(lexbuf.data(),output,dinfo.getBytesPerSite());
+vector<char> lex(size_t(LayoutInfo::getRankLatticeNumSites())*bps);
+LayoutInfo::evenodd_to_lexico(lex.data(),field.getDataConstPtr(),int(bps));
+transfer(true,path,kind,&block,0,0,lex.data());
 ```
 
 The momentum phases of the generalized perambulators,

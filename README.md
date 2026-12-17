@@ -9,6 +9,9 @@
 >   current, with the contraction on the CPU or on the GPU (CMake option `GENPERAMB_CONTRACT=HOST|CUBLAS`);
 > - the LapH eigenvalues saved to a file (`<LaphEigenvaluesFileName>` of `SMEAR_QUARK_FIELD`);
 > - the exponential clover term in `QuarkActionInfo`, and a few smaller changes (see the commit history);
+> - all output in HDF5 files, written in parallel, with the layout of distillation_workspace's former conversion of
+>   upstream's binary files (which are no longer written), see the wiki page
+>   [Output files](https://github.com/Tag-E/quda_laph/wiki/Output-files);
 > - Doxygen docstrings and comments throughout the sources;
 > - the sources sorted into one folder per tier, from `source/tier1_infrastructure/` to `source/tier6_tasks/` (a
 >   file includes only headers of its own tier or a lower one), and a [wiki](https://github.com/Tag-E/quda_laph/wiki)
@@ -18,7 +21,7 @@
 > validation is ongoing. This fork is not endorsed by the authors of quda_laph. Their code, its history and its
 > license (BSD 3-Clause, see [LICENSE](LICENSE)) are kept as they are, and the additions are distributed under the
 > same license. If you use quda_laph, please cite and acknowledge it as its authors ask. The jobs of this fork can be
-> generated, submitted and converted to HDF5 on JURECA with
+> generated and submitted on JURECA with
 > [distillation_workspace](https://github.com/Tag-E/distillation_workspace).
 >
 > How to build quda_laph, with distillation_workspace or with CMake alone
@@ -83,10 +86,9 @@ Remarks:
 
 - A HostGlobal singleton is available for persistent memory between different tasks.
 
-- An IOMap is used for input/output.  When specifying a path+filename, three different behaviors can occur:
-
-      <FileName>/path/filename</FileName>             --  read/write to file using fstreams(serial) MPI-IO (parallel)
-      <FileName>/path/filename[grouppath]</FileName>  --  read/write to an HDF5 file/group (Not yet supported)
+- (This fork) All output files are HDF5 files, written and read by all MPI ranks through parallel HDF5; their
+  layout is described on the wiki page Output-files (https://github.com/Tag-E/quda_laph/wiki/Output-files).
+  Upstream's binary IOMap files are no longer written.
 
 - Tasks currently available are 
       - smearing the gauge field

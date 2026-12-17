@@ -186,8 +186,7 @@ std::string header=h.getStringAttribute("/","header_xml");
 ## Origin
 
 - **Written for this fork**, December 2026, when quda_laph started to write its output in HDF5 instead of its own
-  binary format ([io_fm_handler](https://github.com/Tag-E/quda_laph/wiki/io_fm_handler) and
-  [io_map](https://github.com/Tag-E/quda_laph/wiki/io_map)). The HDF5 writers of upstream's `sparse_grid` branch
+  binary format (the modules io_fm_handler and io_map, removed with the change to HDF5). The HDF5 writers of upstream's `sparse_grid` branch
   (`gauge_field_hdf5.cc` and `perambulator_hdf5.cc`, John Bulava, November 2026, commits
   [4d28eab](https://github.com/cosmon-collaboration/quda_laph/commit/4d28eab) and
   [53c9845](https://github.com/cosmon-collaboration/quda_laph/commit/53c9845)) showed the way for the error checks,

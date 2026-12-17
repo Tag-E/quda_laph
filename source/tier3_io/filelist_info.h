@@ -36,19 +36,18 @@ namespace LaphEnv {
 // ****************************************************************
 
 
-/** @brief Describes a numbered list of files sharing a common filename stub.
+/** @brief The stub and the mode of the output files of a perambulator task.
  *
- *  Filenames take the form @c stub.N for integer @c N in
- *  [@c MinFileNumber, @c MaxFileNumber].  An optional overwrite flag
- *  is passed on to the data handlers (data_io_handler.h): it allows the
- *  records already in the files to be overwritten (overwrite mode) or
- *  forbids it (protect mode, the default).  Files are never erased.  Configuration is
- *  parsed from a @c \<FileListInfo\> XML block; the class can also be
- *  constructed directly from its constituent parameters.
+ *  The perambulator handlers write one HDF5 file per source time (or per pair of
+ *  source and sink time), named by LaphH5Layout::fileName from the stub.  The
+ *  overwrite flag allows the records already in the files to be computed and
+ *  written again (overwrite mode) or forbids it (protect mode, the default).
+ *  Configuration is parsed from a @c \<FileListInfo\> XML block; the class can
+ *  also be constructed directly from its constituent parameters.
  *
- *  The HDF5 perambulator files (PerambulatorHandler) use only the stub and the
- *  mode: one file per source time, named by LaphH5Layout::fileName(stub, t);
- *  the suffix range is ignored (isSuffixRangeGiven() lets the handler say so).
+ *  The suffix range (@c MinFileNumber, @c MaxFileNumber) numbered the earlier
+ *  binary files @c stub.N: it is still read and stored, and ignored
+ *  (isSuffixRangeGiven() lets the handlers say so).
  */
 class FileListInfo
 {
@@ -106,12 +105,6 @@ class FileListInfo
    bool operator==(const FileListInfo& rhs) const;
 
 
-
-   //get file name as stub.suffix
-   std::string getFileName(int suffix) const;
-
-   //get lowest suffix not yet used
-   int getFirstAvailableSuffix(bool global_mode=true) const;
 
    //output file list info to xml file
    void output(XMLHandler& xmlout) const;

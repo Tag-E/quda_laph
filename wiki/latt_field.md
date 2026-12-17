@@ -48,9 +48,9 @@ and it is the layout QUDA expects for host fields passed with `QUDA_DIRAC_ORDER`
 and, one `LattField` per direction, with `QUDA_QDP_GAUGE_ORDER` ("even-odd, spacetime, row-column color"), the
 orders that the Info classes of tier 4 give QUDA. A pointer to the data can therefore be handed to QUDA as it is.
 
-In files, [io_fm_handler](https://github.com/Tag-E/quda_laph/wiki/io_fm_handler) writes a field in the
-lexicographic order of the global lattice, preceded by the number of dimensions, the four extents and the bytes per
-site ([Output files](https://github.com/Tag-E/quda_laph/wiki/Output-files#earlier-binary-files) says where the format is described).
+In files, [hdf5_handler](https://github.com/Tag-E/quda_laph/wiki/hdf5_handler) writes a field in the
+lexicographic order of the global lattice, each rank its sublattice as one block of the dataset
+([Output files](https://github.com/Tag-E/quda_laph/wiki/Output-files#hdf5-files)).
 
 ### Memory needed
 
@@ -102,7 +102,7 @@ They are slow and meant for checks.
 
 ### For the readers and QUDA
 
-These members are private, for the friend classes `IOFMHandler`, `GaugeCERNConfigReader`, `GaugeSCIDACConfigReader`,
+These members are private, for the friend classes `HDF5Handler`, `GaugeCERNConfigReader`, `GaugeSCIDACConfigReader`,
 `QudaInfo`, `GaugeConfigurationHandler` and `GluonSmearingHandler` (which removes the fermion sign from the smeared
 temporal links: [gluon_smearing_handler](https://github.com/Tag-E/quda_laph/wiki/gluon_smearing_handler#computing-the-smeared-field)). Compiled with the macro `TESTING`, which the build never defines, they
 become public, for tests.

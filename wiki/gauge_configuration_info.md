@@ -160,9 +160,8 @@ in
     return false;}
 ```
 
-If the header does not match, the data handler of tier 3 stops the run with
-`... does not match info in current Handler ... execution aborted ...`
-([data_io_handler](https://github.com/Tag-E/quda_laph/wiki/data_io_handler)). The headers
+If the header does not match, the handler refuses the file (the smeared field is not read, an eigenvector file
+stops the run). The headers
 of the perambulators and of the generalized perambulators are compared in the same way
 ([perambulator_handler](https://github.com/Tag-E/quda_laph/wiki/perambulator_handler)), and that of the LapH
 eigenvalues with `operator==`. The class is also the key under which

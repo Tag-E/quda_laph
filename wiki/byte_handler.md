@@ -23,10 +23,9 @@ values can therefore be reproduced with any CRC-32 tool, for example Python's `z
 
 Two parts of the code use it:
 
-- [io_fm_handler](https://github.com/Tag-E/quda_laph/wiki/io_fm_handler) (tier 3), under every binary file of
-  quda_laph ([io_map](https://github.com/Tag-E/quda_laph/wiki/io_map)): one `ByteHandler`, shared by all the files,
-  computes the checksums of the data read and written and converts the byte order when a file's order differs from
-  the machine's;
+- until December 2026, the binary files of quda_laph (removed with the change to HDF5,
+  [Output files](https://github.com/Tag-E/quda_laph/wiki/Output-files#earlier-binary-files)), for their checksums and
+  byte order;
 - [read_gauge_field](https://github.com/Tag-E/quda_laph/wiki/read_gauge_field) (tier 5): the readers of gauge
   configurations convert CERN files (little-endian) and SciDAC files (big-endian) to the order of the machine.
 
@@ -56,18 +55,15 @@ The CRC-32 of the nine characters `123456789` is `0xCBF43926`, the usual test va
 
 ## Usage
 
-From [`source/tier3_io/io_fm_handler.cc`](https://github.com/Tag-E/quda_laph/blob/HEAD/source/tier3_io/io_fm_handler.cc),
-which reads `nelements` numbers of `elementbytes` bytes each into `input`:
+From [`source/tier5_handlers/read_gauge_field.cc`](https://github.com/Tag-E/quda_laph/blob/HEAD/source/tier5_handlers/read_gauge_field.cc),
+the reader of CERN configurations (little-endian files), which converts the doubles it read on a big-endian machine:
 
 ```cpp
-readCommon(input, elementbytes*nelements);                // the bytes as they are in the file
-if (checksum_on) checksum = m_bytehandler.get_checksum(checksum, input, elementbytes*nelements);
-if (endian_convert) m_bytehandler.byte_swap(input, elementbytes, nelements);
+fin.read(reinterpret_cast<char *>(buffer.data()),dbsize*nelem);
+...
+if (endian_convert){
+   BH.byte_swap(reinterpret_cast<char *>(buffer.data()), dbsize, nelem);}
 ```
-
-The checksum is computed on the bytes as they are in the file, before any conversion. For a lattice field spread over
-the MPI ranks it follows the order of the lattice sites: each rank continues the checksum handed over by the previous
-one (see `commSendRecv` on the page [utils](https://github.com/Tag-E/quda_laph/wiki/utils)).
 
 ## Notes
 
@@ -77,9 +73,8 @@ one (see `commSendRecv` on the page [utils](https://github.com/Tag-E/quda_laph/w
   holds for `std::complex<float>` (4 and 8 bytes). quda_laph swaps its own complex data as whole words, the same way
   when writing and when reading, so its files stay consistent with themselves. A file of complex numbers written
   by quda_laph in the non-native order would however show exchanged parts to another program. In practice the
-  question does not arise: the data handlers of tier 3 ([data_io_handler](https://github.com/Tag-E/quda_laph/wiki/data_io_handler))
-  write their files in little-endian order, and quda_laph runs on little-endian machines (x86-64, ARM), so no swap
-  happens.
+  question did not arise: the binary files were written in little-endian order, and quda_laph runs on little-endian
+  machines (x86-64, ARM), so no swap happened.
 - **The numbers 1 and 2 of the header comment.** The boxed comment of the header lists `1 = little-endian` and
   `2 = big-endian`, codes that come from a comment of the QDP++ byte-order routine (see [Origin](#origin)). No
   function of this class returns them.

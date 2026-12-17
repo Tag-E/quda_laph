@@ -43,9 +43,9 @@ Info objects   GaugeConfigurationInfo, GluonSmearingInfo, QuarkSmearingInfo, Lap
   header of each file they write ([Output files](https://github.com/Tag-E/quda_laph/wiki/Output-files#headers)), and
   the tasks print it in the log.
 - **Comparison.** When a handler opens an existing file, it builds the Info objects again from the header and compares
-  them with its own; if they do not match, the data handlers of tier 3 stop the run
-  ([data_io_handler](https://github.com/Tag-E/quda_laph/wiki/data_io_handler)). The eigenvalue file of this fork is
-  checked separately, with `operator==`. [host_global](https://github.com/Tag-E/quda_laph/wiki/host_global) keeps the
+  them with its own (from the attribute `header_xml`); if they do not match, the handler refuses the file
+  ([Output files](https://github.com/Tag-E/quda_laph/wiki/Output-files#headers)). The eigenvalue file of this fork is
+  checked with `operator==`. [host_global](https://github.com/Tag-E/quda_laph/wiki/host_global) keeps the
   gauge field, the smeared field and the LapH eigenvectors in memory under their Info objects, and gives them to a
   later task whose objects compare equal.
 - **QUDA.** The `setQuda...` members fill the fields of QUDA's parameter structures that depend on the input; the

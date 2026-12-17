@@ -4,10 +4,8 @@
 > comments to it, and a flag for the HDF5 perambulator files ([details](#origin)).
 
 The class `FileListInfo` describes a numbered list of files, `stub.min` to `stub.max`, and whether the records
-already in them may be overwritten. It is read from the tag `<FileListInfo>` of a task, and the multi-file
-[data handlers](https://github.com/Tag-E/quda_laph/wiki/data_io_handler) take from it the files they read and
-write: the generalized perambulators are written into such lists. The perambulators use only its stub and its mode:
-their HDF5 files are named after the stub, one per source time
+already in them may be overwritten. It is read from the tag `<FileListInfo>` of a task. The perambulator handlers
+use only its stub and its mode: their HDF5 files are named after the stub, one per source time or pair of times
 ([Output files](https://github.com/Tag-E/quda_laph/wiki/Output-files#the-files)), and `<MinFileNumber>` and
 `<MaxFileNumber>` are ignored for them, with a notice in the log.
 
@@ -31,10 +29,9 @@ their HDF5 files are named after the stub, one per source time
 | `<MaxFileNumber>` | the highest number, at least the lowest | 0 |
 | `<FileMode>` | `overwrite` allows the records already in the files to be overwritten; any other text means *protect* | protect |
 
-The files are `stub.min`, `stub.min+1`, ..., `stub.max`: the stub, a dot and the number. The data handlers read
-those of them that exist, and create the new files they need with the lowest free numbers
-([data_io_handler](https://github.com/Tag-E/quda_laph/wiki/data_io_handler#file-keys-and-suffixes)). The number of a
-file says nothing about its content: the content is written in its header.
+The numbers named the earlier binary files `stub.min`, ..., `stub.max`
+([Output files](https://github.com/Tag-E/quda_laph/wiki/Output-files#earlier-binary-files)); they are still read,
+and ignored.
 
 ### How many files
 
@@ -46,10 +43,7 @@ range holds a single file, `stub.0`.
 
 ### Overwrite mode
 
-The mode is passed on to the data handlers. In protect mode, a record that is already in a file cannot be written
-again; in overwrite mode it can, provided the new data are not larger
-([io_map](https://github.com/Tag-E/quda_laph/wiki/io_map#overwriting-a-record)). The perambulator handlers also
-use it to decide what to compute: in protect mode they skip what is already on file, so that an interrupted run
+The perambulator handlers use the mode to decide what to compute and write: in protect mode they skip what is already on file, so that an interrupted run
 can be started again with the same input; in overwrite mode they compute everything again. Files are never
 erased.
 

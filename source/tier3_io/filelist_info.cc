@@ -100,25 +100,6 @@ FileListInfo& FileListInfo::operator=(const FileListInfo& fin)
 }
 
 
-//get file name as stub.suffix
-std::string FileListInfo::getFileName(int suffix) const
-{
- stringstream fs;
- fs << m_file_stub << "." << suffix;
- return fs.str();
-}
-
-//get lowest suffix not yet used
-int FileListInfo::getFirstAvailableSuffix(bool global_mode) const
-{
- for (int suffix=m_min_file_number;suffix<=m_max_file_number;suffix++){
-    string filename=getFileName(suffix);
-    if (!fileExists(filename)) return suffix;}
- printLaph("no suffix numbers are available for writing\n ... increase maxFilenumber");
- throw(std::invalid_argument("error"));
-}
-
-
 bool FileListInfo::operator==(const FileListInfo& in) const
 {
  return  ((m_file_stub==in.m_file_stub)           

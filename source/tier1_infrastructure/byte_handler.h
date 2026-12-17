@@ -19,9 +19,8 @@ namespace LaphEnv {
 /**
  * @brief Utilities for endian byte-swapping and CRC-32 checksum computation.
  *
- * Used by IOFMHandler (tier 3), for the checksums and the byte-order conversion of every
- * IOMap file, and by the gauge-configuration readers (tier 5), whose CERN files are
- * little-endian and SciDAC files big-endian.  No member returns the codes 1 and 2 of the
+ * Used by the gauge-configuration readers (tier 5), whose CERN files are little-endian and
+ * SciDAC files big-endian (it served the binary IOMap files too, which quda_laph no longer writes).  No member returns the codes 1 and 2 of the
  * banner above: they come from a comment of QDP++, where these routines come from
  * (qdp_byteorder.cc and qdp_crc32.cc; the CRC-32 itself is zlib's).
  *

@@ -193,7 +193,6 @@ class Array {
    const T* dp(uint k) const { return &(m_store[k]); }
 
    //IO class handler
-   friend class IOFMHandler;
    
 };
 

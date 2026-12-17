@@ -82,8 +82,8 @@ without the task number. Either way the program ends at once, on all ranks, with
 it in its own way, and a QUDA built with `HOST_DEBUG` raises `SIGABRT` first): `errorLaph` prints
 its message on every rank that calls it, then `laph_abort` frees the fields on the GPU and calls QUDA's `errorQuda`,
 which ends the program (`MPI_Abort` in a parallel build, `exit` in a serial one;
-[laph_stdio](https://github.com/Tag-E/quda_laph/wiki/laph_stdio)). An exception of another type (the file layer throws
-`std::string`s, [io_map](https://github.com/Tag-E/quda_laph/wiki/io_map)) is not caught and ends the process through
+[laph_stdio](https://github.com/Tag-E/quda_laph/wiki/laph_stdio)). An exception of another type (the binary file layer, removed with the change to HDF5, threw
+`std::string`s) is not caught and ends the process through
 `std::terminate` (the message `terminate called after throwing an instance of ...` and the signal `SIGABRT`). A
 `catch(...)` for them is in the code, commented out. The following tasks never run.
 

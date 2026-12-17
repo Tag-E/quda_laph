@@ -24,6 +24,8 @@ The fork adds to upstream:
   momenta of the current; the contraction runs on the host or with cuBLAS (CMake option
   `GENPERAMB_CONTRACT=HOST|CUBLAS`);
 - the LapH eigenvalues written to a file (`<LaphEigenvaluesFileName>`);
+- all output in HDF5 (the layout of distillation_workspace's former conversion), written in parallel; upstream's
+  binary IOMap modules removed;
 - the exponential clover term;
 - Doxygen docstrings and comments throughout;
 - the tier layout and the wiki.
@@ -65,7 +67,7 @@ tiers, never of a higher one.**
 | --- | --- | --- |
 | 1 | `source/tier1_infrastructure/` | laph_stdio, verbosity_info, stop_watch, byte_handler, utils, xml_handler |
 | 2 | `source/tier2_containers/` | array, layout_info, latt_field, momenta, dir_path, multi_compare |
-| 3 | `source/tier3_io/` | io_fm_handler, io_map, data_io_handler, filelist_info, hdf5_handler, laph_h5_layout, perambulator_h5_file |
+| 3 | `source/tier3_io/` | filelist_info, hdf5_handler, laph_h5_layout, perambulator_h5_file |
 | 4 | `source/tier4_info/` | the Info classes: gauge configuration, smearing, eigenvectors, noise, quark action, dilution, inverter, QUDA |
 | 5 | `source/tier5_handlers/` | the handlers: gauge field, smearing, noise, dilution, field_ops, perambulator_handler, gen_perambulator_kernels/gpu, host_global |
 | 6 | `source/tier6_tasks/` | tasks.h, the task_*.cc files, quda_laph.cc (main) |
@@ -102,7 +104,7 @@ wiki. Many pages are still stubs: until a page is written, the Doxygen comments 
 | command line, MPI layout, input file structure | `wiki/Running.md` |
 | the method (LapH, perambulators, stochastic LapH, generalized perambulators) | `wiki/Distillation-and-LapH.md` |
 | each task and its XML tags and defaults | `wiki/Tasks-and-input-XML.md` |
-| file formats (IOMap, file IDs, headers, keys) | `wiki/Output-files.md` |
+| file formats (the HDF5 files, their datasets, attributes and headers) | `wiki/Output-files.md` |
 | conventions, checks, porting from upstream | `wiki/Development.md` |
 | improvements proposed but not implemented | `wiki/Proposed-improvements.md` |
 | one tier | `wiki/Tier-<N>-<Name>.md`, e.g. `wiki/Tier-5-Physics-handlers.md` |

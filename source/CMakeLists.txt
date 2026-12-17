@@ -365,7 +365,6 @@ target_sources(quda_laph PRIVATE
     tier5_handlers/gen_perambulator_gpu.cc
     tier5_handlers/gluon_smearing_handler.cc
     tier4_info/inverter_info.cc
-    tier3_io/io_fm_handler.cc
     tier4_info/laph_eigen_info.cc
     tier5_handlers/laph_noise.cc
     tier4_info/laph_noise_info.cc

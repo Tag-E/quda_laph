@@ -17,7 +17,7 @@ Conventions checked here (they are also described on the wiki's Home page, "Abou
   - the file name is the page name: wiki/Output-files.md is the page "Output files". Home.md is the start page, and
     _Sidebar.md and _Footer.md are shown next to and under every page. A page has no "# Title" line, since the wiki
     shows the page name as the title;
-  - every module of source/ (a header and its .cc file, if any) has a page named after it, e.g. wiki/io_map.md, which
+  - every module of source/ (a header and its .cc file, if any) has a page named after it, e.g. wiki/hdf5_handler.md, which
     links to its files and to the page of its tier; the page of the tier lists it. The six tier pages are named
     Tier-<N>-<Name>.md;
   - links to wiki pages are full addresses, https://github.com/Tag-E/quda_laph/wiki/Page-Name#section (GitHub
@@ -84,7 +84,7 @@ README_LINK = re.compile(re.escape(REPO_URL) + r"/?(?:#([\w\-]+))?")
 ANY_REPO_FILE_LINK = re.compile(re.escape(REPO_URL) + r"/(?:blob|tree)/([^/#]+)")
 
 # Top-level folders and files of the repository. An inline-code word that starts with one of them, e.g.
-# `source/tier3_io/io_map.h` or `tests/test_layout.py`, is a path relative to the root and must exist.
+# `source/tier3_io/hdf5_handler.h` or `tests/test_layout.py`, is a path relative to the root and must exist.
 PATH_PREFIXES = (
     "source/", "wiki/", "tests/", "examples/", ".github/", "README.md", "LICENSE", "CLAUDE.md", ".gitignore",
     "requirements-dev.txt",
@@ -317,7 +317,7 @@ class SourcePagesTest(unittest.TestCase):
                 self.assertTrue(f"{WIKI_URL}/{module}" in _link_targets(PAGES[page]), f"wiki/{page}.md: list {module}")
 
     def test_no_page_of_a_missing_module(self):
-        """A page with a module's name (lower case, e.g. wiki/io_map.md) belongs to a module that exists.
+        """A page with a module's name (lower case, e.g. wiki/hdf5_handler.md) belongs to a module that exists.
 
         When a file is renamed or removed, its page must be renamed or removed too.
         """
@@ -498,7 +498,7 @@ def _tracked_files() -> list:
 
 
 def _path_words(span: str) -> list:
-    """The words of an inline code span that are paths of the repository, e.g. `source/tier3_io/io_map.h`.
+    """The words of an inline code span that are paths of the repository, e.g. `source/tier3_io/hdf5_handler.h`.
 
     A word counts if it starts with one of PATH_PREFIXES. Trailing punctuation is dropped, and words with a
     placeholder (<name>, {cfg}, *, …) are skipped.

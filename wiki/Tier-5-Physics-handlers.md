@@ -33,7 +33,7 @@ Each module (a header and its implementation, if it has one) has a page of its o
 The handlers do the work of the tasks of [tier 6](https://github.com/Tag-E/quda_laph/wiki/Tier-6-Tasks-and-main-driver):
 each is built from the [Info classes](https://github.com/Tag-E/quda_laph/wiki/Tier-4-Physics-metadata) of a task, calls
 QUDA for the computations on the GPU, and reads and writes its results through the
-[data handlers](https://github.com/Tag-E/quda_laph/wiki/data_io_handler) of tier 3.
+HDF5 modules of [tier 3](https://github.com/Tag-E/quda_laph/wiki/Tier-3-IO-infrastructure).
 
 ```text
 gauge file --read_gauge_field--> GaugeConfigurationHandler --> HostGlobal: gauge field --> GPU (loadGaugeQuda)
@@ -120,8 +120,7 @@ gauge configurations use MPI-IO, each rank reading its part.
 ### Errors
 
 The handlers stop the run with `errorLaph` (which frees the GPU and aborts on all ranks), or throw exceptions that the
-main program reports as `Error on Task N: ...`. Some exceptions of the file layer are `std::string`s that nothing
-catches, which end the program ([io_map](https://github.com/Tag-E/quda_laph/wiki/io_map)). A failed solve does not
+main program reports as `Error on Task N: ...`. A failed solve does not
 stop a perambulator task: its records stay missing, and the next run computes them; a failed solve of the sink leg of
 the generalized perambulators does stop it.
 

@@ -227,7 +227,6 @@ class LattField
 
    // Friend classes //
 
-   friend class IOFMHandler;
    
    friend class GaugeCERNConfigReader;
    
@@ -239,7 +238,7 @@ class LattField
 
    friend class GluonSmearingHandler;   // removes the fermion sign from the smeared temporal links (upstream 44aa7be)
 
-   friend class HDF5Handler;   // reads a field in the precision of its HDF5 file, then converts it (as IOFMHandler)
+   friend class HDF5Handler;   // reads a field in the precision of its HDF5 file, then converts it
 
 };
 

@@ -80,11 +80,9 @@ The range checks are compiled only if the macro `SAFETY_FLAG` is defined before 
 
 ### In files
 
-The class names `IOFMHandler` of [io_fm_handler](https://github.com/Tag-E/quda_laph/wiki/io_fm_handler) as a
-friend, which can write an `Array` and read it back: the number of indices, then the extents and the elements, each
-as a vector preceded by its length
-([io_fm_handler](https://github.com/Tag-E/quda_laph/wiki/io_fm_handler#what-can-be-written)). No file of quda_laph
-contains one: the records of the perambulator files, for example, are `std::vector`s.
+The class named `IOFMHandler`, the writer of the earlier binary files, as a friend, which could write an `Array` and
+read it back; that module was removed with the change to HDF5, and so was the `friend` line. No file of quda_laph
+contained one.
 
 ## Usage
 

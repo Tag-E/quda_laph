@@ -135,9 +135,9 @@ h_filename = tidyNameOfFile(smearedFieldFileName);      // "" means: no file
 if ((!h_filename.empty()) && (fileExists(h_filename))){ ... }
 ```
 
-The checksum of a lattice field in [`source/tier3_io/io_fm_handler.cc`](https://github.com/Tag-E/quda_laph/blob/HEAD/source/tier3_io/io_fm_handler.cc)
-is handed from rank to rank in the order of the sites; every rank runs the loop, so every rank calls
-`commSendRecv`:
+`commSendRecv` was used by the binary files of quda_laph, removed with the change to HDF5 (no code calls it now): the
+checksum of a lattice field was handed from rank to rank in the order of the sites; every rank ran the loop, so every
+rank called `commSendRecv`:
 
 ```cpp
 for (uint site=lexicostart; site<lexicostop; site += xinc){

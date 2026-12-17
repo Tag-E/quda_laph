@@ -73,7 +73,7 @@ def _tier_folders() -> dict:
 
 
 def _tier_of(relative_path: str) -> int:
-    """The tier number of a path relative to source/, e.g. 3 for "tier3_io/io_map.h"."""
+    """The tier number of a path relative to source/, e.g. 3 for "tier3_io/hdf5_handler.h"."""
     return int(TIER_FOLDER_RE.match(relative_path.split("/")[0]).group(1))
 
 
