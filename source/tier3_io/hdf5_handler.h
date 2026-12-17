@@ -46,7 +46,10 @@ namespace LaphEnv {
 // *               call).  For the transfers of the large datasets.  Attributes, small  *
 // *               datasets and strings are not written in this mode (parallel HDF5     *
 // *               cannot write strings of variable length): write them through the     *
-// *               Primary mode, before or after.                                       *
+// *               Primary mode, before or after.  In a parallel build, open() first    *
+// *               and close() last wait for all ranks (MPI barriers): a Collective     *
+// *               handler sees all that a Primary one wrote before it, and a Primary   *
+// *               one (or commitTemporary) all that a Collective one wrote.            *
 // *   Primary     only the primary rank opens the file, with the plain (serial) driver;*
 // *               every rank still makes the same calls: on the other ranks the writes *
 // *               do nothing, and the reads return the primary rank's result           *
@@ -160,12 +163,19 @@ class HDF5Handler
       * the file (as distillation_workspace's converter does), which parallel file systems handle better.
       * ReadWrite, ReadOnly: the file must exist and be an HDF5 file.
       * In the Collective mode of a parallel build, the file is opened through MPI-IO on MPI_COMM_WORLD, with the
-      * metadata (the structure of the file) read and written collectively.
+      * metadata (the structure of the file) read and written collectively.  Before that, all ranks wait for each
+      * other (an MPI barrier), so that whatever the primary rank wrote to the file through a Primary handler, which
+      * it has closed, is complete before any rank opens the file.
       * Stops the run (errorLaph) if the file cannot be opened.
       */
    void open(const std::string& filename, Mode mode, Sharing sharing);
 
-     /** @brief Closes the file (collectively in the Collective mode).  Does nothing if none is open. */
+     /**
+      * @brief Closes the file (collectively in the Collective mode).  Does nothing if none is open.
+      *
+      * In the Collective mode of a parallel build, all ranks then wait for each other (an MPI barrier), so that
+      * the file holds the writes of every rank before the primary rank opens it again or renames it.
+      */
    void close();
 
      /** @brief Writes HDF5's buffers of the file to disk (H5Fflush).  Collective in the Collective mode. */
@@ -344,7 +354,8 @@ class HDF5Handler
 
      /**
       * @brief Gives the complete file @p tmpname its final name @p filename (std::rename, atomic: a reader sees the
-      *        old file, if any, or the new one).  All ranks call it; the primary rank renames, the others wait.
+      *        old file, if any, or the new one).  All ranks call it; they first wait for each other (an MPI
+      *        barrier), then the primary rank renames, and the others wait for the outcome.
       *        No handler may hold either file open.  Stops the run if the rename fails.
       */
    static void commitTemporary(const std::string& tmpname, const std::string& filename);

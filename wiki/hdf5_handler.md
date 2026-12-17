@@ -124,11 +124,11 @@ types.
 `temporaryName(filename)` gives the name `.<name>.tmp-<tag>` in the same folder, the tag being the SLURM job id of
 the run (`SLURM_JOB_ID`) or, outside SLURM, the host name and process id of the primary rank: two jobs that write the
 same file at the same time use different temporary files. `commitTemporary(tmp, filename)` renames a complete file
-(all ranks call them; the primary rank renames). A file under its final name has then been written completely at
-least once; a run that stops in between leaves only its temporary file. `makeParentFolders(filename)` creates the
-missing folders of a path, `removeFile(filename)` removes a file, and `isHDF5File(filename)` says whether a file is
-an HDF5 file that can be opened, without ever stopping the run (for a look at a file before deciding what to do with
-it).
+(all ranks call them; they wait for each other, then the primary rank renames). A file under its final name has then
+been written completely at least once; a run that stops in between leaves only its temporary file.
+`makeParentFolders(filename)` creates the missing folders of a path, `removeFile(filename)` removes a file, and
+`isHDF5File(filename)` says whether a file is an HDF5 file that can be opened, without ever stopping the run (for a
+look at a file before deciding what to do with it).
 
 ## Classes and functions
 
@@ -170,6 +170,11 @@ std::string header=h.getStringAttribute("/","header_xml");
 - **Collective metadata.** In the `Collective` mode the structure of the file (its metadata) is read by one rank and
   broadcast, and written collectively (`H5Pset_all_coll_metadata_ops`, `H5Pset_coll_metadata_write`), so that the
   file system is not asked the same thing by every rank.
+- **The steps of a file are kept in order.** The three steps of a file switch between the primary rank alone and
+  all ranks, so each step must find the previous one complete on disk. In a parallel build, all ranks therefore
+  wait for each other (an MPI barrier) before a file is opened in the `Collective` mode, after it is closed in that
+  mode, and before `commitTemporary` renames it. The collective open and close of MPI-IO synchronise the ranks in
+  practice, but the MPI standard does not promise it. A barrier is cheap next to the writes it separates.
 - **Falling back to independent transfers.** HDF5 does a requested collective transfer independently in some cases.
   The handler checks after each collective transfer (`H5Pget_mpio_actual_io_mode`) and prints once per handler
   `WARNING: HDF5 wrote or read ... independently, not collectively (causes 0x...)`, with HDF5's reasons

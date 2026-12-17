@@ -279,6 +279,14 @@ void HDF5Handler::open(const std::string& filename, Mode mode, Sharing sharing)
        // objects of 1 MiB or more start on a 1 MiB boundary of the file (the block size of parallel file systems)
     check(H5Pset_alignment(fapl.get(),hsize_t(1)<<20,hsize_t(1)<<20),"set the alignment");}
 
+#ifdef ARCH_PARALLEL
+ if (sharing==Sharing::Collective){
+       // Wait for all ranks before the file is opened: a Primary handler of the primary rank may just have
+       // created or changed this file (e.g. step 1 of the writers: attributes and an empty dataset).  Without the
+       // barrier, another rank could open the file while it is still being written, or before it exists.  The
+       // collective open of MPI-IO synchronises the ranks in practice, but the MPI standard does not promise it.
+    comm_barrier();}
+#endif
  hid_t file=-1;
  if (mode==Mode::Create){
     file=H5Fcreate(filename.c_str(),H5F_ACC_TRUNC,H5P_DEFAULT,fapl.get());
@@ -292,10 +300,19 @@ void HDF5Handler::open(const std::string& filename, Mode mode, Sharing sharing)
 
 void HDF5Handler::close()
 {
+    // a file open collectively in a parallel build (false in a serial build): its close ends with a barrier
+ const bool sync=m_open&&collective_parallel();
  if (m_open&&m_does_io&&(m_file>=0)){
     herr_t status=H5Fclose(m_file);
     m_file=-1;
     check(status,"close the file");}
+ if (sync){
+       // Wait until every rank has closed the file, i.e. handed all its writes to the file system, before any
+       // rank goes on: the primary rank may next open the file alone (a Primary handler, e.g. to write the
+       // completeness attributes) or rename it (commitTemporary), and must then find the writes of all ranks.
+       // The collective close of MPI-IO synchronises the ranks in practice, but the MPI standard does not
+       // promise it.
+    comm_barrier();}
  m_file=-1;
  m_open=false;
  m_does_io=false;
@@ -956,6 +973,11 @@ std::string HDF5Handler::temporaryName(const std::string& filename)
 
 void HDF5Handler::commitTemporary(const std::string& tmpname, const std::string& filename)
 {
+#ifdef ARCH_PARALLEL
+    // wait for all ranks before the rename: every rank must be done with the temporary file (the close of a
+    // Collective handler already waits; this keeps the rename safe whatever the caller did before)
+ comm_barrier();
+#endif
  int status=0;
  if (isPrimaryRank()){
     status=std::rename(tmpname.c_str(),filename.c_str());}
