@@ -278,14 +278,19 @@ sites and time slices.
   `lex_rank_from_commcoord_t_fastest` are those of `lex_rank_from_coords_dim_x` and `lex_rank_from_coords_dim_t` in
   [`include/communicator_quda.h`](https://github.com/lattice/quda/blob/develop/include/communicator_quda.h) of
   [QUDA](https://github.com/lattice/quda) (the QUDA developers, MIT licence), up to the names of the arguments.
-- **Changes in this fork: comments only.** The fork added the Doxygen docstrings and one-line comments, in commit
+- **Ported from upstream.** In `lexico_to_evenodd` and `evenodd_to_lexico`, the byte offset of the odd half is computed
+  in `size_t` instead of `int`, as in commit [4d28eab](https://github.com/cosmon-collaboration/quda_laph/commit/4d28eab)
+  of upstream's `sparse_grid` branch (John Bulava, November 2026): with `int` it overflowed for a $`{96^3 \times 192}`$
+  lattice on 4 ranks.
+- **Changes in this fork: comments.** The fork added the Doxygen docstrings and one-line comments, in commit
   [817b1a8](https://github.com/Tag-E/quda_laph/commit/817b1a8), which also corrected two typos in upstream's
   comments (`</XYTZExtents>` and "blockdize"), and corrected some of its docstrings later; the move of the sources
   into tier folders, [a6775f1](https://github.com/Tag-E/quda_laph/commit/a6775f1), changed the paths of the
   `#include` lines.
 - **How this was checked.** With the comments removed (`g++ -fpreprocessed -E`) and the include paths written the
   same way, both files are identical to those of upstream's `develop` branch at commit
-  [`e74c74b`](https://github.com/cosmon-collaboration/quda_laph/tree/e74c74b), on which this fork is based:
+  [`e74c74b`](https://github.com/cosmon-collaboration/quda_laph/tree/e74c74b), on which this fork is based, apart from
+  the two lines ported from 4d28eab, which are those of that commit:
   [`layout_info.h`](https://github.com/cosmon-collaboration/quda_laph/blob/e74c74b/source/layout_info.h),
   [`layout_info.cc`](https://github.com/cosmon-collaboration/quda_laph/blob/e74c74b/source/layout_info.cc). The
   behaviour described on this page was checked with a test program built on these files, without GPU or MPI: the

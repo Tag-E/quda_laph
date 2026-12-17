@@ -14,7 +14,11 @@ a temporary folder:
     QUDA_QMP, QUDA_TARGET_CUDA, ...) and creates the targets that the real one makes CMake create (MPI::MPI_CXX,
     CUDA::cublas, ...). Each of these targets carries a made-up compile definition (STUB_MPI_CXX, STUB_CUBLAS), so
     that the compile commands show whether quda_laph is linked with it;
-  - empty files standing for a CBLAS library and its header.
+  - empty files standing for a CBLAS library and its header;
+  - a stand-in for an installed HDF5: its compiler wrapper (bin/h5pcc for a parallel HDF5, bin/h5cc for a serial
+    one), a small shell script that answers CMake's module FindHDF5 as the real wrapper does ("-show": the compile
+    line with HDF5's folders; "-showconfig": the version and whether HDF5 was built with MPI), an empty header and an
+    empty library file.
 
 From the build files CMake writes, the tests read the compile command of every source file (compile_commands.json)
 and the link command (CMakeFiles/quda_laph.dir/link.txt, written by the "Unix Makefiles" generator), and check the
@@ -92,7 +96,7 @@ def _flat(text: str) -> str:
 
 
 # ---------------------------------------------------------------------------
-# The stand-ins: QUDA, a CBLAS library, a GPU toolkit
+# The stand-ins: QUDA, a CBLAS library, a GPU toolkit, HDF5
 # ---------------------------------------------------------------------------
 
 
@@ -167,6 +171,36 @@ def write_blas(prefix: Path, library: str, header_folder: str, header: str) -> P
     return prefix
 
 
+def write_hdf5(prefix: Path, *, parallel=True, version="1.14.6") -> Path:
+    """Write a stand-in for an HDF5 install into *prefix* (created), and return *prefix*.
+
+    CMake's FindHDF5 finds an HDF5 through its compiler wrapper, the program h5pcc (parallel HDF5) or h5cc (serial),
+    which it looks for in HDF5_ROOT, in the bin/ folders of CMAKE_PREFIX_PATH or on the PATH. It runs the wrapper three
+    times: on a test program (which must "compile"), with -show (the compile line, from which it takes the -D, -I, -L
+    and -l words) and with -showconfig (the lines "HDF5 Version: ..." and "Parallel HDF5: yes/no"). The stand-in is a
+    shell script that prints what the real wrapper prints, pointing to the include/ and lib/ folders of *prefix*,
+    which hold an empty hdf5.h and an empty libhdf5.so (find_library only looks for the name). The made-up macro
+    STUB_HDF5 on the compile line shows in the compile commands that quda_laph got HDF5's flags.
+    """
+    for folder in ("bin", "include", "lib"):
+        (prefix / folder).mkdir(parents=True)
+    (prefix / "include" / "hdf5.h").touch()
+    (prefix / "lib" / "libhdf5.so").touch()
+    wrapper = prefix / "bin" / ("h5pcc" if parallel else "h5cc")
+    wrapper.write_text(
+        "#!/bin/sh\n"
+        "# stand-in for HDF5's compiler wrapper (tests/test_cmake.py)\n"
+        'case "$1" in\n'
+        f"  -showconfig) printf 'HDF5 Version: {version}\\nParallel HDF5: {'yes' if parallel else 'no'}\\n' ;;\n"
+        f"  -show) echo 'cc -DSTUB_HDF5 -I{prefix / 'include'} -L{prefix / 'lib'} -lhdf5' ;;\n"
+        "esac\n"
+        "exit 0\n",
+        encoding="utf-8",
+    )
+    wrapper.chmod(0o755)
+    return prefix
+
+
 # Restrict the searches of find_library and find_path to CMAKE_PREFIX_PATH (given on the command line): the system
 # folders and the environment of the machine running the tests are left out, so that a BLAS library installed there
 # can neither be found instead of the stand-in nor make the "not found" test fail by accident. These switches also
@@ -236,32 +270,37 @@ class ConfigureTest(unittest.TestCase):
 
     # -- helpers --------------------------------------------------------------------------------------------------
 
-    def configure(self, *options, build="build"):
+    def configure(self, *options, build="build", path=None):
         """Run the configure step on source/ into the folder *build* of the temporary folder, with the -D *options*.
 
         Returns (succeeded, the output of CMake with stdout and stderr together, the build folder). The generator is
         "Unix Makefiles", which writes the link command to a file the tests can read, and the compile commands are
         exported to compile_commands.json. The tools of TOOLS are given first, so an option can still override them.
+        *path*: a folder put in front of the PATH of CMake's environment, as an environment module does with the bin/
+        folder of the library it loads (used for the compiler wrapper of the HDF5 stand-in).
         """
         build_folder = self.tmp / build
         tools = [f"-D{name}={path}" for name, path in TOOLS.items()]
         command = [CMAKE, "-S", str(SOURCE), "-B", str(build_folder), "-G", "Unix Makefiles",
                    "-DCMAKE_EXPORT_COMPILE_COMMANDS=ON", *tools, *options]  # fmt: skip
-        result = subprocess.run(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        environment = None
+        if path is not None:
+            environment = dict(os.environ, PATH=f"{path}{os.pathsep}{os.environ.get('PATH', '')}")
+        result = subprocess.run(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, env=environment)
         return result.returncode == 0, result.stdout, build_folder
 
-    def configure_ok(self, *options, build="build"):
+    def configure_ok(self, *options, build="build", path=None):
         """configure(), which must succeed; returns (output, compile commands as {file name: command}, link command)."""
-        ok, output, folder = self.configure(*options, build=build)
+        ok, output, folder = self.configure(*options, build=build, path=path)
         self.assertTrue(ok, f"the configure step failed:\n{output}")
         entries = json.loads((folder / "compile_commands.json").read_text(encoding="utf-8"))
         commands = {Path(entry["file"]).name: entry["command"] for entry in entries}
         link = (folder / "CMakeFiles" / "quda_laph.dir" / "link.txt").read_text(encoding="utf-8")
         return output, commands, link
 
-    def configure_fails(self, message, *options, build="build"):
+    def configure_fails(self, message, *options, build="build", path=None):
         """configure(), which must fail with *message* in its output (blanks and line breaks normalized)."""
-        ok, output, _ = self.configure(*options, build=build)
+        ok, output, _ = self.configure(*options, build=build, path=path)
         self.assertFalse(ok, f"the configure step should have failed:\n{output}")
         self.assertIn(message, _flat(output))
 
@@ -275,23 +314,46 @@ class ConfigureTest(unittest.TestCase):
             for flag in absent:
                 self.assertNotIn(flag, words, f"{name}: {flag} should not be in {command}")
 
+    def assert_links_hdf5(self, link, prefix):
+        """The link command *link* links the libhdf5 of the HDF5 stand-in in *prefix*.
+
+        CMake gives a library file by its full path, except one without an ELF "soname", such as the empty file of the
+        stand-in: that one it links as -L<its folder> -lhdf5. Either form is accepted.
+        """
+        words = link.split()
+        library = prefix / "lib" / "libhdf5.so"
+        by_name = "-lhdf5" in words and f"-L{library.parent}" in words
+        self.assertTrue(str(library) in words or by_name, f"{library} is not linked: {link}")
+
     def default_setup(self, **quda_options):
-        """A stand-in QUDA (with *quda_options*) and a FlexiBLAS-like CBLAS; returns their two install folders."""
+        """A stand-in QUDA (with *quda_options*) and a FlexiBLAS-like CBLAS; returns their two install folders.
+
+        Also writes the stand-in HDF5 that fits that QUDA (self.hdf5: parallel for a QUDA with MPI, else serial).
+        """
         quda = write_quda(self.tmp / "quda", **quda_options)
         blas = write_blas(self.tmp / "blas", "libflexiblas.so", "flexiblas", "cblas.h")
+        self.hdf5 = write_hdf5(self.tmp / "hdf5", parallel=quda_options.get("mpi", True))
         return quda, blas
+
+    def prefix_path(self, *folders):
+        """The option -DCMAKE_PREFIX_PATH with *folders* and the stand-in HDF5 (self.hdf5), where CMake looks for
+        the CBLAS library and for HDF5's compiler wrapper (in bin/)."""
+        return "-DCMAKE_PREFIX_PATH=" + ";".join(str(folder) for folder in (*folders, self.hdf5))
 
     # -- builds that succeed --------------------------------------------------------------------------------------
 
     def test_workspace_flags(self):
-        """The command of distillation_workspace (every option given) for an MPI build with the GPU contraction."""
+        """The command of distillation_workspace (every option given) for an MPI build with the GPU contraction.
+
+        The workspace passes no option for HDF5: its HDF5 module puts the compiler wrapper h5pcc on the PATH.
+        """
         quda, blas = self.default_setup()
         cuda = quda / "cuda"
         _, commands, link = self.configure_ok(
             f"-DCMAKE_INSTALL_PREFIX={self.tmp / 'install'}", "-DCMAKE_CXX_STANDARD=20", "-DHOSTCBLAS=OPENBLAS",
             f"-DQUDA_DIR={quda}", f"-DGPUTOOLKIT_DIR={cuda}", "-DCMAKE_BUILD_TYPE=RELEASE", "-DARCH=PARALLEL",
             f"-DCBLAS_LIB={blas / 'lib' / 'libflexiblas.so'}", f"-DCBLAS_INC={blas / 'include'}",
-            "-DGENPERAMB_CONTRACT=CUBLAS",
+            "-DGENPERAMB_CONTRACT=CUBLAS", path=self.hdf5 / "bin",
         )  # fmt: skip
         self.assert_every_command(
             commands,
@@ -300,22 +362,26 @@ class ConfigureTest(unittest.TestCase):
             f"-I{quda / 'include'}", f"-I{cuda / 'include'}", f"-I{SOURCE}", str(blas / "include"),
             "-DSTUB_MPI_CXX", "-DSTUB_CUBLAS",  # linked with MPI::MPI_CXX and CUDA::cublas
             "-DHAVE_CLOVER_EXPONENTIAL",  # the stand-in QUDA has the exponentiated clover term
+            "-DSTUB_HDF5", f"-I{self.hdf5 / 'include'}",  # HDF5's flags, from its compiler wrapper
         )  # fmt: skip
         link_words = link.split()
         for word in (str(blas / "lib" / "libflexiblas.so"), "-lquda", f"-L{quda / 'lib'}", f"-L{cuda / 'lib64'}"):
             self.assertIn(word, link_words, f"{word} missing in the link command {link}")
+        self.assert_links_hdf5(link, self.hdf5)
 
     def test_minimal_call(self):
         """Only QUDA_DIR (and where to look for BLAS): ARCH, the build type, BLAS and the GPU toolkit are found."""
         quda, blas = self.default_setup()
-        output, commands, link = self.configure_ok(f"-DQUDA_DIR={quda}", f"-DCMAKE_PREFIX_PATH={blas}",
+        output, commands, link = self.configure_ok(f"-DQUDA_DIR={quda}", self.prefix_path(blas),
                                                    *ISOLATED_SEARCH)  # fmt: skip
         self.assert_every_command(
             commands, "-std=gnu++20", "-O3", "-DARCH_PARALLEL", "-DMPI_COMMS", "-DMULTI_GPU", "-DUSE_OPENBLAS",
             "-DSTUB_MPI_CXX", f"-I{quda / 'cuda' / 'include'}", str(blas / "include" / "flexiblas"),
+            "-DSTUB_HDF5", f"-I{self.hdf5 / 'include'}",
             absent=("-DUSE_CUBLAS_CONTRACTION", "-DSTUB_CUBLAS"),
         )  # fmt: skip
         self.assertIn(str(blas / "lib" / "libflexiblas.so"), link.split())
+        self.assert_links_hdf5(link, self.hdf5)
         flat = _flat(output)
         for line in (
             "quda_laph configuration:",
@@ -325,6 +391,7 @@ class ConfigureTest(unittest.TestCase):
             "C++ standard : C++20",
             "from the CUDA toolkit found by QUDA's package",
             "exponential clover : yes (QUDA's QudaInvertParam has clover_exponential)",
+            "HDF5 : 1.14.6, parallel",
             WORKSPACE_QUOTED_MESSAGES[1],
         ):  # fmt: skip
             self.assertIn(line, flat)
@@ -336,7 +403,7 @@ class ConfigureTest(unittest.TestCase):
         normal variable that must not overwrite the user's value in the cache.
         """
         quda, blas = self.default_setup()
-        options = (f"-DQUDA_DIR={quda}", f"-DCMAKE_PREFIX_PATH={blas}", *ISOLATED_SEARCH)
+        options = (f"-DQUDA_DIR={quda}", self.prefix_path(blas), *ISOLATED_SEARCH)
         self.configure_ok(*options)
         ok, output, folder = self.configure(build="build")  # no options: everything comes from the cache
         self.assertTrue(ok, f"the second configure step failed:\n{output}")
@@ -346,14 +413,15 @@ class ConfigureTest(unittest.TestCase):
         """QUDA_DIR may also be the folder of QUDA's package file, lib/cmake/QUDA (CMake's usual meaning)."""
         quda, blas = self.default_setup()
         _, commands, _ = self.configure_ok(f"-DQUDA_DIR={quda / 'lib' / 'cmake' / 'QUDA'}",
-                                           f"-DCMAKE_PREFIX_PATH={blas}", *ISOLATED_SEARCH)  # fmt: skip
+                                           self.prefix_path(blas), *ISOLATED_SEARCH)  # fmt: skip
         self.assert_every_command(commands, f"-I{quda / 'include'}")
 
     def test_quda_without_exponential_clover(self):
         """A QUDA without clover_exponential (upstream QUDA) is accepted, without the macro HAVE_CLOVER_EXPONENTIAL."""
         quda = write_quda(self.tmp / "quda", exponential_clover=False)
         blas = write_blas(self.tmp / "blas", "libflexiblas.so", "flexiblas", "cblas.h")
-        output, commands, _ = self.configure_ok(f"-DQUDA_DIR={quda}", f"-DCMAKE_PREFIX_PATH={blas}",
+        self.hdf5 = write_hdf5(self.tmp / "hdf5")
+        output, commands, _ = self.configure_ok(f"-DQUDA_DIR={quda}", self.prefix_path(blas),
                                                 *ISOLATED_SEARCH)  # fmt: skip
         self.assert_every_command(commands, "-DUSE_OPENBLAS", absent=("-DHAVE_CLOVER_EXPONENTIAL",))
         self.assertIn("exponential clover : no (QUDA's QudaInvertParam has no clover_exponential", _flat(output))
@@ -363,7 +431,8 @@ class ConfigureTest(unittest.TestCase):
         with_field = write_quda(self.tmp / "quda_fork")
         without_field = write_quda(self.tmp / "quda_upstream", exponential_clover=False)
         blas = write_blas(self.tmp / "blas", "libflexiblas.so", "flexiblas", "cblas.h")
-        common = (f"-DCMAKE_PREFIX_PATH={blas}", *ISOLATED_SEARCH)
+        self.hdf5 = write_hdf5(self.tmp / "hdf5")
+        common = (self.prefix_path(blas), *ISOLATED_SEARCH)
         _, commands, _ = self.configure_ok(f"-DQUDA_DIR={with_field}", *common)
         self.assert_every_command(commands, "-DHAVE_CLOVER_EXPONENTIAL")
         _, commands, _ = self.configure_ok(f"-DQUDA_DIR={without_field}", *common)  # the same build folder
@@ -372,18 +441,21 @@ class ConfigureTest(unittest.TestCase):
     def test_serial_quda(self):
         """A QUDA without MPI gives a serial build, without MPI's macros and target."""
         quda, blas = self.default_setup(mpi=False)
-        output, commands, _ = self.configure_ok(f"-DQUDA_DIR={quda}", f"-DCMAKE_PREFIX_PATH={blas}",
+        output, commands, _ = self.configure_ok(f"-DQUDA_DIR={quda}", self.prefix_path(blas),
                                                 *ISOLATED_SEARCH)  # fmt: skip
         self.assert_every_command(commands, "-DARCH_SERIAL",
                                   absent=("-DARCH_PARALLEL", "-DMPI_COMMS", "-DMULTI_GPU", "-DSTUB_MPI_CXX"))
         self.assertIn("ARCH : SERIAL (from QUDA, built without MPI)", _flat(output))
+        self.assertIn("HDF5 : 1.14.6, serial", _flat(output))
+        self.assert_every_command(commands, "-DSTUB_HDF5", f"-I{self.hdf5 / 'include'}")
 
     def test_gsl_cblas(self):
         """HOSTCBLAS=GSLCBLAS finds GSL's library and the folder of gsl_cblas.h (include/gsl)."""
         quda = write_quda(self.tmp / "quda")
         gsl = write_blas(self.tmp / "gsl", "libgslcblas.so", "gsl", "gsl_cblas.h")
+        self.hdf5 = write_hdf5(self.tmp / "hdf5")
         _, commands, link = self.configure_ok(f"-DQUDA_DIR={quda}", "-DHOSTCBLAS=GSLCBLAS",
-                                              f"-DCMAKE_PREFIX_PATH={gsl}", *ISOLATED_SEARCH)  # fmt: skip
+                                              self.prefix_path(gsl), *ISOLATED_SEARCH)  # fmt: skip
         self.assert_every_command(commands, "-DUSE_GSL_CBLAS", str(gsl / "include" / "gsl"), absent=("-DUSE_OPENBLAS",))
         self.assertIn(str(gsl / "lib" / "libgslcblas.so"), link.split())
 
@@ -392,12 +464,67 @@ class ConfigureTest(unittest.TestCase):
         rocm = self.tmp / "rocm"
         quda = write_quda(self.tmp / "quda", target="HIP", rocm=rocm)
         blas = write_blas(self.tmp / "blas", "libopenblas.so", "openblas", "cblas.h")
-        _, commands, link = self.configure_ok(f"-DQUDA_DIR={quda}", f"-DCMAKE_PREFIX_PATH={blas}",
+        self.hdf5 = write_hdf5(self.tmp / "hdf5")
+        _, commands, link = self.configure_ok(f"-DQUDA_DIR={quda}", self.prefix_path(blas),
                                               *ISOLATED_SEARCH)  # fmt: skip
         self.assert_every_command(commands, f"-I{rocm / 'include'}", absent=("-DUSE_CUBLAS_CONTRACTION",))
         self.assertIn(f"-L{rocm / 'lib'}", link.split())
 
+    def test_hdf5_root_chooses_the_installation(self):
+        """HDF5_ROOT takes the HDF5 installation it names, even if another one is in CMAKE_PREFIX_PATH."""
+        quda, blas = self.default_setup()
+        other = write_hdf5(self.tmp / "hdf5_other", version="1.14.5")
+        output, commands, link = self.configure_ok(f"-DQUDA_DIR={quda}", self.prefix_path(blas),
+                                                   f"-DHDF5_ROOT={other}", *ISOLATED_SEARCH)  # fmt: skip
+        self.assert_every_command(commands, f"-I{other / 'include'}", absent=(f"-I{self.hdf5 / 'include'}",))
+        self.assert_links_hdf5(link, other)
+        self.assertNotIn(f"-L{self.hdf5 / 'lib'}", link.split())
+        self.assertIn("HDF5 : 1.14.5, parallel", _flat(output))
+
+    def test_wrapper_follows_arch(self):
+        """With both wrappers in one folder (h5pcc of a parallel HDF5, h5cc of a serial one), a parallel build takes
+        h5pcc and a serial build h5cc (HDF5_PREFER_PARALLEL; FindHDF5 tries the names folder by folder)."""
+        for mpi, kind in ((True, "parallel"), (False, "serial")):
+            with self.subTest(kind=kind):
+                quda = write_quda(self.tmp / f"quda_{kind}", mpi=mpi)
+                blas = write_blas(self.tmp / f"blas_{kind}", "libflexiblas.so", "flexiblas", "cblas.h")
+                both = self.tmp / f"hdf5_both_{kind}"
+                serial = write_hdf5(both / "serial", parallel=False)
+                self.hdf5 = write_hdf5(both / "parallel", parallel=True)
+                (serial / "bin" / "h5cc").rename(self.hdf5 / "bin" / "h5cc")  # now next to h5pcc
+                output, _, _ = self.configure_ok(f"-DQUDA_DIR={quda}", self.prefix_path(blas), *ISOLATED_SEARCH,
+                                                 build=f"build_{kind}")  # fmt: skip
+                self.assertIn(f"HDF5 : 1.14.6, {kind}", _flat(output))
+
     # -- configurations that are refused --------------------------------------------------------------------------
+
+    def test_hdf5_not_found(self):
+        """Without an HDF5 where CMake looks, the configure step stops and says how to give one."""
+        quda, blas = self.default_setup()
+        self.configure_fails("No HDF5 library (version 1.10 or later) found", f"-DQUDA_DIR={quda}",
+                             f"-DCMAKE_PREFIX_PATH={blas}", *ISOLATED_SEARCH)  # fmt: skip
+
+    def test_hdf5_too_old(self):
+        """An HDF5 older than 1.10 counts as not found."""
+        quda, blas = self.default_setup()
+        self.hdf5 = write_hdf5(self.tmp / "hdf5_old", version="1.8.22")
+        self.configure_fails("No HDF5 library (version 1.10 or later) found", f"-DQUDA_DIR={quda}",
+                             self.prefix_path(blas), *ISOLATED_SEARCH)  # fmt: skip
+
+    def test_parallel_needs_parallel_hdf5(self):
+        """A parallel build with a serial HDF5 (only h5cc) is refused: it writes its files through MPI-IO."""
+        quda, blas = self.default_setup()
+        self.hdf5 = write_hdf5(self.tmp / "hdf5_serial", parallel=False)
+        self.configure_fails("ARCH=PARALLEL needs an HDF5 built with MPI (parallel HDF5, compiler wrapper h5pcc)",
+                             f"-DQUDA_DIR={quda}", self.prefix_path(blas), *ISOLATED_SEARCH)  # fmt: skip
+
+    def test_serial_needs_serial_hdf5(self):
+        """A serial build with a parallel HDF5 (only h5pcc) is refused: HDF5's header would need mpi.h."""
+        quda, blas = self.default_setup(mpi=False)
+        self.hdf5 = write_hdf5(self.tmp / "hdf5_parallel", parallel=True)
+        self.configure_fails("ARCH=SERIAL needs a serial HDF5 (compiler wrapper h5cc)", f"-DQUDA_DIR={quda}",
+                             self.prefix_path(blas), *ISOLATED_SEARCH)  # fmt: skip
+
 
     def test_missing_quda_dir(self):
         """Without QUDA_DIR the configure step stops and says how to give it."""
@@ -412,24 +539,24 @@ class ConfigureTest(unittest.TestCase):
         """ARCH=PARALLEL with a QUDA built without MPI is refused."""
         quda, blas = self.default_setup(mpi=False)
         self.configure_fails("ARCH=PARALLEL needs a QUDA built with MPI (QUDA_MPI=ON)", f"-DQUDA_DIR={quda}",
-                             "-DARCH=PARALLEL", f"-DCMAKE_PREFIX_PATH={blas}", *ISOLATED_SEARCH)  # fmt: skip
+                             "-DARCH=PARALLEL", self.prefix_path(blas), *ISOLATED_SEARCH)  # fmt: skip
 
     def test_serial_needs_quda_without_mpi(self):
         """ARCH=SERIAL with a QUDA built with MPI is refused."""
         quda, blas = self.default_setup()
         self.configure_fails("ARCH=SERIAL needs a QUDA built without MPI or QMP", f"-DQUDA_DIR={quda}",
-                             "-DARCH=SERIAL", f"-DCMAKE_PREFIX_PATH={blas}", *ISOLATED_SEARCH)  # fmt: skip
+                             "-DARCH=SERIAL", self.prefix_path(blas), *ISOLATED_SEARCH)  # fmt: skip
 
     def test_qmp_quda_is_refused(self):
         """A QUDA built with QMP (not MPI) gives the default SERIAL, which such a QUDA refuses at run time."""
         quda, blas = self.default_setup(mpi=False, qmp=True)
         self.configure_fails("ARCH=SERIAL needs a QUDA built without MPI or QMP", f"-DQUDA_DIR={quda}",
-                             f"-DCMAKE_PREFIX_PATH={blas}", *ISOLATED_SEARCH)  # fmt: skip
+                             self.prefix_path(blas), *ISOLATED_SEARCH)  # fmt: skip
 
     def test_invalid_values(self):
         """Values other than the documented ones stop the configure step (CMake compares them case-sensitively)."""
         quda, blas = self.default_setup()
-        common = (f"-DQUDA_DIR={quda}", f"-DCMAKE_PREFIX_PATH={blas}", *ISOLATED_SEARCH)
+        common = (f"-DQUDA_DIR={quda}", self.prefix_path(blas), *ISOLATED_SEARCH)
         for number, (option, message) in enumerate((
             ("-DARCH=MPI", "ARCH must be PARALLEL or SERIAL"),
             ("-DHOSTCBLAS=MKL", "Must define HOSTCBLAS to be GSLCBLAS or OPENBLAS"),
@@ -449,14 +576,15 @@ class ConfigureTest(unittest.TestCase):
         """GENPERAMB_CONTRACT=CUBLAS with a HIP build of QUDA is refused."""
         quda = write_quda(self.tmp / "quda", target="HIP", rocm=self.tmp / "rocm")
         blas = write_blas(self.tmp / "blas", "libopenblas.so", "openblas", "cblas.h")
+        self.hdf5 = write_hdf5(self.tmp / "hdf5")
         self.configure_fails("GENPERAMB_CONTRACT=CUBLAS needs a CUDA build of QUDA", f"-DQUDA_DIR={quda}",
-                             "-DGENPERAMB_CONTRACT=CUBLAS", f"-DCMAKE_PREFIX_PATH={blas}",
+                             "-DGENPERAMB_CONTRACT=CUBLAS", self.prefix_path(blas),
                              *ISOLATED_SEARCH)  # fmt: skip
 
     def test_gpu_toolkit_not_found(self):
         """If QUDA's package found no GPU toolkit and GPUTOOLKIT_DIR is not given, the configure step stops."""
         quda, blas = self.default_setup(cuda_toolkit=False)
-        self.configure_fails("GPUTOOLKIT_DIR must be set", f"-DQUDA_DIR={quda}", f"-DCMAKE_PREFIX_PATH={blas}",
+        self.configure_fails("GPUTOOLKIT_DIR must be set", f"-DQUDA_DIR={quda}", self.prefix_path(blas),
                              *ISOLATED_SEARCH)  # fmt: skip
 
 

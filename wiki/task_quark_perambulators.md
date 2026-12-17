@@ -1,9 +1,9 @@
 **[Tier 6: Tasks and main driver](https://github.com/Tag-E/quda_laph/wiki/Tier-6-Tasks-and-main-driver)** · files: [`source/tier6_tasks/task_quark_perambulators.cc`](https://github.com/Tag-E/quda_laph/blob/HEAD/source/tier6_tasks/task_quark_perambulators.cc)
 
 > **Origin:** the tasks `LAPH_QUARK_PERAMBULATORS`, `LAPH_CHECK_PERAMBULATORS` and `LAPH_MERGE_PERAMBULATORS` are
-> upstream code by Colin Morningstar; this fork added testing mode, a second printout of the suffix map, and a fix that
-> makes the merge task work. `LAPH_GENER_PERAMBULATORS` was written for this fork, and its validation is ongoing
-> ([details](#origin)).
+> upstream code by Colin Morningstar; this fork added testing mode, a fix that makes the merge task work, and the HDF5
+> files (with the lists of files printed before and after the computation). `LAPH_GENER_PERAMBULATORS` was written for
+> this fork, and its validation is ongoing ([details](#origin)).
 
 The four tasks of the perambulators. They read their parameters, create a
 [perambulator handler](https://github.com/Tag-E/quda_laph/wiki/perambulator_handler) and let it do the work:
@@ -12,8 +12,8 @@ The four tasks of the perambulators. They read their parameters, create a
 | --- | --- | --- | --- |
 | `LAPH_QUARK_PERAMBULATORS` | `doLaphQuarkPerambulators` | `PerambulatorHandler`, `Compute` | solves the Dirac equation from the LapH eigenvectors of each source time and writes the perambulators |
 | `LAPH_GENER_PERAMBULATORS` (this fork) | `doLaphGenerPerambulators` | `GenPerambulatorHandler`, `Compute` | the generalized perambulators, and the ordinary ones of the same solves |
-| `LAPH_CHECK_PERAMBULATORS` | `doLaphCheckPerambulators` | `PerambulatorHandler`, `Check` | checks perambulator files: every record there, of the right size, without NaN |
-| `LAPH_MERGE_PERAMBULATORS` | `doLaphMergePerambulators` | `PerambulatorHandler`, `Merge` | copies the records of several file lists into one |
+| `LAPH_CHECK_PERAMBULATORS` | `doLaphCheckPerambulators` | `PerambulatorHandler`, `Check` | checks perambulator files: the file matches, every record is there (no NaN) |
+| `LAPH_MERGE_PERAMBULATORS` | `doLaphMergePerambulators` | `PerambulatorHandler`, `Merge` | copies the perambulators of several stubs into the files of one |
 
 What the handlers compute, and the files, are described on
 [perambulator_handler](https://github.com/Tag-E/quda_laph/wiki/perambulator_handler) and
@@ -34,18 +34,21 @@ The tags, their defaults and the error messages are on
 2. reads from `<Task>` the optional `<Verbosity>` (passed to QUDA for this task), the flags `<PrintCoefficients/>` and
    `<ReportGflops/>`, and `<TestingMode>` ([below](#testing-mode));
 3. prints a banner, the testing-mode notice if it is on, and the parameters;
-4. creates the `PerambulatorHandler` in `Compute` mode; it opens the file list and reads the headers of the files
-   already there;
+4. creates the `PerambulatorHandler` in `Compute` mode; it checks the stub (only `{tsrc}` may be in it) and says so
+   if `<MinFileNumber>` or `<MaxFileNumber>` was given (they are ignored);
 5. gives it the `<ComputationSet>` (`setComputationSet`, which checks the source times, the batch sizes and the
    selection of source eigenvectors) and the inverter (`setInverter`);
-6. prints the suffix map (which file holds which source time and spin), computes (`computePerambulators`), prints the
-   suffix map again, now with the files created by this run, and the time.
+6. prints the perambulator files of the stub that exist, one per source time, with their missing records
+   (`outputFileList`), computes (`computePerambulators`), prints the list again, now with the files written by this
+   run, and the time.
 
 The handler loads the gauge field onto the GPU (unless one is there), computes the clover term, takes the LapH
 eigenvectors from HostGlobal or, if they are not there, reads them from the files of `<SmearedQuarkFileStub>`
 (`Could not load the LapH eigenvectors--computation cannot continue` without either), and frees the clover term at
 the end. After the task the gauge field and the eigenvectors are in HostGlobal (eigenvectors read from files are put
-there), and the gauge field is on the GPU. The perambulators go only to the files.
+there), and the gauge field is on the GPU. The perambulators go only to the files: one HDF5 file per source time, held
+in memory while it is computed and written after each source spin
+([perambulator_handler](https://github.com/Tag-E/quda_laph/wiki/perambulator_handler#the-computation)).
 
 The task ends with `LAPH_PERAMBULATORS: ran successfully` even if some solves did not converge: their records are
 missing, and running the same input again computes them
@@ -70,7 +73,8 @@ everything on file solves nothing (`these quark sinks already computed ... skip 
   `<InsertionGammas>` list) and the largest squared momentum of the current (`selectInsertionMomentumSqMax`) are part of
   the file headers, so the handler needs them when it opens the files.
 - **Order of the calls**: the handler, `setPerambulatorFileList` (the ordinary files), `setComputationSet`,
-  `setInverter`, the two suffix maps, `computeGenPerambulators`, the two suffix maps again.
+  `setInverter`, the suffix map of the generalized and the list of the ordinary perambulator files
+  (`outputPerambulatorFileList`), `computeGenPerambulators`, both again.
 - It prints `All spin components used` and ends with `LAPH_GENER_PERAMBULATORS: ran successfully`.
 
 The computation is described on
@@ -84,10 +88,11 @@ converge stops the run.
 eigenvectors, then the flag `<VerboseOutput/>` and the optional `<LogFileStub>` (default `perambs_check`) from
 `<Task>`. It creates a `PerambulatorHandler` in `Check` mode, gives it the `<CheckSet>` (`setChecks`) and calls
 `doChecks`. Each `<Check>` names a source time and, optionally, source eigenvectors (all by default; a subset needs no
-testing mode). For each check and source spin, in turn, one rank writes a log `<LogFileStub>_<n>.checklog`,
-$`{n = 0, 1, \dots}`$ (4 logs per check; 2 with `<UpperSpinComponentsOnly/>`): `Checks OK`, or `Some checks FAILED` and, with `<VerboseOutput/>`, which
-records are missing, of the wrong size or contain NaN. Missing records do not make the task fail: read the logs. The
-task uses neither the GPU nor the eigenvectors.
+testing mode). Each check is done by one rank in turn, which reads the file of the source time alone and writes a log
+per source spin, `<LogFileStub>_<n>.checklog`, $`{n = 0, 1, \dots}`$ (4 logs per check; 2 with
+`<UpperSpinComponentsOnly/>`): `Checks OK`, or `Some checks FAILED` and, with `<VerboseOutput/>`, why (the file is
+missing or does not match, or which records are missing, i.e. NaN). Missing records do not make the task fail: read
+the logs. The task uses neither the GPU nor the eigenvectors.
 
 ### LAPH_MERGE_PERAMBULATORS
 
@@ -95,12 +100,11 @@ task uses neither the GPU nor the eigenvectors.
 `<QuarkPerambulatorInfo>` is the output. After the banner it requires exactly one `<InputFileListInfos>` among the
 children of `<Task>` (`Must have one <InputFileListInfos> tag`), takes every `<FileListInfo>` among its children (an
 empty list merges nothing and succeeds), creates a `PerambulatorHandler` in `Merge` mode, and calls `mergeData` for
-each input list in turn. The headers of the inputs must agree with the parameters of the task. A record that is
-already in the output stops the program (`IOMap` throws a `std::string`, which nothing catches, so the program ends
-through `std::terminate`), unless the output list is in overwrite mode
-([perambulator_handler](https://github.com/Tag-E/quda_laph/wiki/perambulator_handler#notes)): merging twice into the
-same output, or giving the same input twice, ends the run this way. The task uses neither the GPU nor the
-eigenvectors.
+each input list in turn: for every source time whose input file exists, its computed entries go into the output file
+of that source time. The headers of the inputs must agree with the parameters of the task. An entry already in the
+output with another value stops the run, unless the output list is in overwrite mode
+([perambulator_handler](https://github.com/Tag-E/quda_laph/wiki/perambulator_handler#check-and-merge)); equal entries
+are fine, so merging twice changes nothing. The task uses neither the GPU nor the eigenvectors.
 
 ### Testing mode
 
@@ -194,9 +198,9 @@ The main program calls the tasks by their `<Name>`
  XMLHandler xmlcmp(xmltask,"ComputationSet");
  Q.setComputationSet(xmlcmp,testing_mode);
  Q.setInverter(invinfo);
- Q.outputSuffixMap();
+ Q.outputFileList();
  Q.computePerambulators(extra_soln_check,print_coeffs,report_gflops);
- Q.outputSuffixMap();
+ Q.outputFileList();
 ```
 
 and of `LAPH_MERGE_PERAMBULATORS`:
@@ -208,13 +212,14 @@ and of `LAPH_MERGE_PERAMBULATORS`:
     Q.mergeData(*it);}
 ```
 
-The suffix map in the log tells which file holds which key, since the file names do not say it:
+The list of files in the log, after the computation:
 
 ```text
-Suffix map AFTER the computation (includes the files created by this run):
-Suffix map:
-suffix  0:  source time = 2  source spin = 1
-...
+Perambulator files AFTER the computation:
+
+Perambulator files of the stub /path/to/out/perambs_n1:
+  source time 0: /path/to/out/perambs_n1_tsrc0.h5 (complete)
+  source time 12: /path/to/out/perambs_n1_tsrc12.h5 (complete)
 ```
 
 ## Notes
@@ -225,15 +230,16 @@ suffix  0:  source time = 2  source spin = 1
   refuses it, and the check and merge tasks only pass it on to the handler, for files that have two spins.
 - **Labels.** `LAPH_QUARK_PERAMBULATORS` prints `LAPH_PERAMBULATORS: total time` and
   `LAPH_PERAMBULATORS: ran successfully`, a name that no task has; search the log for that.
-- **The merge task stops the program on a duplicate record** ([above](#laph_merge_perambulators)), and it never
-  flushes, so the output files that had received records are left incomplete; remove them before trying again.
+- **The merge task stopped the program on a duplicate record** with the binary files (an `IOMap` exception that
+  nothing caught), and left the output files incomplete. With the HDF5 files, equal entries are fine, a different
+  value stops the run with a message, and every output file is written whole ([above](#laph_merge_perambulators)).
 - **A configuration other than the first in the same run** uses the gauge field already on the GPU, unless a
   `SMEAR_QUARK_FIELD` in between freed it: the perambulators would then be computed on the wrong configuration without
   any message ([gauge_configuration_handler](https://github.com/Tag-E/quda_laph/wiki/gauge_configuration_handler#notes)).
   Use one configuration per run.
-- **Upstream comments.** The banners show `<FileListInfo>/path/quark_perambs_1</FileNameStub>`, which is not valid XML:
-  write `<FileListInfo><FileNameStub>...</FileNameStub>...</FileListInfo>`. The merge banner shows a
-  `<SmearedQuarkFileStub>`, which the merge does not read, and its loop is introduced by `// now do the checks!`.
+- **Upstream comments.** The merge banner shows a `<SmearedQuarkFileStub>`, which the merge does not read, and its loop
+  is introduced by `// now do the checks!`. (The banners showed `<FileListInfo>/path/quark_perambs_1</FileNameStub>`,
+  which is not valid XML, until the HDF5 change rewrote these examples.)
 
 ## Origin
 
@@ -264,8 +270,11 @@ suffix  0:  source time = 2  source spin = 1
     subset is for tests. A run that stops is restarted with the same input instead of being split by eigenvectors, as
     upstream's banner had advised.
   - *Suffix maps*: a label before the first printout and the second printout after the computation, in bf5e69b
-    (November 2026). Why: the file names do not say which source time a file holds; the second map is the only place in
-    the log that says it for the files created by the run. It costs no file access and no communication.
+    (November 2026). Why: the file names did not say which source time a file holds. With the HDF5 files (December
+    2026) the source time is in the file name, and the two printouts list the files of the stub, with their missing
+    records (`outputFileList`); `LAPH_GENER_PERAMBULATORS` still prints the suffix map of its generalized files.
+  - *HDF5 files* (December 2026): the banners, the printouts and the merge and check semantics described above; the
+    examples of the banners show the `<FileListInfo>` without the suffix range.
   - *Comments*: one-line comments in [f6d3960](https://github.com/Tag-E/quda_laph/commit/f6d3960) (July 2026), the
     banner paragraphs of each change above, and the include paths of the move into tier folders,
     [a6775f1](https://github.com/Tag-E/quda_laph/commit/a6775f1). `LAPH_CHECK_PERAMBULATORS` is otherwise as upstream.
@@ -276,7 +285,9 @@ suffix  0:  source time = 2  source spin = 1
   program, with QUDA replaced by stand-ins ([Tier 6](https://github.com/Tag-E/quda_laph/wiki/Tier-6-Tasks-and-main-driver#origin)):
   every message and flag of the tables above, the file counts, reruns, a merge of two lists checked afterwards with
   `LAPH_CHECK_PERAMBULATORS`, and upstream's merge (with the two lines restored), which stopped with each of the two
-  messages above. The values
+  messages above. With the HDF5 files: the files and their attributes, the checkpoints, a job killed after some solves
+  and run again (the same file as an uninterrupted run), merges of partial files and of conflicting ones, and the check
+  logs of incomplete and foreign files. The values
   computed by the handlers were checked by the tests of tier 5
   ([perambulator_handler](https://github.com/Tag-E/quda_laph/wiki/perambulator_handler#validation)). On the cluster,
   `LAPH_GENER_PERAMBULATORS` has been run on one configuration (the solves converge, the files are written, the values

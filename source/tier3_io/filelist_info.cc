@@ -14,6 +14,7 @@ namespace LaphEnv {
 // FileListInfo constructors //
 
 FileListInfo::FileListInfo(const XMLHandler& xml_in)
+   : m_suffix_range_given(false)
 {
  XMLHandler xmlr(xml_in,"FileListInfo");
  set_info(xmlr);
@@ -21,6 +22,7 @@ FileListInfo::FileListInfo(const XMLHandler& xml_in)
 
 
 FileListInfo::FileListInfo(const XMLHandler& xml_in, const string& outertag)
+   : m_suffix_range_given(false)
 {
  XMLHandler xmlq(xml_in,outertag);
  XMLHandler xmlr(xmlq,"FileListInfo");
@@ -30,6 +32,7 @@ FileListInfo::FileListInfo(const XMLHandler& xml_in, const string& outertag)
 
 FileListInfo::FileListInfo(const std::string& stub, int min_suffix, 
                            int max_suffix, bool over_write)
+   : m_suffix_range_given(false)
 {
  try{set_info(stub,min_suffix,max_suffix,over_write);}
  catch(const std::exception& msg){
@@ -50,6 +53,7 @@ void FileListInfo::set_info(const XMLHandler& xmlin)
  int max_suffix=0;
  if (xml_tag_count(xmlr,"MaxFileNumber")==1)
     xmlread(xmlr,"MaxFileNumber",max_suffix,"FileListInfo");
+ m_suffix_range_given=(xml_tag_count(xmlr,"MinFileNumber")>0)||(xml_tag_count(xmlr,"MaxFileNumber")>0);
  bool overwrite = false;  // protect mode
  if (xml_tag_count(xmlr,"FileMode")==1){
     string fmode;
@@ -81,7 +85,8 @@ FileListInfo::FileListInfo(const FileListInfo& fin)
    : m_file_stub(fin.m_file_stub), 
      m_max_file_number(fin.m_max_file_number),
      m_min_file_number(fin.m_min_file_number),
-     m_overwrite_mode(fin.m_overwrite_mode) {}
+     m_overwrite_mode(fin.m_overwrite_mode),
+     m_suffix_range_given(fin.m_suffix_range_given) {}
 
 
 FileListInfo& FileListInfo::operator=(const FileListInfo& fin)
@@ -90,6 +95,7 @@ FileListInfo& FileListInfo::operator=(const FileListInfo& fin)
  m_max_file_number=fin.m_max_file_number;
  m_min_file_number=fin.m_min_file_number;
  m_overwrite_mode=fin.m_overwrite_mode;
+ m_suffix_range_given=fin.m_suffix_range_given;
  return *this;
 }
 

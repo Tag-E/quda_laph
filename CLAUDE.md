@@ -41,7 +41,9 @@ The tasks are registered in `source/tier6_tasks/quda_laph.cc` and declared in `s
 - **Perambulators.** The perambulator is τ(t',t) = V†(t') M⁻¹(t',t) V(t): the quark propagator M⁻¹ projected on
   the LapH subspace, a matrix in (eigenvector, spin) at each source and sink time.
   - It is computed by solving the Dirac equation (QUDA inverters) with sources V(t) ⊗ spin.
-  - The files store τ γ₄, because the χ = ψ̄ γ₄ field operator is used.
+  - The computation gives τ γ₄, because the χ = ψ̄ γ₄ field operator is used. The HDF5 perambulator files store τ
+    itself (the γ₄ is removed when a record is stored); the binary files of the generalized perambulators store
+    J γ₄.
   - The Dirac-Pauli γ basis is used throughout.
   - Hadron correlators are contracted later, outside this code.
 - **Stochastic LapH.** This variant uses Z(N) noise in the LapH subspace, with dilution in time, spin and
@@ -64,7 +66,7 @@ tiers, never of a higher one.**
 | --- | --- | --- |
 | 1 | `source/tier1_infrastructure/` | laph_stdio, verbosity_info, stop_watch, byte_handler, utils, xml_handler |
 | 2 | `source/tier2_containers/` | array, layout_info, latt_field, momenta, dir_path, multi_compare |
-| 3 | `source/tier3_io/` | io_fm_handler, io_map, data_io_handler, filelist_info |
+| 3 | `source/tier3_io/` | io_fm_handler, io_map, data_io_handler, filelist_info, hdf5_handler, laph_h5_layout, perambulator_h5_file |
 | 4 | `source/tier4_info/` | the Info classes: gauge configuration, smearing, eigenvectors, noise, quark action, dilution, inverter, QUDA |
 | 5 | `source/tier5_handlers/` | the handlers: gauge field, smearing, noise, dilution, field_ops, perambulator_handler, gen_perambulator_kernels/gpu, host_global |
 | 6 | `source/tier6_tasks/` | tasks.h, the task_*.cc files, quda_laph.cc (main) |
@@ -79,8 +81,9 @@ tiers, never of a higher one.**
     distillation_workspace's build script greps for that line (it would raise a 17 to 20) and for the word
     `GENPERAMB_CONTRACT`: changing either is a build change (rule 7). Never write the C++17 form of the line, even
     in a comment: the script's sed would act on it. `tests/test_cmake.py` checks both.
-  - Only `QUDA_DIR` is required: `ARCH`, the GPU toolkit and the CBLAS library default to what QUDA's package and
-    the search find. The meaning of every option must stay as it is (the workspace passes them all).
+  - Only `QUDA_DIR` is required: `ARCH`, the GPU toolkit, the CBLAS library and HDF5 (parallel for `ARCH=PARALLEL`,
+    found through its wrapper `h5pcc`/`h5cc` on the `PATH` or `HDF5_ROOT`) default to what QUDA's package and the
+    search find. The meaning of every option must stay as it is (the workspace passes them all).
 - A new file goes into the lowest tier whose headers are enough for it.
   - The one known upward include is `tier1_infrastructure/utils.cc` including `tier4_info/quda_info.h`, for
     `laph_abort()`. It is listed in `ALLOWED_UPWARD_INCLUDES` of `tests/test_layout.py`.
@@ -125,7 +128,7 @@ were kept at the root until December 2026 are listed in `wiki/Development.md` ("
   user can run it: ask them for builds and test runs, and say which ones a change needs.
 - The repository checks need only the Python standard library, and run in CI (`.github/workflows/checks.yml`).
   - `tests/test_cmake.py` also needs CMake: it configures `source/CMakeLists.txt` against a stand-in QUDA package
-    (no compilation). Locally CMake comes from the venv `.venv/` (gitignored), set up once with
+    and a stand-in HDF5 compiler wrapper (no compilation). Locally CMake comes from the venv `.venv/` (gitignored), set up once with
     `python3 -m venv .venv && .venv/bin/pip install -r requirements-dev.txt`.
   - Run everything with `.venv/bin/python -m unittest discover -s tests -v`. Without CMake, the configure tests are
     skipped; in CI, `QUDA_LAPH_REQUIRE_CMAKE=1` makes a missing CMake a failure.

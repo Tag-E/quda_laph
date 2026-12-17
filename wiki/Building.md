@@ -1,10 +1,11 @@
-How to build quda_laph: what it needs, the QUDA it needs, the build with CMake, and the build on JURECA with
+How to build quda_laph: what it needs, the QUDA and the HDF5 it needs, the build with CMake, and the build on JURECA with
 [distillation_workspace](https://github.com/Tag-E/distillation_workspace), which is how the maintainer builds it. How
 to run the program is on [Running](https://github.com/Tag-E/quda_laph/wiki/Running).
 
 ## In short
 
-With QUDA installed (see [QUDA](#quda)), from the root of a clone of this repository:
+With QUDA installed (see [QUDA](#quda)) and an HDF5 that CMake finds (see [HDF5](#hdf5)), from the root of a clone of
+this repository:
 
 ```sh
 cmake -S source -B build -DQUDA_DIR=/path/to/quda-install
@@ -12,7 +13,7 @@ cmake --build build --parallel
 ```
 
 The program is `build/quda_laph`. `QUDA_DIR` is the only required option: the rest (MPI or not, the GPU toolkit) is
-taken from QUDA, and a CBLAS library is searched for. The first command ends with a summary of what it chose
+taken from QUDA, and a CBLAS library and HDF5 are searched for. The first command ends with a summary of what it chose
 ([below](#what-the-configuration-prints)): check it.
 
 ## Requirements
@@ -25,9 +26,10 @@ taken from QUDA, and a CBLAS library is searched for. The first command ends wit
 | the GPU toolkit of that QUDA | CUDA, with its compiler `nvcc` on the `PATH`: QUDA's CMake package turns CUDA on in every project that uses it, so CMake must find `nvcc` although quda_laph has no CUDA source. A HIP build of QUDA needs ROCm instead; this fork was never built with HIP |
 | MPI, for a parallel build | the MPI that QUDA was built with |
 | a CBLAS library | for a few BLAS calls on the CPU: FlexiBLAS, OpenBLAS, or another library with the standard `cblas.h`, or the CBLAS of GSL. It must use 32-bit integers (LP64): an "ILP64" OpenBLAS, whose functions carry the suffix `64_`, does not link |
+| HDF5, 1.10 or later | the format of every output file ([Output files](https://github.com/Tag-E/quda_laph/wiki/Output-files)): an HDF5 built with MPI ("parallel HDF5") for a parallel build, a serial one for a serial build ([below](#hdf5)) |
 | OpenMP | optional (GCC has it): threads in some host loops ([below](#the-contraction-of-the-generalized-perambulators)) |
 
-No other library is needed: no HDF5, and none of the USQCD libraries (QIO, QMP, QDP++, Chroma).
+No other library is needed: none of the USQCD libraries (QIO, QMP, QDP++, Chroma).
 
 ## QUDA
 
@@ -85,6 +87,27 @@ The folder of `CMAKE_INSTALL_PREFIX` is the `QUDA_DIR` of quda_laph. distillatio
 options and a few more (QUDA's tests, Eigen downloaded during the configuration, ...): its full list, with the reason
 for each flag, is on [Building QUDA](https://github.com/Tag-E/distillation_workspace/wiki/Building-QUDA#cmake-configuration).
 
+## HDF5
+
+quda_laph writes all its output files in HDF5, through HDF5's C library: the smeared gauge field, the LapH
+eigenvectors and eigenvalues, the perambulators ([Output files](https://github.com/Tag-E/quda_laph/wiki/Output-files)).
+The large data sets are written by all MPI ranks at the same time, through MPI-IO, so:
+
+- **a parallel build needs a parallel HDF5**, built with MPI (`--enable-parallel`, or `HDF5_ENABLE_PARALLEL=ON` with
+  CMake), with the MPI that QUDA was built with. Its compiler wrapper is called `h5pcc`;
+- **a serial build needs a serial HDF5** (wrapper `h5cc`): the header of a parallel HDF5 includes `mpi.h`;
+- version 1.10 or later (JURECA's module has 1.14).
+
+CMake's module FindHDF5 finds it, in this order: through an `hdf5-config.cmake` (installed by an HDF5 built with CMake),
+through the wrapper `h5pcc` (parallel build) or `h5cc` (serial build), which an environment module puts on the `PATH`,
+and in the usual folders. `-DHDF5_ROOT=<install folder>` (or the environment variable `HDF5_ROOT`) takes the HDF5 of
+that folder instead. The summary of the configure step shows the HDF5 it took (`HDF5 : 1.14.6, parallel (...)`).
+An HDF5 that does not fit `ARCH` stops the configure step (`ARCH=PARALLEL needs an HDF5 built with MPI ...`,
+`ARCH=SERIAL needs a serial HDF5 ...`), and so does none (`No HDF5 library (version 1.10 or later) found`).
+
+On JURECA, `module load HDF5` after the MPI module gives the parallel HDF5 of that MPI; distillation_workspace's
+`setup_env.sh` loads it already.
+
 ## Building with CMake
 
 The CMake project is `source/CMakeLists.txt` (there is no `CMakeLists.txt` at the root). From the root of a clone:
@@ -95,8 +118,8 @@ cmake --build build --parallel                                       # compile: 
 cmake --install build --prefix /path/to/quda_laph-install           # optional: <prefix>/bin/quda_laph
 ```
 
-- **Configure.** The first command reads `source/CMakeLists.txt`, finds QUDA, MPI, the CBLAS library and the GPU
-  toolkit, checks the options, and writes the build files into the folder `build` (any name and place will do; one
+- **Configure.** The first command reads `source/CMakeLists.txt`, finds QUDA, MPI, the CBLAS library, HDF5 and the
+  GPU toolkit, checks the options, and writes the build files into the folder `build` (any name and place will do; one
   folder per configuration, e.g. `build-host` and `build-cublas`). It compiles nothing of quda_laph.
 - **Compile.** The second runs the compiler; `--parallel` compiles the files at the same time (`--parallel 8`
   limits it to 8 at once).
@@ -124,9 +147,10 @@ parallel build links MPI through CMake's `MPI::MPI_CXX`, so a plain compiler fin
 | `CBLAS_INC` | searched for: `cblas.h`, also in the subfolders `flexiblas/` and `openblas/`; `gsl_cblas.h` in `gsl/` | the folder that holds the header (the sources include it without a folder) |
 | `GPUTOOLKIT_DIR` | the CUDA toolkit found by QUDA's package (`ROCM_PATH` for a HIP build) | the root of the CUDA or ROCm toolkit; its `include/` and `lib64/` go on the search paths of the compiler and linker |
 | `GENPERAMB_CONTRACT` | `HOST` | where the generalized perambulators are contracted, `HOST` or `CUBLAS` ([below](#the-contraction-of-the-generalized-perambulators)) |
+| `HDF5_ROOT` | the environment variable of that name; without it, the HDF5 whose wrapper `h5pcc` (parallel build) or `h5cc` (serial build) is on the `PATH` | the install folder of the HDF5 to take ([above](#hdf5)) |
 | `CMAKE_BUILD_TYPE` | `Release` | `Release` optimizes (`-O3 -DNDEBUG` with GCC); `RelWithDebInfo` adds debugging information, `Debug` does not optimize |
 | `CMAKE_INSTALL_PREFIX` | `/usr/local` | where `cmake --install` puts `bin/quda_laph` (or give `--prefix` to that command) |
-| `CMAKE_PREFIX_PATH` | the environment variable of that name | folders in which CMake looks for the CBLAS library, before the system's folders; module systems often set it |
+| `CMAKE_PREFIX_PATH` | the environment variable of that name | folders in which CMake looks for the CBLAS library (and HDF5's wrapper, in their `bin/`), before the system's folders; module systems often set it |
 
 The values are compared as written: `HOST`, not `host`. The C++ standard is not an option: the file sets C++20
 (`-std=gnu++20` with GCC).
@@ -145,6 +169,7 @@ The first command ends with a summary, for example:
 --   ARCH                : PARALLEL (from QUDA, built with MPI)
 --   host CBLAS          : OPENBLAS, /path/to/flexiblas/lib/libflexiblas.so (header in /path/to/flexiblas/include/flexiblas)
 --   GPU toolkit         : /path/to/cuda/include, /path/to/cuda/lib64 (from the CUDA toolkit found by QUDA's package)
+--   HDF5                : 1.14.6, parallel (/path/to/hdf5/lib/libhdf5.so;...)
 --   GENPERAMB_CONTRACT  : HOST
 --   exponential clover  : yes (QUDA's QudaInvertParam has clover_exponential)
 --   OpenMP              : yes (OMP_NUM_THREADS threads in the host loops)
@@ -166,7 +191,7 @@ of distillation_workspace; in December 2026:
 
 ```sh
 module --force purge
-module load Stages/2026 GCC/14.3.0 CMake CUDA OpenMPI MPI-settings/CUDA FlexiBLAS
+module load Stages/2026 GCC/14.3.0 CMake CUDA OpenMPI MPI-settings/CUDA HDF5 FlexiBLAS
 cmake -S source -B build -DQUDA_DIR=/path/to/quda-install \
       -DCMAKE_C_COMPILER=mpicc -DCMAKE_CXX_COMPILER=mpicxx -DGENPERAMB_CONTRACT=CUBLAS
 cmake --build build --parallel
@@ -176,10 +201,11 @@ If the summary shows another CBLAS library than FlexiBLAS, or none is found, giv
 `-DCBLAS_LIB=$EBROOTFLEXIBLAS/lib/libflexiblas.so -DCBLAS_INC=$EBROOTFLEXIBLAS/include`. Run the program with the
 same modules loaded.
 
-**A serial build**, for a single GPU, needs a QUDA built without MPI (`QUDA_MPI=OFF`); `ARCH` then follows QUDA:
+**A serial build**, for a single GPU, needs a QUDA built without MPI (`QUDA_MPI=OFF`) and a serial HDF5; `ARCH` then
+follows QUDA:
 
 ```sh
-cmake -S source -B build-serial -DQUDA_DIR=/path/to/quda-serial-install
+cmake -S source -B build-serial -DQUDA_DIR=/path/to/quda-serial-install -DHDF5_ROOT=/path/to/hdf5-serial-install
 cmake --build build-serial --parallel
 build-serial/quda_laph -i input.xml
 ```
@@ -245,6 +271,8 @@ cd distillation_workspace
 | `No CMAKE_CUDA_COMPILER could be found` | QUDA's package turns CUDA on, and CMake does not find `nvcc` | load the CUDA module, or put `nvcc` on the `PATH` |
 | `ARCH=PARALLEL needs a QUDA built with MPI`, `ARCH=SERIAL needs a QUDA built without MPI or QMP` | `ARCH` and QUDA disagree | leave `ARCH` out, or build QUDA with the matching `QUDA_MPI` |
 | `No CBLAS library for HOSTCBLAS=... found` | no CBLAS library where CMake looks | give `CBLAS_LIB` and `CBLAS_INC`, or add the library's folder to `CMAKE_PREFIX_PATH` |
+| `No HDF5 library (version 1.10 or later) found` | no HDF5 module loaded, or an HDF5 older than 1.10 | load an HDF5 module, or give `-DHDF5_ROOT=<install folder>` |
+| `ARCH=PARALLEL needs an HDF5 built with MPI`, `ARCH=SERIAL needs a serial HDF5` | the HDF5 found does not fit `ARCH` | load the HDF5 module of the MPI toolchain (parallel build), or give the right one with `HDF5_ROOT` |
 | errors inside QUDA's `array.h`, such as `expected constructor, destructor, or type conversion before 'constexpr'` | compiled as C++17: an older `CMakeLists.txt` | use this fork's `source/CMakeLists.txt`, which sets C++20 |
 | at run time: `<ExponentialClover> needs a QUDA with the exponentiated clover term ...` | a build against a QUDA without that term (the summary says `exponential clover : no`) | build against the QUDA that has it ([Which QUDA](#which-quda)) |
 | `'QudaInvertParam' ... has no member named 'clover_exponential'` | an older `CMakeLists.txt`, which does not check for the field, and a QUDA without it | use this fork's `source/CMakeLists.txt` |
@@ -276,6 +304,11 @@ history, e.g. `git show e74c74b:aux/build_quda_laph.rb`.
 - December 2026: the test for the field `clover_exponential` (`HAVE_CLOVER_EXPONENTIAL`), so that quda_laph can be
   built against a public QUDA
   ([quark_action_info](https://github.com/Tag-E/quda_laph/wiki/quark_action_info#origin)).
+- December 2026: HDF5, required since quda_laph writes its output files in HDF5. The search follows commit
+  [3ea69f2](https://github.com/cosmon-collaboration/quda_laph/commit/3ea69f2) of upstream's `sparse_grid` branch
+  (John Bulava, November 2026): FindHDF5 with `HDF5_PREFER_PARALLEL` for a parallel build, and an error for a serial
+  HDF5 in a parallel build. This fork added the minimum version, the error for a parallel HDF5 in a serial build,
+  the messages, the summary line, and `HDF5_ROOT` in the documentation.
 
 **How the build was checked.** No QUDA can be built on a computer without GPU, so the configure step is checked by
 `tests/test_cmake.py` against a stand-in for QUDA's CMake package, on GitHub after every push and on any computer
@@ -283,5 +316,7 @@ with CMake ([Development](https://github.com/Tag-E/quda_laph/wiki/Development#th
 distillation_workspace's options, the compile and link commands of the old and the new `CMakeLists.txt` were
 compared against that stand-in: they are identical. All sources were compiled as C++20 on such a computer (against
 QUDA's headers, and in host test programs with stand-ins for QUDA). With the field present, the compile commands
-differ from those before the test only by `-DHAVE_CLOVER_EXPONENTIAL`. The build of this version on JURECA, with
-distillation_workspace and by hand, is still to be checked.
+differ from those before the test only by `-DHAVE_CLOVER_EXPONENTIAL`. The search for HDF5 was also run against real
+installations of HDF5 1.14.6, a serial and a parallel one (built with MPICH), found through `HDF5_ROOT` and through
+the wrapper on the `PATH`; `tests/test_cmake.py` checks it against a stand-in for HDF5's wrapper. The build of this
+version on JURECA, with distillation_workspace and by hand, is still to be checked.

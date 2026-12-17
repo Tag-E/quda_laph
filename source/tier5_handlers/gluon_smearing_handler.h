@@ -4,7 +4,6 @@
 //include local libraries
 #include "tier5_handlers/gauge_configuration_handler.h"
 #include "tier4_info/field_smearing_info.h"
-#include "tier3_io/data_io_handler.h"
 
 //general namespace for Laph library
 namespace LaphEnv {
@@ -38,7 +37,9 @@ namespace LaphEnv {
  *   - calls QUDA to perform multi-step stout smearing according to `GluonSmearingInfo`,
  *   - downloads the result to CPU memory (stored in HostGlobal, keyed by the
  *     (`GluonSmearingInfo`, `GaugeConfigurationInfo`) pair),
- *   - optionally serialises the field to disk under `h_filename`.
+ *   - optionally writes the field to the HDF5 file named by `h_filename` (".h5" appended if missing):
+ *     the dataset `gauge` (4, Lt, Lz, Ly, Lx, 3, 3), the four directions x, y, z, t one after the other,
+ *     written by all MPI ranks at once (wiki/Output-files.md).
  *
  * In **read mode** (@p readmode = @c true, the default) the handler:
  *   - loads a pre-computed smeared field from disk into HostGlobal on demand,
@@ -50,8 +51,6 @@ namespace LaphEnv {
 class GluonSmearingHandler
 {
 
-   typedef UIntKey  RecordKey;   // dummy key for IOMap
-   
        // pointers to internal infos (managed by this handler
        // with new and delete)
 
@@ -106,13 +105,22 @@ class GluonSmearingHandler
 
            // Computes the smeared gauge field into HostGlobal and 
            // optionally puts it into the file whose name is stored in 
-           // "h_filename".
+           // "h_filename".  If "remove_unsmeared", the unsmeared gauge
+           // configuration is afterwards removed from the device and
+           // from HostGlobal (later tasks that need it read it again).
 
   ///compute the smeared gauge field, stores in host global and "h_filename"
   /// @note Returns without computing (with a notice if the file exists) if the smeared field is already in HostGlobal,
   ///       or if @c h_filename is non-empty and the output file already exists.
   ///       Throws if called in read mode.
-   void computeSmearedGaugeField();
+  /// @note On the device, the unsmeared links are freed while the smeared field is copied back to the host, and
+  ///       loaded again from HostGlobal afterwards: the copy needs the memory on large lattices
+  ///       (wiki/gluon_smearing_handler.md#computing-the-smeared-field).
+  /// @param remove_unsmeared  true (task tag @c \<RemoveUnsmearedGaugeField/\>): the unsmeared links are not loaded
+  ///       again, and their data is removed from HostGlobal too (their GaugeConfigurationInfo stays, since it also
+  ///       identifies the smeared field and the eigenvectors). A later task that needs the configuration reads it
+  ///       again from its file. Nothing is removed if the function returns early (see above).
+   void computeSmearedGaugeField(bool remove_unsmeared=false);
 
            // Returns a reference to the smeared gauge field.
            // Checks first if in HostGlobal; if not, reads from
@@ -161,10 +169,11 @@ class GluonSmearingHandler
    //writes the class info to xml output
    void writeHeader(XMLHandler& xmlw);
 
-   friend class DataGetHandlerSF<GluonSmearingHandler,UIntKey,
-                                 std::vector<LattField>>;
-   friend class DataPutHandlerSF<GluonSmearingHandler,UIntKey,
-                                 std::vector<LattField>>;
+   /** @brief Writes the smeared field @p smeared_config (four ColorMatrix fields, the directions x, y, z, t) to
+    *         the HDF5 file of `h_filename`: created under a temporary name by the primary rank (attributes, the
+    *         empty dataset gauge), written collectively by all ranks (each its sublattice), then renamed.
+    *         Collective. */
+   void writeSmearedGaugeFile(const std::vector<LattField>& smeared_config);
 
 };
 

@@ -105,9 +105,9 @@ static void print_testing_mode_banner(const string& taskname, const string& what
 // *               <clovCoeff>2.0668577</clovCoeff>                                        *
 // *               <TimeBC> antiperiodic </TimeBC>                                         *
 // *             </QuarkActionInfo>                                                        *
-// *            <FileListInfo>/path/quark_perambs_1</FileNameStub>                         *
-// *               <MinFileNumber>0</MinFileNumber>                                        *
-// *               <MaxFileNumber>200</MaxFileNumber>                                      *
+// *            <FileListInfo>                                                             *
+// *               <FileNameStub>/path/quark_perambs_1</FileNameStub>                      *
+// *               <FileMode>overwrite</FileMode>  (optional: protect default)             *
 // *            </FileListInfo>                                                            *
 // *            <InverterInfo>                                                             *
 // *               <Name>BICGSTAB</Name>                                                   *
@@ -168,23 +168,24 @@ static void print_testing_mode_banner(const string& taskname, const string& what
 // *   to standard output.                                                                 *
 // *                                                                                       *
 // *   If a run stops before the end (e.g. job time limit), it can simply be restarted     *
-// *   with the same input: the records already on file are not recomputed (unless the     *
-// *   file mode is overwrite).  Results of separate runs saved into separate file sets    *
-// *   (e.g. different source times, or, in testing mode, different sets of source ev      *
-// *   indices) can be combined into a single file set for subsequent reading to compute   *
-// *   correlators with the LAPH_MERGE_PERAMBULATORS task.                                 *
+// *   with the same input: the file of a source time holds what was computed up to its    *
+// *   last checkpoint (the end of each source spin), and the records on file are not      *
+// *   recomputed (unless the file mode is overwrite).  Results of separate runs saved     *
+// *   into separate files (in testing mode, different sets of source ev indices) can be   *
+// *   combined into one file per source time with the LAPH_MERGE_PERAMBULATORS task.      *
 // *                                                                                       *
-// *   FILE NAMES AND REPEATED RUNS.  The files are FileNameStub.N, N = MinFileNumber ..   *
-// *   MaxFileNumber; N says nothing about the content.  The source time and source spin   *
-// *   of a file (its FileKey) are in its XML header.  When the task starts, it reads the  *
-// *   headers of all existing files of the stub; a FileKey not yet on file gets a new     *
-// *   file with the first free suffix N.  Hence runs done ONE AFTER ANOTHER with the same *
-// *   stub (e.g. one source time per run) never overwrite or skip each other's data.      *
-// *   Two jobs running AT THE SAME TIME must NOT share a FileNameStub (suffix race,       *
-// *   duplicated FileKeys): give each job its own stub.  The suffix map (suffix -> source *
-// *   time, source spin) is printed before and after the computation; the second print    *
-// *   also lists the files created by this run.  See                                      *
-// *   wiki/perambulator_handler.md#repeated-and-concurrent-runs.                          *
+// *   FILES.  One HDF5 file per source time (wiki/Output-files.md): the FileNameStub with *
+// *   {tsrc} replaced by the source time, or with _tsrc<t> appended, and the extension    *
+// *   .h5, e.g. /path/quark_perambs_1_tsrc8.h5.  It holds peram[t, n, k, a, b] (sink      *
+// *   time, sink eigvec, source eigvec, sink spin, source spin; spins 0-based) = tau,     *
+// *   without the gamma_4 of the sources, NaN where not computed.  It is held in memory   *
+// *   while it is computed, split over the MPI ranks, and written whole at each           *
+// *   checkpoint, under a temporary name that is then renamed.  <MinFileNumber> and       *
+// *   <MaxFileNumber> are ignored.  Runs done one after another with the same stub (e.g.  *
+// *   one source time per run) add to the same set of files.  Two jobs running AT THE     *
+// *   SAME TIME must not compute the same source time with the same stub (the last one    *
+// *   to write would win).  The files of the stub are listed before and after the         *
+// *   computation.  See wiki/perambulator_handler.md#repeated-and-concurrent-runs.        *
 // *                                                                                       *
 // *****************************************************************************************
 
@@ -267,11 +268,10 @@ void doLaphQuarkPerambulators(XMLHandler& xmltask)
 
  Q.setInverter(invinfo);
  printLaph("Inverter initialized in PerambulatorHandler");
-    // suffix map = which file FileNameStub.N holds which FileKey (source time, source
-    // spin).  At this point it lists only the files that were already on disk when the
-    // handler was created (their headers are read by the constructor).
- printLaph("\nSuffix map BEFORE the computation (files already on disk):");
- Q.outputSuffixMap();
+    // the perambulator files of the stub already on disk (one per source time), with
+    // their numbers of missing records
+ printLaph("\nPerambulator files BEFORE the computation:");
+ Q.outputFileList();
 
      // now do the computations!
  StopWatch outer; outer.start();
@@ -281,17 +281,10 @@ void doLaphQuarkPerambulators(XMLHandler& xmltask)
 
  outer.stop();
 
-    // Print the suffix map again.  A FileKey that was not on file gets a NEW file during
-    // computePerambulators (first free suffix N), and the output handler adds it to its
-    // in-memory file map.  This second print is therefore the only place in the log that
-    // says which suffix N holds the source times computed by this run (the file name
-    // itself does not contain the source time).  Cost: outputSuffixMap() only loops over
-    // that in-memory std::map (at most MaxFileNumber-MinFileNumber+1 entries) and prints on
-    // the primary rank; no file is opened and no MPI communication is done, so the run
-    // time is unaffected.  It is printed after outer.stop(), so the reported total time
-    // is that of the computation alone.
- printLaph("\nSuffix map AFTER the computation (includes the files created by this run):");
- Q.outputSuffixMap();
+    // the files again, now with those written by this run.  Printed after outer.stop(), so
+    // that the reported total time is that of the computation alone
+ printLaph("\nPerambulator files AFTER the computation:");
+ Q.outputFileList();
 
  printLaph(make_strf("LAPH_PERAMBULATORS: total time = %g secs",
            outer.getTimeInSeconds()));
@@ -362,8 +355,6 @@ void doLaphQuarkPerambulators(XMLHandler& xmltask)
 // *            <PerambulatorFileListInfo>            (ordinary perambulator files)        *
 // *               <FileListInfo>                                                          *
 // *                  <FileNameStub>/path/quark_perambs_1</FileNameStub>                   *
-// *                  <MinFileNumber>0</MinFileNumber>                                     *
-// *                  <MaxFileNumber>200</MaxFileNumber>                                   *
 // *               </FileListInfo>                                                         *
 // *            </PerambulatorFileListInfo>                                                *
 // *            <InverterInfo> ... </InverterInfo>                                         *
@@ -421,18 +412,20 @@ void doLaphQuarkPerambulators(XMLHandler& xmltask)
 // *    - momentum convention: phase exp(-i q.x), q = 2 pi n / L, x = global coordinates;  *
 // *      with O(p) = sum_x exp(-i p.x) O(x) at the sink, p_f = p_i - q.  The aliasing     *
 // *      check requires 2*floor(sqrt(q^2max)) < L in each spatial direction.              *
-// *    - file names and repeated runs: the files are FileNameStub.N; the suffix N says    *
-// *      nothing about the content.  The key of a file, (t_i, t_f, source spin) for the   *
-// *      generalized and (t0, source spin) for the ordinary perambulators, is in its XML  *
-// *      header.  At start the headers of all existing files are read, and a key not yet  *
-// *      on file gets a new file with the first free suffix.  Hence runs done ONE AFTER   *
-// *      ANOTHER with the same stubs and different (t_i, t_f) never overwrite or skip     *
-// *      each other's data (only the ordinary perambulators of a t0 already on file are   *
-// *      not rewritten: they are the same data).  Two jobs running AT THE SAME TIME must  *
-// *      NOT share a FileNameStub (suffix race; a common t0 would give two files with the *
-// *      same key): give each job its own pair of stubs, e.g. with t_i and t_f in them.   *
-// *      Both suffix maps are printed before and after the computation (the second print  *
-// *      also lists the files created by this run).                                       *
+// *    - file names and repeated runs.  Generalized perambulators: the files are          *
+// *      FileNameStub.N; the suffix N says nothing about the content.  The key of a file, *
+// *      (t_i, t_f, source spin), is in its XML header.  At start the headers of all      *
+// *      existing files are read, and a key not yet on file gets a new file with the first*
+// *      free suffix.  Ordinary perambulators: one HDF5 file per t0, named and written as *
+// *      in LAPH_QUARK_PERAMBULATORS (held in memory while computed, at most two at a     *
+// *      time, t_i and t_f, written after each source spin of the source leg and at the   *
+// *      end of each sink leg); the ordinary perambulators already on file are not        *
+// *      rewritten (they are the same data).  Hence runs done ONE AFTER ANOTHER with the  *
+// *      same stubs and different (t_i, t_f) never overwrite or skip each other's data.   *
+// *      Two jobs running AT THE SAME TIME must NOT share a FileNameStub (suffix race; a  *
+// *      common t0 would be written by both): give each job its own pair of stubs, e.g.   *
+// *      with t_i and t_f in them.  The suffix map of the generalized perambulator files  *
+// *      and the ordinary perambulator files are printed before and after the computation.*
 // *      See wiki/perambulator_handler.md#repeated-and-concurrent-runs.                   *
 // *****************************************************************************************
 
@@ -552,13 +545,14 @@ void doLaphGenerPerambulators(XMLHandler& xmltask)
 
  Q.setInverter(invinfo);
  printLaph("Inverter initialized in GenPerambulatorHandler");
-    // suffix maps = which file FileNameStub.N holds which file key: (t_i, t_f, source
-    // spin) for the generalized and (t0, source spin) for the ordinary perambulators.
-    // At this point they list only the files that were already on disk when the
-    // output handlers were created (their headers are read by the constructors).
- printLaph("\nSuffix maps BEFORE the computation (files already on disk):");
+    // suffix map = which file FileNameStub.N holds which file key (t_i, t_f, source spin)
+    // of the generalized perambulators; at this point it lists only the files that were
+    // already on disk when the output handler was created (their headers are read by the
+    // constructor).  The ordinary perambulator files (one HDF5 file per t0) on disk are
+    // listed with their numbers of missing records.
+ printLaph("\nFiles BEFORE the computation (already on disk):");
  Q.outputSuffixMap();               // generalized perambulator files
- Q.outputPerambulatorSuffixMap();   // ordinary perambulator files
+ Q.outputPerambulatorFileList();    // ordinary perambulator files
 
      // now do the computations!
  StopWatch outer; outer.start();
@@ -568,18 +562,17 @@ void doLaphGenerPerambulators(XMLHandler& xmltask)
 
  outer.stop();
 
-    // Print both suffix maps again.  A file key that was not on file gets a NEW file
-    // during computeGenPerambulators (first free suffix N), and the output handler adds
-    // it to its in-memory file map.  This second print is therefore the only place in
-    // the log that says which suffix N holds the (t_i, t_f) and t0 computed by this run
-    // (the file names themselves do not contain the times).  Cost: each call only loops
-    // over that in-memory std::map (at most MaxFileNumber-MinFileNumber+1 entries) and
-    // prints on the primary rank; no file is opened and no MPI communication is done,
-    // so the run time is unaffected.  It is printed after outer.stop(), so the reported
-    // total time is that of the computation alone.
- printLaph("\nSuffix maps AFTER the computation (include the files created by this run):");
+    // Print both lists again.  A file key that was not on file gets a NEW generalized
+    // perambulator file during computeGenPerambulators (first free suffix N), and the
+    // output handler adds it to its in-memory file map.  This second print is therefore
+    // the only place in the log that says which suffix N holds the (t_i, t_f) computed by
+    // this run (those file names do not contain the times).  Cost: the suffix map is an
+    // in-memory std::map printed on the primary rank; the ordinary perambulator files are
+    // looked at by the primary rank (one per source time).  It is printed after
+    // outer.stop(), so the reported total time is that of the computation alone.
+ printLaph("\nFiles AFTER the computation (including those written by this run):");
  Q.outputSuffixMap();               // generalized perambulator files
- Q.outputPerambulatorSuffixMap();   // ordinary perambulator files
+ Q.outputPerambulatorFileList();    // ordinary perambulator files
 
  printLaph(make_strf("LAPH_GENER_PERAMBULATORS: total time = %g secs",
            outer.getTimeInSeconds()));
@@ -619,9 +612,9 @@ void doLaphGenerPerambulators(XMLHandler& xmltask)
 // *               <clovCoeff>2.0668577</clovCoeff>                                        *
 // *               <TimeBC> antiperiodic </TimeBC>                                         *
 // *             </QuarkActionInfo>                                                        *
-// *            <FileListInfo>/path/quark_perambs_1</FileNameStub>                         *
-// *               <MinFileNumber>0</MinFileNumber>                                        *
-// *               <MaxFileNumber>200</MaxFileNumber>                                      *
+// *            <FileListInfo>                                                             *
+// *               <FileNameStub>/path/quark_perambs_1</FileNameStub>                      *
+// *               <FileMode>overwrite</FileMode>  (optional: protect default)             *
 // *            </FileListInfo>                                                            *
 // *         </QuarkPerambulatorInfo>                                                      *
 // *         <CheckSet>                                                                    *
@@ -743,19 +736,18 @@ void doLaphCheckPerambulators(XMLHandler& xmltask)
 // *               <clovCoeff>2.0668577</clovCoeff>                                        *
 // *               <TimeBC> antiperiodic </TimeBC>                                         *
 // *             </QuarkActionInfo>                                                        *
-// *            <FileListInfo>/path/quark_perambs_1</FileNameStub>                         *
-// *               <MinFileNumber>0</MinFileNumber>                                        *
-// *               <MaxFileNumber>200</MaxFileNumber>                                      *
+// *            <FileListInfo>                                                             *
+// *               <FileNameStub>/path/quark_perambs_1</FileNameStub>                      *
+// *               <FileMode>overwrite</FileMode>  (optional: protect default)             *
 // *            </FileListInfo>                                                            *
 // *         </QuarkPerambulatorInfo>                                                      *
 // *         <InputFileListInfos>                                                          *
-// *            <FileListInfo>/path/quark_perambs_1</FileNameStub>                         *
-// *               <MinFileNumber>0</MinFileNumber>                                        *
-// *               <MaxFileNumber>200</MaxFileNumber>                                      *
+// *            <FileListInfo>                                                             *
+// *               <FileNameStub>/path/quark_perambs_1</FileNameStub>                      *
+// *               <FileMode>overwrite</FileMode>  (optional: protect default)             *
 // *            </FileListInfo>                                                            *
-// *            <FileListInfo>/path/quark_perambs_2</FileNameStub>                         *
-// *               <MinFileNumber>0</MinFileNumber>                                        *
-// *               <MaxFileNumber>200</MaxFileNumber>                                      *
+// *            <FileListInfo>                                                             *
+// *               <FileNameStub>/path/quark_perambs_2</FileNameStub>                      *
 // *            </FileListInfo>                                                            *
 // *                    ...                                                                *
 // *         </InputFileListInfos>                                                         *

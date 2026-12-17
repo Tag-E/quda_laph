@@ -64,8 +64,11 @@ The blanks at both ends of every file name and stub are removed. For `<SmearedGa
 convention kept from earlier versions: [utils](https://github.com/Tag-E/quda_laph/wiki/utils#files)); the
 `<FileNameStub>` of a file list and `<LogFileStub>` are used as written. Relative names are relative to the working directory
 of the run. No task overwrites a file of the smeared field or of the eigenvectors: an existing file makes the task
-skip its work. The perambulator files are lists `stub.N`, described on
-[filelist_info](https://github.com/Tag-E/quda_laph/wiki/filelist_info#input).
+skip its work. The perambulators are HDF5 files, one per source time, named after the `<FileNameStub>`: the stub
+with `{tsrc}` replaced by the source time, or with `_tsrc<t>` appended, and `.h5`
+([Output files](https://github.com/Tag-E/quda_laph/wiki/Output-files#the-files)); `<MinFileNumber>` and
+`<MaxFileNumber>` are ignored for them, with a notice. The generalized perambulator files are lists `stub.N`,
+described on [filelist_info](https://github.com/Tag-E/quda_laph/wiki/filelist_info#input).
 
 ### Testing mode
 
@@ -108,25 +111,29 @@ The usual input computes everything for one gauge configuration in one run:
 
 The perambulator task finds the eigenvectors in memory. Giving it the same stub `S` costs nothing and makes the same
 input work again in a later job ([below](#reusing-the-eigenvectors)). Put the configuration number into `S`: the
-eigenvector files are read back without checking their configuration
+eigenvector file is read back without checking its configuration
 ([quark_smearing_handler](https://github.com/Tag-E/quda_laph/wiki/quark_smearing_handler#notes)).
 
 ### Reusing the eigenvectors
 
 Run the same input again (a later source time, or after a job was stopped by its time limit): `SMEAR_GAUGE_FIELD`
-smears again (cheap), `SMEAR_QUARK_FIELD` finds the files of `S` and skips the eigensolve, and the perambulator task
-reads the eigenvectors from the files of its stub. Without the stub in the perambulator task, it stops with
-`Could not load the LapH eigenvectors--computation cannot continue`. The skip happens as soon as **one** file `S_level.<k>`
-exists: after a job that was killed while writing them, remove the incomplete set.
+smears again (cheap), `SMEAR_QUARK_FIELD` finds the file of `S` and skips the eigensolve, and the perambulator task
+reads the eigenvectors from the file of its stub. Without the stub in the perambulator task, it stops with
+`Could not load the LapH eigenvectors--computation cannot continue`. The file gets its name only when it is complete: a
+job killed while writing it leaves a hidden temporary file `.S.h5.tmp-<job id>`, which can be removed, and the next
+run computes the eigenvectors again.
 
 ### Restarting and adding source times
 
 Perambulator records already on file are not computed again (unless the file list is in overwrite mode): a stopped
 run is completed by running the same input again, and new source times are added by appending `<Computation>` blocks.
-A file that was being written when a job was killed is incomplete and stops the next run; remove it
+A perambulator file holds what was computed up to its last checkpoint (after each source spin) and is always
+readable. A binary file of generalized perambulators that was being written when a job was killed is incomplete and
+stops the next run; remove it
 ([Output files](https://github.com/Tag-E/quda_laph/wiki/Output-files#complete-and-incomplete-files)). Jobs running at
-the same time must not share a file stub: give each its own, and merge the ordinary perambulators afterwards with
-`LAPH_MERGE_PERAMBULATORS` ([perambulator_handler](https://github.com/Tag-E/quda_laph/wiki/perambulator_handler#repeated-and-concurrent-runs)).
+the same time must not compute the same source time into the same file, and must not share the stub of generalized
+perambulators: give each its own, and merge the ordinary perambulators afterwards with `LAPH_MERGE_PERAMBULATORS`
+([perambulator_handler](https://github.com/Tag-E/quda_laph/wiki/perambulator_handler#repeated-and-concurrent-runs)).
 
 ### One configuration per run
 
@@ -188,11 +195,12 @@ Stout-smears the spatial links of the gauge configuration with QUDA, keeps the r
 | --- | --- | --- | --- |
 | `<GaugeConfigurationInfo>` | a direct child of `<Task>` | an error: `Bad XML input: Expected one <GaugeConfigurationInfo> tag` | [gauge_configuration_info](https://github.com/Tag-E/quda_laph/wiki/gauge_configuration_info#input) |
 | `<GluonStoutSmearingInfo>` | a direct child of `<Task>` | an error: `Bad XML input to GluonSmearingInfo` | [field_smearing_info](https://github.com/Tag-E/quda_laph/wiki/field_smearing_info#input) |
-| `<SmearedGaugeFileName>` | a direct child of `<Task>` | no file | a file name. If the file exists, the task does nothing (`already exists`); if the smeared field is already in memory (an earlier task), it computes nothing and writes no file. A directory that does not exist stops the run (`IOFMHandler error with file ...`). Given twice: ignored |
+| `<SmearedGaugeFileName>` | a direct child of `<Task>` | no file | a file name: an HDF5 file, `.h5` appended if missing. If the file exists, the task does nothing (`already exists`); if the smeared field is already in memory (an earlier task), it computes nothing and writes no file. Missing folders are created. Given twice: ignored |
+| `<RemoveUnsmearedGaugeField/>` | anywhere in `<Task>` | the unsmeared gauge field stays on the GPU and in memory | a flag (its content is not read): after the smearing, the unsmeared gauge field is removed from the GPU and from memory, to free both; a later task that needs it (the eigensolver of `SMEAR_QUARK_FIELD`, the perambulator tasks) reads it again from its file. Nothing is removed when the task does nothing (see above) |
 
-Output: the smeared field in memory (for `SMEAR_QUARK_FIELD`) and the file, ID `Laph--SmearedGaugeField4D`
-([Output files](https://github.com/Tag-E/quda_laph/wiki/Output-files#the-files)). A `<Verbosity>` is not read by this
-task.
+Output: the smeared field in memory (for `SMEAR_QUARK_FIELD`) and the HDF5 file, dataset `gauge`
+([Output files](https://github.com/Tag-E/quda_laph/wiki/Output-files#smeared-gauge-field)). A `<Verbosity>` is not read
+by this task.
 
 ## SMEAR_QUARK_FIELD
 
@@ -246,17 +254,17 @@ file name can be left out.
 | Tag | Where | If absent | Values and checks |
 | --- | --- | --- | --- |
 | `<GaugeConfigurationInfo>`, `<GluonStoutSmearingInfo>` | direct children of `<Task>` | an error | as for `SMEAR_GAUGE_FIELD` |
-| `<SmearedGaugeFileName>` | a direct child of `<Task>` | the smeared field must be in memory | a file written by `SMEAR_GAUGE_FIELD`, read only if the field is not in memory; its header must match. Neither: `Unable to get the smeared gauge field: cannot continue`. Given twice: ignored |
+| `<SmearedGaugeFileName>` | a direct child of `<Task>` | the smeared field must be in memory | a file written by `SMEAR_GAUGE_FIELD` (`.h5` appended if missing), read only if the field is not in memory; its header must match. Neither: `Unable to get the smeared gauge field: cannot continue`. Given twice: ignored |
 | `<QuarkLaphSmearingInfo>` | a direct child of `<Task>` | an error | [field_smearing_info](https://github.com/Tag-E/quda_laph/wiki/field_smearing_info#input) |
-| `<SmearedQuarkFileStub>` | a direct child of `<Task>` | no files | a stub: files `<stub>_level.0` ... `<stub>_level.<Nev-1>`. If one of them exists, the eigensolve is skipped and nothing is put into memory. Given twice: ignored |
-| `<LaphEigenvaluesFileName>` | a direct child of `<Task>` | no file | this fork: one file; at most once (`SMEAR_QUARK_FIELD: the tag <LaphEigenvaluesFileName> may appear at most once`); empty: `... could not read a file name from <LaphEigenvaluesFileName> (empty tag?) ...`. When it is written, refused or skipped: [quark_smearing_handler](https://github.com/Tag-E/quda_laph/wiki/quark_smearing_handler#the-eigenvalue-file-this-fork) |
+| `<SmearedQuarkFileStub>` | a direct child of `<Task>` | no file | a stub: one HDF5 file, the stub with `.h5` appended if missing, holding the eigenvectors and their eigenvalues. If it exists, the eigensolve is skipped and nothing is put into memory. Missing folders are created. Given twice: ignored |
+| `<LaphEigenvaluesFileName>` | a direct child of `<Task>` | no file | this fork: one HDF5 file, `.h5` appended if missing; at most once (`SMEAR_QUARK_FIELD: the tag <LaphEigenvaluesFileName> may appear at most once`); empty: `... could not read a file name from <LaphEigenvaluesFileName> (empty tag?) ...`. When it is written, refused or skipped: [quark_smearing_handler](https://github.com/Tag-E/quda_laph/wiki/quark_smearing_handler#the-eigenvalue-file-this-fork) |
 | `<LaphEigenSolverInfo>` | a direct child of `<Task>` | an error: `Bad XML input: Expected one <LaphEigenSolverInfo> tag` | [laph_eigen_info](https://github.com/Tag-E/quda_laph/wiki/laph_eigen_info#input), including the flag `<CheckSolution/>` |
 | `<Verbosity>` | a direct child of `<Task>` | the level of the run | `none`, `low`, `medium` or `med`, `high` or `full`, for this task only; another value: `Invalid input string for verbosity` |
 | `<PrintEigenvalues/>` | a direct child of `<Task>` | off | a flag: prints the eigenvalues of every time slice |
 
-Output: the eigenvectors in memory (for the perambulator tasks), the files `<stub>_level.<k>` (ID
-`Laph--SmearedQuarkLevelFile`) and the eigenvalue file (ID `Laph--SmearedQuarkEigenvalues`)
-([Output files](https://github.com/Tag-E/quda_laph/wiki/Output-files#the-files)).
+Output: the eigenvectors in memory (for the perambulator tasks), the HDF5 eigenvector file (datasets `eigvecs` and
+`eigenvalues`: [Output files](https://github.com/Tag-E/quda_laph/wiki/Output-files#eigenvectors)) and the HDF5
+eigenvalue file ([Output files](https://github.com/Tag-E/quda_laph/wiki/Output-files#eigenvalues)).
 
 ## LAPH_QUARK_PERAMBULATORS
 
@@ -304,7 +312,6 @@ computation: [perambulator_handler](https://github.com/Tag-E/quda_laph/wiki/pera
          </QuarkActionInfo>
          <FileListInfo>
             <FileNameStub>/path/to/out/perambs_n1</FileNameStub>
-            <MaxFileNumber>255</MaxFileNumber>
          </FileListInfo>
          <InverterInfo>
             <Name>GCR_MULTIGRID</Name>
@@ -333,7 +340,7 @@ computation: [perambulator_handler](https://github.com/Tag-E/quda_laph/wiki/pera
 | `<GaugeConfigurationInfo>`, `<GluonStoutSmearingInfo>`, `<QuarkLaphSmearingInfo>` | direct children of `<QuarkPerambulatorInfo>` | an error | as for the smearing tasks; they must match the eigenvectors (whose files are checked except for the configuration) |
 | `<SmearedQuarkFileStub>` | a direct child of `<QuarkPerambulatorInfo>` | the eigenvectors must be in memory | the stub of `SMEAR_QUARK_FIELD`, read only if they are not in memory. Neither: `Could not load the LapH eigenvectors--computation cannot continue` |
 | `<QuarkActionInfo>` | anywhere inside `<QuarkPerambulatorInfo>`, exactly once | an error | [quark_action_info](https://github.com/Tag-E/quda_laph/wiki/quark_action_info#input) |
-| `<FileListInfo>` | anywhere inside `<QuarkPerambulatorInfo>`, exactly once | an error: `seek unique of tag FileListInfo failed: none or plural` | [filelist_info](https://github.com/Tag-E/quda_laph/wiki/filelist_info#input); one file per source time and source spin, so `<MaxFileNumber>` must leave room for 4 files per source time (the default, 0, allows one file: `no suffix numbers are available ...`) |
+| `<FileListInfo>` | anywhere inside `<QuarkPerambulatorInfo>`, exactly once | an error: `seek unique of tag FileListInfo failed: none or plural` | `<FileNameStub>`: one HDF5 file per source time, the stub with `{tsrc}` replaced by the time or with `_tsrc<t>` appended, `.h5` (missing folders are created; any other `{...}` stops the run); `<FileMode>overwrite</FileMode>` computes the records on file again. `<MinFileNumber>` and `<MaxFileNumber>` are ignored, with a notice ([filelist_info](https://github.com/Tag-E/quda_laph/wiki/filelist_info#input)) |
 | `<InverterInfo>` | anywhere inside `<QuarkPerambulatorInfo>`, exactly once | an error: `seek unique of tag InverterInfo failed: none or plural` | [inverter_info](https://github.com/Tag-E/quda_laph/wiki/inverter_info#input); the multigrid solver needs `single` for `<CUDASloppyPrecision>` |
 | `<ExtraSolutionChecks/>` | a direct child of `<QuarkPerambulatorInfo>` | off | a flag: QUDA applies the Dirac matrix to each solution and the largest difference from the source is printed |
 | `<UpperSpinComponentsOnly/>` | a direct child of `<QuarkPerambulatorInfo>` | off | a flag. **Do not use it**: it corrupts memory and the records ([perambulator_handler](https://github.com/Tag-E/quda_laph/wiki/perambulator_handler#notes)) |
@@ -343,11 +350,14 @@ computation: [perambulator_handler](https://github.com/Tag-E/quda_laph/wiki/pera
 | `<ReportGflops/>` | a direct child of `<Task>` | off | a flag: prints what QUDA reports for each solve, `... speed was N gflops` (a count, not a rate: [perambulator_handler](https://github.com/Tag-E/quda_laph/wiki/perambulator_handler#notes)) |
 | `<TestingMode>` | a direct child of `<Task>` | off | [above](#testing-mode) |
 
-Output: the files `stub.N`, one per source time and source spin, ID `Laph--QuarkPeramb`
-([Output files](https://github.com/Tag-E/quda_laph/wiki/Output-files#the-files)). The log prints the suffix map (which
-file holds which source time and spin) before and after the computation, and ends the task with
-`LAPH_PERAMBULATORS: ran successfully` (sic). Solves that did not converge leave their records missing without stopping the task: run the
-same input again, or check the files with `LAPH_CHECK_PERAMBULATORS`.
+Output: one HDF5 file per source time, for the example `/path/to/out/perambs_n1_tsrc0.h5` and
+`/path/to/out/perambs_n1_tsrc12.h5`, with the dataset `peram[t, n, k, a, b]`
+([Output files](https://github.com/Tag-E/quda_laph/wiki/Output-files#perambulators)). Each file is held in memory
+while it is computed and written after each source spin; the log prints the memory it takes, each write
+(`perambulator file NAME written in S seconds (M of N records missing)`), and the files of the stub before and after
+the computation, and ends the task with `LAPH_PERAMBULATORS: ran successfully` (sic). Solves that did not converge
+leave their records missing (NaN) without stopping the task: run the same input again, or check the files with
+`LAPH_CHECK_PERAMBULATORS`.
 
 ## LAPH_GENER_PERAMBULATORS
 
@@ -401,7 +411,6 @@ method and computation: [perambulator_handler](https://github.com/Tag-E/quda_lap
          <PerambulatorFileListInfo>
             <FileListInfo>
                <FileNameStub>/path/to/out/gen_job_perambs_n1</FileNameStub>
-               <MaxFileNumber>255</MaxFileNumber>
             </FileListInfo>
          </PerambulatorFileListInfo>
          <InverterInfo>
@@ -454,8 +463,11 @@ times:
       <TestingMode>true</TestingMode>
 ```
 
-Output: the generalized and the ordinary perambulator files, and both suffix maps before and after the computation;
-the task ends with `LAPH_GENER_PERAMBULATORS: ran successfully`. A sink-leg solve that does not converge stops the run.
+Output: the generalized perambulator files (`stub.N`) and the ordinary perambulator files (one HDF5 file per source
+time, as for `LAPH_QUARK_PERAMBULATORS`, written after each source spin of the source leg and at the end of each sink
+leg); the suffix map of the generalized and the list of the ordinary perambulator files are printed before and after
+the computation; the task ends with `LAPH_GENER_PERAMBULATORS: ran successfully`. A sink-leg solve that does not
+converge stops the run.
 
 ## LAPH_CHECK_PERAMBULATORS
 
@@ -496,7 +508,6 @@ the right size, without NaN. It solves nothing. Code:
          </QuarkActionInfo>
          <FileListInfo>
             <FileNameStub>/path/to/out/perambs_n1</FileNameStub>
-            <MaxFileNumber>255</MaxFileNumber>
          </FileListInfo>
       </QuarkPerambulatorInfo>
       <CheckSet>
@@ -515,19 +526,20 @@ the right size, without NaN. It solves nothing. Code:
 
 | Tag | Where | If absent | Values and checks |
 | --- | --- | --- | --- |
-| `<QuarkPerambulatorInfo>` | a direct child of `<Task>` | an error | `<GaugeConfigurationInfo>`, the two smearings, `<QuarkActionInfo>` and `<FileListInfo>` as in `LAPH_QUARK_PERAMBULATORS`, describing the files to check; their headers must match. No inverter, no eigenvectors |
+| `<QuarkPerambulatorInfo>` | a direct child of `<Task>` | an error | `<GaugeConfigurationInfo>`, the two smearings, `<QuarkActionInfo>` and `<FileListInfo>` as in `LAPH_QUARK_PERAMBULATORS`, describing the files to check; a file whose header does not match fails its checks. No inverter, no eigenvectors |
 | `<CheckSet>` | anywhere inside `<Task>`, exactly once | an error: `seek unique of tag CheckSet failed: none or plural` | `<Check>` blocks with `<SourceTime>` and, optionally, `<SourceLaphEigvecIndices>` or `<SourceLaphEigvecIndexMin>` and `<SourceLaphEigvecIndexMax>` (all eigenvectors by default; a subset needs no testing mode; a repeated or lone selection tag means all): [perambulator_handler](https://github.com/Tag-E/quda_laph/wiki/perambulator_handler#check-and-merge) |
-| `<LogFileStub>` | a direct child of `<Task>` | `perambs_check` | the logs are `<stub>_0.checklog`, `<stub>_1.checklog`, ..., one per check and source spin. Given twice: ignored |
-| `<VerboseOutput/>` | a direct child of `<Task>` | off | a flag: the logs list the records that failed |
+| `<LogFileStub>` | a direct child of `<Task>` | `perambs_check` | the logs are `<stub>_0.checklog`, `<stub>_1.checklog`, ..., one per check and source spin (log $`{4c + b - 1}`$ for check $`{c}`$ and source spin $`{b}`$). Given twice: ignored |
+| `<VerboseOutput/>` | a direct child of `<Task>` | off | a flag: the logs list the records that failed (missing, i.e. NaN) |
 | `<UpperSpinComponentsOnly/>` | a direct child of `<QuarkPerambulatorInfo>` | off | only for files written with two spins |
 
 Output: the logs, each with `Checks OK` or `Some checks FAILED`. The task succeeds even when checks fail: read the
-logs. Each log is written by one MPI rank.
+logs. Each check (source time) is done by one MPI rank, which reads its file alone and writes its four logs.
 
 ## LAPH_MERGE_PERAMBULATORS
 
-Copies every record of several perambulator file lists into one list, for example the ordinary perambulators of jobs
-that ran at the same time with their own stubs. It solves nothing. Code:
+Copies the perambulators of several stubs into the files of one, source time by source time, for example the ordinary
+perambulators of jobs that ran at the same time with their own stubs, or the files of testing-mode runs with
+different source eigenvectors. It solves nothing. Code:
 [task_quark_perambulators](https://github.com/Tag-E/quda_laph/wiki/task_quark_perambulators#laph_merge_perambulators).
 This task always stopped before this fork ([details](https://github.com/Tag-E/quda_laph/wiki/task_quark_perambulators#origin)).
 
@@ -564,17 +576,14 @@ This task always stopped before this fork ([details](https://github.com/Tag-E/qu
          </QuarkActionInfo>
          <FileListInfo>
             <FileNameStub>/path/to/out/all_perambs_n1</FileNameStub>
-            <MaxFileNumber>255</MaxFileNumber>
          </FileListInfo>
       </QuarkPerambulatorInfo>
       <InputFileListInfos>
          <FileListInfo>
             <FileNameStub>/path/to/out/perambs_n1</FileNameStub>
-            <MaxFileNumber>255</MaxFileNumber>
          </FileListInfo>
          <FileListInfo>
             <FileNameStub>/path/to/out/gen_job_perambs_n1</FileNameStub>
-            <MaxFileNumber>255</MaxFileNumber>
          </FileListInfo>
       </InputFileListInfos>
    </Task>
@@ -587,13 +596,15 @@ ordinary perambulators written by that of `LAPH_GENER_PERAMBULATORS` (source tim
 | Tag | Where | If absent | Values and checks |
 | --- | --- | --- | --- |
 | `<QuarkPerambulatorInfo>` | a direct child of `<Task>` | an error | as for `LAPH_CHECK_PERAMBULATORS`; its `<FileListInfo>` is the output list |
-| `<InputFileListInfos>` | a direct child of `<Task>`, exactly once | an error, after the banner: `Must have one <InputFileListInfos> tag` | the input lists, each a `<FileListInfo>` that is a direct child of it; an empty block merges nothing |
+| `<InputFileListInfos>` | a direct child of `<Task>`, exactly once | an error, after the banner: `Must have one <InputFileListInfos> tag` | the input stubs, each in a `<FileListInfo>` that is a direct child of it (its `<FileMode>` is not used); an empty block merges nothing |
 
-The headers of the inputs must match the parameters. **A record that is already in the output stops the program**
-(`terminate called after throwing an instance of ...`, exit by `SIGABRT`), unless the output list has
-`<FileMode>overwrite</FileMode>`: merging twice into the same output, or giving the same input twice, ends the run this
-way, and the output files that had received records are left incomplete. A `<SmearedQuarkFileStub>`, which upstream's
-comments show, is not read.
+For every source time whose input file exists, the entries computed there (not NaN) are copied into the output file
+of that source time, which is created if missing and read back if it exists; the headers of the inputs must match the
+parameters. An entry that is already in the output with **another value stops the run** (`N entries of FILE differ
+from those of FILE already there`), unless the output list has `<FileMode>overwrite</FileMode>`, which replaces it;
+equal entries are fine, so merging twice, or giving the same input twice, changes nothing. The log says, per file,
+`merged A into B: N entries added, M identical, R replaced`. A `<SmearedQuarkFileStub>`, which upstream's comments show,
+is not read.
 
 ## The common info blocks
 

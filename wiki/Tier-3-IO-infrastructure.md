@@ -1,10 +1,11 @@
-**Tier 3 of 6**, in the folder [`source/tier3_io/`](https://github.com/Tag-E/quda_laph/tree/HEAD/source/tier3_io): the binary file format in which results are written and read (the IOMap, on top of MPI-IO or C++ file streams), the multi-file readers, and lists of files.
+**Tier 3 of 6**, in the folder [`source/tier3_io/`](https://github.com/Tag-E/quda_laph/tree/HEAD/source/tier3_io): the access to HDF5 files and the layout of quda_laph's HDF5 output files; the binary file format in which results were written and read before (the IOMap, on top of MPI-IO or C++ file streams), the multi-file readers, and lists of files.
 
 A file of this tier may include headers of this tier and of tiers 1 to 2, never of a higher tier. The rule and the other tiers are described on the [Home page](https://github.com/Tag-E/quda_laph/wiki#source-layout).
 
-> **Origin:** all four modules of this tier are upstream code by Colin Morningstar, carried over from his earlier LapH
-> software built on Chroma and QDP++. This fork has changed only their comments and, when the sources were sorted
-> into tiers, the paths of their `#include` lines. Each page says how this was checked.
+> **Origin:** the four modules of the binary format are upstream code by Colin Morningstar, carried over from his
+> earlier LapH software built on Chroma and QDP++. This fork has changed only their comments and, when the sources were
+> sorted into tiers, the paths of their `#include` lines. The three HDF5 modules were written for this fork. Each page
+> says how this was checked.
 
 ## Files
 
@@ -16,6 +17,9 @@ Each module (a header and its implementation, if it has one) has a page of its o
 | [io_map](https://github.com/Tag-E/quda_laph/wiki/io_map) | [`io_map.h`](https://github.com/Tag-E/quda_laph/blob/HEAD/source/tier3_io/io_map.h) | a map from keys to values kept in a file: the format of every output file |
 | [data_io_handler](https://github.com/Tag-E/quda_laph/wiki/data_io_handler) | [`data_io_handler.h`](https://github.com/Tag-E/quda_laph/blob/HEAD/source/tier3_io/data_io_handler.h) | the writers and readers of one file or of a list of files, with checked headers and a cache |
 | [filelist_info](https://github.com/Tag-E/quda_laph/wiki/filelist_info) | [`filelist_info.h`](https://github.com/Tag-E/quda_laph/blob/HEAD/source/tier3_io/filelist_info.h), [`filelist_info.cc`](https://github.com/Tag-E/quda_laph/blob/HEAD/source/tier3_io/filelist_info.cc) | a numbered list of files, `stub.min` to `stub.max`, read from the input |
+| [hdf5_handler](https://github.com/Tag-E/quda_laph/wiki/hdf5_handler) | [`hdf5_handler.h`](https://github.com/Tag-E/quda_laph/blob/HEAD/source/tier3_io/hdf5_handler.h), [`hdf5_handler.cc`](https://github.com/Tag-E/quda_laph/blob/HEAD/source/tier3_io/hdf5_handler.cc) | HDF5 files, written and read serially or by all MPI ranks at once (this fork) |
+| [laph_h5_layout](https://github.com/Tag-E/quda_laph/wiki/laph_h5_layout) | [`laph_h5_layout.h`](https://github.com/Tag-E/quda_laph/blob/HEAD/source/tier3_io/laph_h5_layout.h), [`laph_h5_layout.cc`](https://github.com/Tag-E/quda_laph/blob/HEAD/source/tier3_io/laph_h5_layout.cc) | the layout of quda_laph's HDF5 files: datasets, axes, attributes, file names (this fork) |
+| [perambulator_h5_file](https://github.com/Tag-E/quda_laph/wiki/perambulator_h5_file) | [`perambulator_h5_file.h`](https://github.com/Tag-E/quda_laph/blob/HEAD/source/tier3_io/perambulator_h5_file.h), [`perambulator_h5_file.cc`](https://github.com/Tag-E/quda_laph/blob/HEAD/source/tier3_io/perambulator_h5_file.cc) | an HDF5 file of perambulators held in memory, split over the MPI ranks, written whole at checkpoints (this fork) |
 
 ## Overview
 
@@ -64,6 +68,9 @@ io_fm_handler    IOFMHandler: std::fstream (serial build) or MPI-IO (parallel bu
 | io_map | io_fm_handler, utils, laph_stdio, layout_info | the standard library |
 | data_io_handler | io_map, filelist_info | the standard library |
 | filelist_info | xml_handler, utils, laph_stdio | the standard library |
+| hdf5_handler | utils, laph_stdio, layout_info, latt_field | HDF5's C library (parallel HDF5 and MPI in a parallel build) |
+| laph_h5_layout | hdf5_handler, utils, laph_stdio, layout_info | the standard library |
+| perambulator_h5_file | hdf5_handler, laph_h5_layout, utils, laph_stdio | MPI, in a parallel build (the sums over the ranks, the ranks of a node) |
 
 No file of the tier includes a header of QUDA. `io_map.h` and `data_io_handler.h` are templates, compiled in the
 files that use them; only `io_fm_handler.cc` and `filelist_info.cc` are compiled on their own.
@@ -90,6 +97,7 @@ mode:
 | the opening functions of `IOMap`, `put`, `get`, `flush`, `close`, `getHeader`, `peekHeader`, the destructor | [io_map](https://github.com/Tag-E/quda_laph/wiki/io_map) | they read and write through `IOFMHandler` |
 | the constructors of the data handlers, `getData` of a record not yet cached, `queryData` and `getKeys` when they open a file, `open`, `putData`, `flush`, `close`, `closeAll`, `clearData`, `outputKeys`, the destructors | [data_io_handler](https://github.com/Tag-E/quda_laph/wiki/data_io_handler) | they read and write through `IOMap` |
 | `FileListInfo::getFirstAvailableSuffix`, also in local mode | [filelist_info](https://github.com/Tag-E/quda_laph/wiki/filelist_info#notes) | `fileExists`: the primary rank looks and sends the answer |
+| the constructor of `PerambulatorH5File`, `load`, `write`, `mergeFrom`; `putRecord` with the same records on all ranks | [perambulator_h5_file](https://github.com/Tag-E/quda_laph/wiki/perambulator_h5_file#classes-and-functions) | the memory check and the table of missing records are summed over the ranks; the file is read and written by all ranks at once |
 
 The other functions are local: the questions about an object (`isOpen`, `exist`, `size`, `queryFile`,
 `getFileKeys`, ...), `getChecksum`, `removeData`, and the members of `FileListInfo` other than
@@ -119,6 +127,7 @@ The test programs of these pages ran in a serial build; the parallel code was on
 | data_io_handler | a header that does not match the run, two files with one file key, an unknown file key, no free file number, a file created by another job | a message, then `errorLaph` |
 | filelist_info | invalid input | an exception, reported by the main program as `Error on Task N: ...` |
 | filelist_info | invalid values given to the constructor | `errorLaph` |
+| perambulator_h5_file | an invalid layout, too little memory on a node, an existing file that is not HDF5 or does not match (shape, the owner's check) | a message, then `errorLaph` |
 
 ### Limits
 

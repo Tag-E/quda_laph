@@ -19,6 +19,8 @@
 #  *       CBLAS_LIB, CBLAS_INC the CBLAS library file and the folder of its header; searched for if not given       *
 #  *       GPUTOOLKIT_DIR       the CUDA (or ROCm) toolkit; default: the one QUDA's CMake package found              *
 #  *       GENPERAMB_CONTRACT   HOST (the default) or CUBLAS: where the generalized perambulators are contracted     *
+#  *       HDF5_ROOT            the HDF5 installation to use; default: the one whose wrapper h5pcc (parallel build)  *
+#  *                            or h5cc (serial build) is on the PATH, as an environment module puts it there        *
 #  *       CMAKE_BUILD_TYPE     Release by default                                                                   *
 #  *                                                                                                                 *
 #  *   It also finds out whether QUDA has the exponentiated clover term (HAVE_CLOVER_EXPONENTIAL). At the end, it    *
@@ -210,6 +212,50 @@ if(NOT CBLAS_LIB OR NOT CBLAS_INC)
 endif()
 
 #  *******************************************************************************************************************
+#  *   HDF5: the format of the output files                                                                          *
+#  *******************************************************************************************************************
+#  quda_laph writes every output file (the smeared gauge field, the LapH eigenvectors and eigenvalues, the
+#  perambulators) in HDF5, through HDF5's C library (wiki/Output-files.md). A parallel build writes the large data
+#  sets from all MPI ranks at once, through MPI-IO, which needs an HDF5 built with MPI ("parallel HDF5"); a serial
+#  build needs a serial HDF5 (the header of a parallel one includes mpi.h, which a serial build does not have).
+#  CMake's module FindHDF5 does the search, in this order: an hdf5-config.cmake (installed by an HDF5 built with
+#  CMake), the compiler wrapper of HDF5 (h5pcc for a parallel HDF5, h5cc for a serial one, which an environment module
+#  puts on the PATH; FindHDF5 asks it for its flags with "-show" and for its version and kind with "-showconfig"),
+#  then the usual folders. HDF5_ROOT, a CMake or an environment variable, names the installation to take instead.
+#  HDF5_PREFER_PARALLEL makes FindHDF5 look for h5pcc before h5cc. Version 1.10 or later is needed (the collective
+#  metadata calls of the parallel writers); FindHDF5 compares it with the version that it finds.
+#  FindHDF5 sets HDF5_FOUND, HDF5_VERSION, HDF5_IS_PARALLEL, HDF5_INCLUDE_DIRS, HDF5_DEFINITIONS and HDF5_C_LIBRARIES
+#  (library files, or HDF5's own imported target when found through hdf5-config.cmake); they are used below, rather
+#  than the target hdf5::hdf5, which needs CMake 3.19.
+if(LAPH_ARCH STREQUAL "PARALLEL")
+   set(HDF5_PREFER_PARALLEL TRUE)
+endif()
+find_package(HDF5 1.10 COMPONENTS C)
+if(NOT HDF5_FOUND)
+   message(FATAL_ERROR "No HDF5 library (version 1.10 or later) found: quda_laph writes its output files in HDF5. "
+                       "Load an HDF5 module (its compiler wrapper h5pcc, or h5cc for a serial build, on the PATH), "
+                       "or give the HDF5 installation with -DHDF5_ROOT=<its install folder> (wiki/Building.md#hdf5)")
+endif()
+#  The kind of HDF5 must match ARCH. HDF5_IS_PARALLEL is NONE when an hdf5-config.cmake does not say; then the
+#  sources check it themselves when they are compiled (H5_HAVE_PARALLEL of HDF5's header).
+if(HDF5_IS_PARALLEL STREQUAL "NONE")
+   set(LAPH_HDF5_KIND "parallel or serial: not said by its hdf5-config.cmake, checked when compiling")
+elseif(HDF5_IS_PARALLEL)
+   set(LAPH_HDF5_KIND "parallel")
+else()
+   set(LAPH_HDF5_KIND "serial")
+endif()
+if(LAPH_ARCH STREQUAL "PARALLEL" AND LAPH_HDF5_KIND STREQUAL "serial")
+   message(FATAL_ERROR "ARCH=PARALLEL needs an HDF5 built with MPI (parallel HDF5, compiler wrapper h5pcc), but the "
+                       "HDF5 found (${HDF5_C_LIBRARIES}) is serial. Load the HDF5 module of the MPI toolchain, or "
+                       "give a parallel HDF5 with -DHDF5_ROOT=<its install folder> (wiki/Building.md#hdf5)")
+elseif(LAPH_ARCH STREQUAL "SERIAL" AND LAPH_HDF5_KIND STREQUAL "parallel")
+   message(FATAL_ERROR "ARCH=SERIAL needs a serial HDF5 (compiler wrapper h5cc), but the HDF5 found "
+                       "(${HDF5_C_LIBRARIES}) was built with MPI. Give a serial HDF5 with "
+                       "-DHDF5_ROOT=<its install folder> (wiki/Building.md#hdf5)")
+endif()
+
+#  *******************************************************************************************************************
 #  *   GENPERAMB_CONTRACT: where the generalized perambulators are contracted                                        *
 #  *******************************************************************************************************************
 #  Contraction of the generalized perambulators (LAPH_GENER_PERAMBULATORS):
@@ -304,7 +350,7 @@ add_executable(quda_laph)
 #  wiki has a page per tier and per file).  Every .cc file must be listed here, in its folder.
 #  The list keeps the order it had before the move to the tier folders (quda_laph.cc first,
 #  then almost alphabetical): it is the link order, which fixes the order in which the global objects
-#  of different files are initialised, so changing it is not a pure move.
+#  of different files are initialised, so changing it is not a pure move.  New files are appended.
 target_sources(quda_laph PRIVATE
     tier6_tasks/quda_laph.cc
     tier1_infrastructure/byte_handler.cc
@@ -339,6 +385,9 @@ target_sources(quda_laph PRIVATE
     tier1_infrastructure/utils.cc
     tier1_infrastructure/verbosity_info.cc
     tier1_infrastructure/xml_handler.cc
+    tier3_io/hdf5_handler.cc
+    tier3_io/laph_h5_layout.cc
+    tier3_io/perambulator_h5_file.cc
     )
 
 #  The local includes name the folder of the header, relative to this directory, e.g.
@@ -362,6 +411,12 @@ if(LAPH_ARCH STREQUAL "PARALLEL")
    endif()
    target_link_libraries(quda_laph PUBLIC MPI::MPI_CXX)
 endif()
+
+#  HDF5: its header folders, the macros its wrapper asks for (target_compile_definitions drops their leading -D), and
+#  its library, with the libraries it needs in turn (such as libz), as the wrapper lists them.
+target_include_directories(quda_laph PRIVATE ${HDF5_INCLUDE_DIRS})
+target_compile_definitions(quda_laph PRIVATE ${HDF5_DEFINITIONS})
+target_link_libraries(quda_laph PUBLIC ${HDF5_C_LIBRARIES})
 
 #  OpenMP, if CMake finds it (GCC has it): quda_laph is then compiled with it (-fopenmp), and the host loops of the
 #  generalized perambulators (and the reordering of the gauge links read from a CLS file) use OMP_NUM_THREADS threads.
@@ -405,6 +460,7 @@ message(STATUS "  QUDA                : ${QUDA_PREFIX} (${QUDA_DESCRIPTION})")
 message(STATUS "  ARCH                : ${LAPH_ARCH} (${LAPH_ARCH_ORIGIN})")
 message(STATUS "  host CBLAS          : ${HOSTCBLAS}, ${CBLAS_LIB} (header in ${CBLAS_INC})")
 message(STATUS "  GPU toolkit         : ${LAPH_GPU_INCDIRS}, ${GPUTOOLKIT_LIBDIR} (from ${GPUTOOLKIT_ORIGIN})")
+message(STATUS "  HDF5                : ${HDF5_VERSION}, ${LAPH_HDF5_KIND} (${HDF5_C_LIBRARIES})")
 message(STATUS "  GENPERAMB_CONTRACT  : ${GENPERAMB_CONTRACT}")
 message(STATUS "  exponential clover  : ${LAPH_EXPONENTIAL_CLOVER}")
 message(STATUS "  OpenMP              : ${LAPH_OPENMP}")

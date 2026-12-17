@@ -12,12 +12,10 @@ perambulator task get the same `<SmearedQuarkFileStub>`
 ([Tasks and input XML](https://github.com/Tag-E/quda_laph/wiki/Tasks-and-input-XML#reusing-the-eigenvectors)). This
 works, but has weak points ([quark_smearing_handler](https://github.com/Tag-E/quda_laph/wiki/quark_smearing_handler#notes)):
 
-- one existing file `<stub>_level.<k>` is enough to skip the eigensolve, so an incomplete set, left by a job that was
-  killed while writing it, makes every later job skip the eigensolve and stop in the perambulator task;
-- after that skip the eigenvectors are not in HostGlobal, so the perambulator task needs its own stub; and the
+- after the skip of the eigensolve (the eigenvector file exists) the eigenvectors are not in HostGlobal, so the perambulator task needs its own stub; and the
   smeared field that `SMEAR_GAUGE_FIELD` put into HostGlobal stays in the host memory for the rest of the run, since
   only the eigensolve removes it;
-- the gauge configuration of the eigenvector files is not checked: files of another configuration are read without
+- the gauge configuration of the eigenvector file is not checked: a file of another configuration is read without
   a message;
 - the eigensolve needs the smeared field from `SMEAR_GAUGE_FIELD` (or from a smeared-field file); an input used for
   every job cannot know whether the eigensolve will run, so it keeps `SMEAR_GAUGE_FIELD`, which then smears for
@@ -26,16 +24,17 @@ works, but has weak points ([quark_smearing_handler](https://github.com/Tag-E/qu
 Proposals A to C below address them; with all three, a job needs only two tasks, `SMEAR_QUARK_FIELD` with the stub and
 the perambulator task.
 
-### A: check the whole set of eigenvector files
+### A: read the eigenvector file when it exists
 
-In `QuarkSmearingHandler::computeLaphEigenvectors`, replace the rule "one file exists, so return" by a decision on
-the whole set `<stub>_level.0` to `<stub>_level.<N-1>`, made only when the stub is not empty (today an empty stub
-makes the code look for `_level.0`, ... in the working directory):
+Since December 2026 the eigenvectors are in one HDF5 file, which gets its name only when it is complete, so an existing
+file is always a complete set (with the earlier binary files `<stub>_level.<k>`, one file of an incomplete set was
+enough to skip the eigensolve; this part of the former proposal is done). What remains: in
+`QuarkSmearingHandler::computeLaphEigenvectors`, replace the rule "the file exists, so return" by
 
-| The files | Then |
+| The file | Then |
 | --- | --- |
-| all there and valid | print that the eigenvectors are reused, read them into HostGlobal, remove the smeared field from HostGlobal (`GB::clearSmearedGaugeConfigData()`), return |
-| some there, or one of them invalid | stop with the list of the missing or invalid levels: "remove `<stub>_level.*` and submit again" |
+| there and valid (header and shape) | print that the eigenvectors are reused, read them into HostGlobal, remove the smeared field from HostGlobal (`GB::clearSmearedGaugeConfigData()`), return |
+| there but not valid | stop, with the reason: "remove the file and submit again" |
 | none | compute, as now |
 
 After A the eigenvectors are in HostGlobal after every `SMEAR_QUARK_FIELD`, computed or read, and a perambulator task
@@ -43,32 +42,19 @@ that follows it needs no stub; the stub stays supported for inputs without `SMEA
 
 Notes for the implementation:
 
-- **Valid, without stopping the run.** Opening an incomplete file through the data handlers stops the run
-  ([Output files](https://github.com/Tag-E/quda_laph/wiki/Output-files#complete-and-incomplete-files)). The
-  eigenvalue file is already inspected without that risk (`inspectExistingLaphEigenvaluesFile`): `IOMap::peekHeader`
-  reads the file ID and the header, `iomap_file_is_complete` reads the position of the map, and the header is then
-  compared. The same three steps work for each eigenvector file.
-- **A completion mark.** After the loop that writes the files, the primary rank writes a small file
-  `<stub>_level.complete` (holding, for example, the info XML). The set is complete when the mark, all $`{N}`$ files and
-  matching headers are there. For sets written before the mark existed, accept a set whose $`{N}`$ files are all
-  there, complete and with matching headers (and write the mark then). The files are written and closed one after
-  the other, so at most the last one written is incomplete.
-- **No automatic deletion.** Computing over a partial set would fail anyway: the data handler reopens the files on
-  disk, so writing a level that is already there is refused (protect mode) and an incomplete file stops the run
-  when it is opened; in a set with gaps, a missing level gets the first free suffix, and `writeHeader` stops unless
-  the suffix is the level (`level suffix does not match file key`).
-- **Reading.** `loadLaphEigenvectors` works only in read mode, and the header checks of the quark smearing and of the
-  level run only in read mode, but the handler of `computeLaphEigenvectors` is in write mode. Read through a temporary read-mode handler:
+- **Reading.** `loadLaphEigenvectors` works only in read mode, but the handler of `computeLaphEigenvectors` is in
+  write mode. Read through a temporary read-mode handler:
   `QuarkSmearingHandler reader(*gSmearPtr,*uPtr,*qSmearPtr,smearedQuarkFileStub,true); reader.queryLaphEigenvectors();`
+  It already checks the header and the shape, and returns false instead of stopping the run.
 - The messages about the eigenvalue file in the skip case stay as they are.
 
 ### B: check the gauge configuration of the eigenvector files
 
-`QuarkSmearingHandler::checkHeader` has the comparison of the gauge configuration commented out ("TO MATCH USQCD
-CHANGE LATER!!"), so a stub that points to the files of another configuration (a template variable not updated, for
-example) gives wrong perambulators without a message.
+`QuarkSmearingHandler::checkEigenvectorHeader` does not compare the gauge configuration, as upstream's `checkHeader`
+had that comparison commented out ("TO MATCH USQCD CHANGE LATER!!"), so a stub that points to the file of another
+configuration (a template variable not updated, for example) gives wrong perambulators without a message.
 
-The check can be switched on again for the files that quda_laph writes: `writeHeader` writes the whole
+The check can be switched on for the files that quda_laph writes: `eigenvectorHeader` writes the whole
 `<GaugeConfigurationInfo>`, and `GaugeConfigurationInfo::operator==` compares the ensemble, the configuration type
 and number, the Markov chain, the anisotropy and the boundary condition in time, not the file name or format
 ([Tier 4](https://github.com/Tag-E/quda_laph/wiki/Tier-4-Physics-metadata#comparisons)). The smeared-field files and
@@ -129,15 +115,25 @@ Tests on the cluster, on a small lattice ($`{24^3 \times 48}`$, $`{N_\mathrm{ev}
   compares $`{N_\mathrm{ev}}`$ exactly. `QuarkSmearingInfo::checkOK` (stored number at least the requested one) exists
   but is not used. To allow it, use `checkOK` in `checkHeader` and read only the levels 0 to $`{m-1}`$; the key in
   HostGlobal is then the requested info, not the stored one.
-- **Jobs at the same time.** Two jobs that start on a configuration before its eigenvector files exist both run the
-  eigensolve and both write the same files; two jobs that write into the same perambulator stub collide
+- **Jobs at the same time.** Two jobs that start on a configuration before its eigenvector file exists both run the
+  eigensolve and both write the file (each its own temporary file; the second rename replaces the first file with an
+  identical one); two jobs that compute the same source time into the same perambulator file each write their own
+  version (the last one wins, the records of the other are computed again by a later run), and two jobs that write
+  into the same stub of generalized perambulators collide
   ([perambulator_handler](https://github.com/Tag-E/quda_laph/wiki/perambulator_handler#repeated-and-concurrent-runs)).
-  A fix would be a lock file that the primary rank creates exclusively. Until then: chain the jobs of a new
-  configuration (with Slurm, `--dependency=afterok:<job id>`), and give jobs that run at the same time their own
-  output stubs.
+  A fix would be a lock file that the primary rank creates exclusively. For the HDF5 perambulator files, another fix
+  is to read the file on disk again just before each checkpoint and take the entries that another job has added
+  (`PerambulatorH5File::mergeFrom` without overwrite), so that concurrent writers add up instead of replacing each
+  other. Until then: chain the jobs of a new configuration (with Slurm, `--dependency=afterok:<job id>`), and give
+  jobs that run at the same time their own output stubs, or different source times.
+- **Finer checkpoints of the perambulators.** A perambulator file is written after each source spin, so a job that
+  stops loses up to $`{N_\mathrm{ev}}`$ solves. A checkpoint after each batch would cost a write of the whole file per
+  batch; a checkpoint whenever the time since the last one exceeds a multiple of the time of a write (say 20 times)
+  would bound both the loss and the cost of writing (to 5% of the run).
 - **Nothing left to compute.** When all records are on file, a perambulator task still loads the gauge field,
   computes the clover term, sets up the multigrid solver and reads the eigenvectors before the check of each source
-  finds nothing to do. Looking for missing records first, and returning if there are none, would save that time.
+  finds nothing to do. Looking for missing records first, and returning if there are none, would save that time; with
+  the HDF5 files, the attribute `n_missing_records` of each file says it without reading the data.
 - **The cost of keeping the eigenvectors.** A file of eigenvectors holds $`{48\,V}`$ bytes in double precision
   ($`{V}`$ the lattice volume): for $`{96^3 \times 192}`$ and $`{N_\mathrm{ev} = 768}`$, 8.2 GB per level and 6.3 TB per
   configuration; for $`{24^3 \times 48}`$ and $`{N_\mathrm{ev} = 32}`$, 1 GB per configuration. Reuse trades disk

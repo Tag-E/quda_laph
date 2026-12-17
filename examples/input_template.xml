@@ -64,14 +64,19 @@
          <LinkIterations>20</LinkIterations>
          <LinkStapleWeight>0.1</LinkStapleWeight>
       </GluonStoutSmearingInfo>
-      <!-- Optional: also write the smeared field to a file. A rerun that finds the file does not smear
-           again, and then leaves the field only in the file: give the same name to task 2.
+      <!-- Optional: also write the smeared field to an HDF5 file (".h5" is appended). A rerun that finds
+           the file does not smear again, and then leaves the field only in the file: give the same name
+           to task 2.
       <SmearedGaugeFileName>/path/to/out/smeared_gauge_n1</SmearedGaugeFileName>
+      -->
+      <!-- Optional: free the memory of the unsmeared gauge field (GPU and host) after the smearing; a
+           later task that needs it reads it again from its file.
+      <RemoveUnsmearedGaugeField/>
       -->
    </Task>
 
    <!-- 2. SMEAR_QUARK_FIELD: computes the LapH eigenvectors of every time slice, keeps them in memory
-        and writes them to files.
+        and writes them, with their eigenvalues, to one HDF5 file.
         https://github.com/Tag-E/quda_laph/wiki/Tasks-and-input-XML#smear_quark_field -->
    <Task>
       <Name>SMEAR_QUARK_FIELD</Name>
@@ -93,11 +98,11 @@
          <LaphSigmaCutoff>0.32</LaphSigmaCutoff>
          <NumberLaphEigvecs>64</NumberLaphEigvecs>
       </QuarkLaphSmearingInfo>
-      <!-- The eigenvector files (optional, recommended): a rerun of this job, or a later one, reads them
-           instead of solving again. Put the configuration number into the name: the files are read back
-           without a check of their configuration. -->
+      <!-- The eigenvector file (optional, recommended; ".h5" is appended): a rerun of this job, or a later
+           one, reads it instead of solving again. Put the configuration number into the name: the file is
+           read back without a check of its configuration. -->
       <SmearedQuarkFileStub>/path/to/out/laph_eigvecs_n1</SmearedQuarkFileStub>
-      <!-- The eigenvalues of minus the Laplacian, in one file (optional, this fork). -->
+      <!-- The eigenvalues of minus the Laplacian, in one HDF5 file (optional, this fork; ".h5" is appended). -->
       <LaphEigenvaluesFileName>/path/to/out/laph_eigvals_n1</LaphEigenvaluesFileName>
       <LaphEigenSolverInfo>
          <ResidualTolerance>1.0e-12</ResidualTolerance>
@@ -150,11 +155,14 @@
             <ExponentialClover/>
             -->
          </QuarkActionInfo>
-         <!-- The perambulator files: the stub followed by a number, here 0 to 255. One file per source
-              time and source spin, so 4 numbers per source time. -->
+         <!-- The perambulator files: one HDF5 file per source time, the stub with _tsrc<t>.h5 appended
+              (here /path/to/out/perambs_n1_tsrc0.h5 and ..._tsrc12.h5), or with {tsrc} in the stub replaced
+              by the time (e.g. /path/to/out/tsrc{tsrc}/perambs.h5). A file is held in memory while it is
+              computed and written after each source spin; a rerun completes it.
+              https://github.com/Tag-E/quda_laph/wiki/Output-files#perambulators
+              Optional: <FileMode>overwrite</FileMode> computes the records on file again. -->
          <FileListInfo>
             <FileNameStub>/path/to/out/perambs_n1</FileNameStub>
-            <MaxFileNumber>255</MaxFileNumber>
          </FileListInfo>
          <!-- The solver, here with the default tolerance, iterations and multigrid set-up:
               https://github.com/Tag-E/quda_laph/wiki/inverter_info#the-multigrid-solver -->
@@ -234,14 +242,14 @@
             <MaxFileNumber>1023</MaxFileNumber>
          </FileListInfo>
          <!-- The ordinary perambulators of the source times t_i and t_f, in the files of task 3: tasks that
-              run one after the other may share a list. The files of a list have one header, made of the
-              gauge configuration, the two smearings and the quark action: tasks that share the list must
-              give the same values, or the run stops (header info does not match). Jobs that run at the same
-              time need lists of their own, which LAPH_MERGE_PERAMBULATORS can merge afterwards. -->
+              run one after the other may share the stub. A file's header holds the gauge configuration,
+              the two smearings and the quark action: tasks that share the stub must give the same values,
+              or the run stops (the existing perambulator file cannot be used). Jobs that run at the same
+              time must not compute the same source time into the same file: give them stubs of their own,
+              which LAPH_MERGE_PERAMBULATORS can merge afterwards. -->
          <PerambulatorFileListInfo>
             <FileListInfo>
                <FileNameStub>/path/to/out/perambs_n1</FileNameStub>
-               <MaxFileNumber>255</MaxFileNumber>
             </FileListInfo>
          </PerambulatorFileListInfo>
          <InverterInfo>

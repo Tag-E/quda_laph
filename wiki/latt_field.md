@@ -103,7 +103,8 @@ They are slow and meant for checks.
 ### For the readers and QUDA
 
 These members are private, for the friend classes `IOFMHandler`, `GaugeCERNConfigReader`, `GaugeSCIDACConfigReader`,
-`QudaInfo` and `GaugeConfigurationHandler`. Compiled with the macro `TESTING`, which the build never defines, they
+`QudaInfo`, `GaugeConfigurationHandler` and `GluonSmearingHandler` (which removes the fermion sign from the smeared
+temporal links: [gluon_smearing_handler](https://github.com/Tag-E/quda_laph/wiki/gluon_smearing_handler#computing-the-smeared-field)). Compiled with the macro `TESTING`, which the build never defines, they
 become public, for tests.
 
 | Member | What it does |
@@ -179,13 +180,21 @@ goes through every site of the lattice with `getSiteData` and `putSiteData`.
 - **Author.** Colin Morningstar wrote this module for
   [cosmon-collaboration/quda_laph](https://github.com/cosmon-collaboration/quda_laph). All its upstream commits are
   his (November 2024 to June 2025), and so is the boxed banner of the header.
-- **Changes in this fork: comments only.** The fork added the Doxygen docstrings and one-line comments, in commit
+- **Ported from upstream.** In `to_single_precision`, `to_double_precision` and `applyFermionTemporalAntiPeriodic`, the
+  counts of reals and the site offsets are `size_t` instead of `int`, as in commit
+  [4d28eab](https://github.com/cosmon-collaboration/quda_laph/commit/4d28eab) of upstream's `sparse_grid` branch (John
+  Bulava, November 2026). With `int` they overflow when a rank holds more than about
+  $`{2^{31}/18 \approx 1.2 \cdot 10^8}`$ sites of a color-matrix field, e.g. a $`{96^3 \times 192}`$ lattice on one rank
+  (upstream changed them together with the overflows of the gauge reader, which happen already on 4 ranks). The declaration `friend class GluonSmearingHandler` comes from commit
+  [44aa7be](https://github.com/cosmon-collaboration/quda_laph/commit/44aa7be) of the same branch.
+- **Changes in this fork: comments.** The fork added the Doxygen docstrings and one-line comments, in commit
   [561fa7b](https://github.com/Tag-E/quda_laph/commit/561fa7b), and corrected some of them later; the move of the
   sources into tier folders, [a6775f1](https://github.com/Tag-E/quda_laph/commit/a6775f1), changed the paths of the
   `#include` lines.
 - **How this was checked.** With the comments removed (`g++ -fpreprocessed -E`) and the include paths written the
   same way, both files are identical to those of upstream's `develop` branch at commit
-  [`e74c74b`](https://github.com/cosmon-collaboration/quda_laph/tree/e74c74b), on which this fork is based:
+  [`e74c74b`](https://github.com/cosmon-collaboration/quda_laph/tree/e74c74b), on which this fork is based, apart from
+  the lines ported from 4d28eab, which are those of that commit:
   [`latt_field.h`](https://github.com/cosmon-collaboration/quda_laph/blob/e74c74b/source/latt_field.h),
   [`latt_field.cc`](https://github.com/cosmon-collaboration/quda_laph/blob/e74c74b/source/latt_field.cc). The
   sizes, the conversions of precision, the site access (also with simulated MPI ranks), the antiperiodic sign and

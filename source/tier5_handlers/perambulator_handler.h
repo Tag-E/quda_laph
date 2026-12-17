@@ -5,6 +5,8 @@
 #include "tier5_handlers/gauge_configuration_handler.h"
 #include "tier5_handlers/quark_smearing_handler.h"
 #include "tier4_info/inverter_info.h"
+#include "tier3_io/data_io_handler.h"     // DataPutHandlerMF, DataGetHandlerMF: the binary generalized perambulator files
+#include "tier3_io/perambulator_h5_file.h"   // PerambulatorH5File: the HDF5 perambulator files
 #include "tier2_containers/array.h"
 #include "tier2_containers/momenta.h"                   // Momentum: integer three-momentum of the current
 #include "tier5_handlers/gen_perambulator_kernels.h"  // host kernels of the generalized perambulator contraction
@@ -12,6 +14,8 @@
 
 //include std headers
 #include <set>     // std::set (sets of indices, record bookkeeping)
+#include <list>    // std::list (computation lists, PerambulatorHandler::openFilesUse)
+#include <map>     // std::map (PerambulatorHandler::openFiles)
 #include <tuple>   // std::tuple (GenPerambulatorHandler::perambWritten)
 #include <memory>  // std::unique_ptr (GenPerambulatorHandler::momPhases)
 
@@ -25,7 +29,7 @@ namespace LaphEnv {
 // *  "PerambulatorHandler" handles computation of and subsequent  *
 // *  access to the quark perambulators.                           *
 // *                                                               *
-// *  This handler operators in one of four modes:                 *
+// *  This handler operates in one of four modes:                  *
 // *      enum Mode { ReadOnly, Merge, Compute, Check };           *
 // *                                                               *
 // *  Computations are done in "Compute" mode.  If computations    *
@@ -51,49 +55,51 @@ namespace LaphEnv {
 // *                                                               *
 // *         src_time, snk_time, spin and Laph eigvec indices      *
 // *                                                               *
-// *  File structure and contents:                                 *
+// *  File structure and contents (wiki/Output-files.md):          *
 // *                                                               *
-// *   - Results manipulated by one handler are contained in       *
-// *     several files.  Each file has the same stub, but          *
-// *     different positive integer suffices.                      *
-// *             stub.0                                            *
-// *             stub.1                                            *
+// *   - One HDF5 file per source time t0.  Its name comes from    *
+// *     the <FileNameStub> of the FileListInfo: the stub with     *
+// *     {tsrc} replaced by t0, or with _tsrc<t0> appended, and    *
+// *     the extension .h5 (LaphH5Layout::fileName), e.g.          *
+// *             peramb_tsrc0.h5                                   *
+// *             peramb_tsrc1.h5                                   *
 // *             ...                                               *
-// *             stub.N                                            *
-// *     The files included are specified in a FileListInfo.       *
-// *     The suffix N carries no meaning: the FileKey of a         *
-// *     file is read from its header (see below).  A key not      *
-// *     yet on file gets a new file with the first free           *
-// *     suffix, so runs done one after another with the same      *
-// *     stub and different source times never overwrite or        *
-// *     skip each other.  Jobs running at the SAME TIME must      *
-// *     use different stubs.  See                                 *
-// *     wiki/perambulator_handler.md#repeated-and-concurrent-runs *
 // *                                                               *
-// *   - The header info in each file has a common part and a      *
-// *     part that is specific to that one file:                   *
+// *   - The file holds the dataset                                *
+// *        peram[t, n, k, a, b]    shape (T, nev, nev, Ns, Ns)    *
+// *     of complex doubles: tau(t,t0) for the sink time t, sink   *
+// *     eigvec n, source eigvec k, sink spin a and source spin    *
+// *     b (spins 0-based, Dirac-Pauli basis), NaN where not       *
+// *     computed: the layout of distillation_workspace's former   *
+// *     conversion of the binary files.                           *
+// *                                                               *
+// *   - It holds tau itself.  The sources carry gamma_4 (the      *
+// *     chi = psi-bar gamma_4 field, see make_source), so the     *
+// *     computation gives tau gamma_4; the sign                   *
+// *     LaphH5Layout::gamma4Sign(b) removes gamma_4 when a        *
+// *     record is stored.                                         *
+// *                                                               *
+// *   - Its attributes (wiki/Output-files.md) include the XML     *
+// *     header (attribute header_xml):                            *
 // *        <PerambulatorHandlerDataFile>                          *
-// *           - common part                                       *
-// *           - specific part                                     *
+// *           GaugeConfigurationInfo, GluonSmearingInfo,          *
+// *           QuarkSmearingInfo, QuarkActionInfo,                 *
+// *           <FileKey><SourceTime>t0</SourceTime></FileKey>      *
+// *           <NumSpinComponents>4</NumSpinComponents>            *
 // *        </PerambulatorHandlerDataFile>                         *
+// *     An existing file is used only if its header matches       *
+// *     (the FileKey aside) and its attribute src_time is t0.     *
 // *                                                               *
-// *   - The common header info includes                           *
-// *         GaugeConfigurationInfo                                *
-// *         GluonSmearingInfo                                     *
-// *         QuarkSmearingInfo                                     *
-// *         QuarkActionInfo                                       *
-// *         Nspin  (4 or 2)                                       *
+// *   - A record (RecordKey) is what the computation gives at     *
+// *     once: the nev numbers n for one sink spin a, sink time    *
+// *     t and source eigvec k, of one source spin b.  The files   *
+// *     count records (n_expected_records, n_missing_records).    *
 // *                                                               *
-// *   - The specific header info includes (FileKey)               *
-// *         int src_time, src_spin                                *
-// *                                                               *
-// *   - Each file contains several records whose access is given  *
-// *     by a RecordKey.  The RecordKey contains an integer        *
-// *     that specifies sink spin, sink time, and source eigenvec  *
-// *     index.  The data in each record (DataType) is a           *
-// *     vector<complex<double>> containing "nev" complex numbers, *
-// *     where "nev" is the number of Laph eigenvectors.   The     *
-// *     Dirac-Pauli spin convention is used.                      *
+// *   - While a file is computed it is held in memory, split      *
+// *     over the MPI ranks by rows (t, n), and written whole in   *
+// *     one parallel write after each source spin (the            *
+// *     checkpoints), under a temporary name that is then         *
+// *     renamed (PerambulatorH5File).                             *
 // *                                                               *
 // *  All Laph Handlers follow the member naming convention:       *
 // *                                                               *
@@ -129,19 +135,25 @@ namespace LaphEnv {
 // *  testing mode (<TestingMode>true</TestingMode> in the task),  *
 // *  see setComputationSet.                                       *
 // *                                                               *
-// *  A run that stops before the end (e.g. job time limit) can    *
-// *  simply be restarted with the same input: records already on  *
-// *  file are not recomputed (unless the file mode is overwrite). *
-// *  A file being written when the job stopped is incomplete      *
-// *  and must be removed first.                                   *
+// *  RESTARTS.  A run that stops before the end (e.g. job time    *
+// *  limit) can simply be restarted with the same input: the      *
+// *  file of a source time holds what was computed up to its      *
+// *  last checkpoint, and the records on file are not             *
+// *  recomputed (unless the file mode is overwrite).  A job       *
+// *  killed during a write leaves the file of the previous        *
+// *  checkpoint intact, and a stray temporary file                *
+// *  .<name>.tmp-<tag> that can be deleted.                       *
 // *  Results of separate runs saved into separate file sets       *
-// *  (e.g. different source times, or, in testing mode, different *
-// *  sets of source ev indices) can be combined into a single     *
-// *  file set with the method                                     *
+// *  (e.g. in testing mode, different sets of source ev           *
+// *  indices) can be combined into a single file set with the     *
+// *  method                                                       *
 // *                                                               *
 // *     mergeData(...)                                            *
 // *                                                               *
-// *  (task LAPH_MERGE_PERAMBULATORS).                             *
+// *  (task LAPH_MERGE_PERAMBULATORS).  Jobs running at the        *
+// *  SAME TIME must not compute the same source time into the     *
+// *  same file (the last one to write would win).  See            *
+// *  wiki/perambulator_handler.md#repeated-and-concurrent-runs    *
 // *                                                               *
 // *****************************************************************
 
@@ -162,11 +174,12 @@ namespace LaphEnv {
  *   - @c Check    — validates on-disk data for completeness and absence of NaNs.
  *   - @c ReadOnly — provides random access to stored perambulators for correlator construction.
  *
- * On-disk layout: results are distributed across files with a common stub and integer suffixes
- * (stub.0, stub.1, …).  Each file corresponds to a unique (src_time, src_spin) pair (FileKey)
- * and contains records addressed by a RecordKey (snk_spin, snk_time, src_eigvec_index).
- * Each record stores a vector of @c nev complex doubles representing a column of τγ₄ projected
- * onto the LapH eigenbasis at the sink (the source carries γ₄, see make_source()).
+ * On-disk layout (see the banner above and wiki/Output-files.md): one HDF5 file per source time t0,
+ * holding the dataset peram[t, n, k, a, b] = τ(t,t0)_{ab}^{nk}, of shape (T, nev, nev, Nspin, Nspin).
+ * The computation gives records (RecordKey: sink spin, sink time, source eigenvector; nev numbers n)
+ * of τγ₄ (the source carries γ₄, see make_source()); γ₄ is removed when a record is stored, so the
+ * files hold τ itself.  A file is held in memory while it is computed (PerambulatorH5File) and
+ * written at checkpoints, after each source spin.
  *
  * @note The Dirac-Pauli gamma-matrix convention is used throughout.
  * @note Copying is disabled; the handler may hold large amounts of lattice data.
@@ -185,10 +198,12 @@ class PerambulatorHandler
        // source_laphev_index (next 15 bits)
 
    /**
-    * @brief Bit-packed integer key addressing one record within a perambulator data file.
+    * @brief Bit-packed integer key naming one record of a perambulator computation.
     *
-    * A record holds the vector [τ(t',t)γ₄]_{α b}^{n k}, n = 0..nev-1 (b = source spin of the file), of
-    * length @c nev for fixed sink spin α, sink time t', and source eigenvector index k.
+    * A record is the vector [τ(t',t)γ₄]_{α b}^{n k}, n = 0..nev-1, of length @c nev for fixed sink spin α,
+    * sink time t' and source eigenvector index k (and one source spin b), as the computation gives it; in the
+    * HDF5 file it is the entries peram[t', :, k, α-1, b-1], stored without the γ₄.  The key names records in
+    * the logs of LAPH_CHECK_PERAMBULATORS (it was the record key of the earlier binary files).
     * The three indices are packed into a single <tt>unsigned long</tt>:
     *   - bits  1–0  : sink Dirac spin minus one (0–3, representing spins 1–4)
     *   - bits 16–2  : sink time slice (15 bits, supports up to 32768 time slices)
@@ -224,11 +239,6 @@ class PerambulatorHandler
 
       void output(XMLHandler& xmlw) const;
       std::string output(int indent=0) const;
-      
-      explicit RecordKey(const unsigned int* buf) {code=*buf;}
-      static int numints() {return 1;}
-      size_t numbytes() const {return sizeof(unsigned int);}
-      void copyTo(unsigned int* buf) const {*buf=code;}
 
     //  void applyGamma5Herm(int& g5sign)
     //  {const unsigned long spinmask=0x3ul;
@@ -250,32 +260,6 @@ class PerambulatorHandler
 
    };
 
-
-   /**
-    * @brief Identifies a single perambulator data file by source time and source Dirac spin.
-    *
-    * The complete set of perambulators is partitioned across multiple files; each file holds
-    * all records sharing the same (src_time, src_spin) combination and is uniquely identified
-    * by a FileKey.  The key is serialised into and reconstructed from the per-file XML header
-    * under the tag @c \<FileKey\> with child elements @c \<SourceTime\> and @c \<SourceSpin\>.
-    */
-   struct FileKey
-   {
-      int src_time;
-      int src_spin;
-
-      FileKey() : src_time(0), src_spin(1)  {}
-      FileKey(int in_srctime, int in_srcspin);
-      FileKey(XMLHandler& xmlr);
-      FileKey(const FileKey& rhs);
-      FileKey& operator=(const FileKey& rhs);
-      ~FileKey(){}
-      void output(XMLHandler& xmlw) const;
-      std::string output(int indent=0) const;
-      bool operator<(const FileKey& rhs) const;
-      bool operator==(const FileKey& rhs) const;
-      bool operator!=(const FileKey& rhs) const;
-   };
 
    //struct containing the information of a single perambulation computation
    struct PerambComputation {
@@ -330,10 +314,15 @@ class PerambulatorHandler
    PerambulatorHandler& operator=(const PerambulatorHandler&);
 
 
-       // data I/O handler pointers
+       // the HDF5 files being computed or merged (Compute and Merge mode), by source time.  At most
+       // maxOpenFiles are held in memory at a time: when another one is needed, the least recently
+       // used one is written and released first (see openFile)
+   std::map<int,std::unique_ptr<PerambulatorH5File>> openFiles;
+   std::list<int> openFilesUse;        // the source times of openFiles, the least recently used first
+   uint maxOpenFiles;                  // 1, or 2 for the files of LAPH_GENER_PERAMBULATORS (t_i and t_f)
 
-   DataPutHandlerMF<PerambulatorHandler,FileKey,RecordKey,DataType> *DHputPtr; //pointer to handler to put data into binary file
-   DataGetHandlerMF<PerambulatorHandler,FileKey,RecordKey,DataType> *DHgetPtr; //pointer to handler to get data from binary file
+       // ReadOnly mode: the source times whose file header has been checked (once per file)
+   mutable std::set<int> checkedFiles;
 
 
  //public methods and attributes
@@ -351,7 +340,7 @@ class PerambulatorHandler
     * @param gluonsmear                 Gluon smearing parameters.
     * @param quarksmear                 Quark smearing parameters (also provides the LapH eigenvector count).
     * @param quark                      Quark action parameters.
-    * @param flist                      List of output files (stub and integer suffixes).
+    * @param flist                      Output files: <FileNameStub> (one HDF5 file per source time) and <FileMode>.
     * @param smeared_quark_filestub     File stub for the LapH eigenvector data,
     *                                   used to locate eigenvectors in @c Compute mode.
     * @param upper_spin_components_only If @c true, Nspin = 2 (upper two Dirac components only);
@@ -421,24 +410,19 @@ class PerambulatorHandler
    //fills `xmlout`, with all the parameters relevant for the perambulator, as a canonical data-file header block
    void getHeader(XMLHandler& xmlout) const;
 
-   //if the class is initialised, writes the FileMap to `xmlout`
-   void getFileMap(XMLHandler& xmlout) const;
+   //the name of the HDF5 file of the source time `src_time`: the <FileNameStub> of the FileListInfo with {tsrc}
+   //replaced by the time, or with _tsrc<src_time> appended, and the extension .h5 (LaphH5Layout::fileName)
+   std::string getFileName(int src_time) const;
 
-   //prints the suffix map (suffix N of file stub.N -> FileKey (source time, source spin)) to stdout,
-   //on the primary rank only.  It lists the files found on disk when the handler was created plus,
-   //in Compute/Merge mode, the files created since (new file keys get a new file during the run).
-   //It only reads the data handler's in-memory file map: no file access, no MPI communication,
-   //so it is cheap enough to call before and after a computation (the tasks do so).
-   //CAUTION (existing behaviour): do not call it in Check mode; getSuffixMap() then uses the
-   //put handler DHputPtr, which is only created in Compute and Merge mode (null pointer)
-   void outputSuffixMap();
-
-   //returns the suffix map of type <int, FileKey> (in-memory, see outputSuffixMap);
-   //uses DHgetPtr in ReadOnly mode and DHputPtr otherwise (so not usable in Check mode)
-   std::map<int,FileKey> getSuffixMap() const;
-
-   //writes the suffix map to `xmlout`
-   void outputSuffixMap(XMLHandler& xmlout);
+   /**
+    * @brief Prints, for every source time whose file exists, the name of the file and how many of its records
+    *        are missing (its attribute n_missing_records).
+    *
+    * It looks at the files on disk: files held in memory (Compute and Merge mode) count as written at their last
+    * checkpoint.  The tasks call it before and after their computation.  Collective (the primary rank looks at
+    * the files and prints; the other ranks wait).
+    */
+   void outputFileList();
 
    //stores a copy of `invinfo` in the class and sets up the QUDA invert parameters;
    //throws an error unless in Compute mode, if the class is uninitialized, if there
@@ -518,44 +502,51 @@ class PerambulatorHandler
                              bool print_coeffs=false,
                              bool report_gflops=false);
 
-        // get routines
+        // get routines (ReadOnly and Check mode).  They read the HDF5 file of the source time on the primary
+        // rank and broadcast the numbers: collective, all ranks call them.  The spins are 1-based here, and the
+        // numbers are those of the computation, [τ γ4]: the γ4 removed in the file is put back (sign of
+        // LaphH5Layout::gamma4Sign), so that these functions return what they returned with the binary files.
 
    //returns a vector of nev complex doubles [τ(snk_time,src_time) γ4]_{snk_spin,src_spin}^{n,src_eigvec_index}
-   //for all sink eigenvector indices n = 0..nev-1;
-   //throws an error if in Compute mode, if the class is uninitialized, or if any index is out of range
-   const DataType& getData(int snk_time, int snk_spin, int src_time, int src_spin,
-                           int src_eigvec_index) const;
+   //for all sink eigenvector indices n = 0..nev-1 (by value: a const reference bound to the result stays valid);
+   //throws an error if in Compute or Merge mode, if the class is uninitialized, if any index is out of range,
+   //or if the file is missing or does not match this handler
+   DataType getData(int snk_time, int snk_spin, int src_time, int src_spin,
+                    int src_eigvec_index) const;
 
    //returns the nEigsUse×nEigsUse matrix of perambulator elements result(n, k) = [τ(snk_time,src_time) γ4]_{snk_spin,src_spin}^{n,k}
-   //for all sink eigenvector indices n and source eigenvector indices k in 0..nEigsUse-1;
-   //note: each record is evicted from the in-memory cache after reading (calls removeData internally);
-   //throws an error if in Compute mode, if the class is uninitialized, or if any index is out of range
+   //for all sink eigenvector indices n and source eigenvector indices k in 0..nEigsUse-1 (one read of the file);
+   //throws an error as getData
    Array<std::complex<double>> getFullData(int snk_time, int snk_spin, 
                                            int src_time, int src_spin, int nEigsUse) const;
 
    //returns true if the record for (snk_time, snk_spin, src_time, src_spin, src_eigvec_index)
-   //exists on disk; returns false if the class is uninitialized or in Compute mode
+   //is on disk (the file exists and the record has no NaN); returns false if the class is uninitialized,
+   //in Compute or Merge mode, or if an index is out of range
    bool queryData(int snk_time, int snk_spin, int src_time, int src_spin,
                   int src_eigvec_index) const;
 
-   //returns true if records for all source eigenvector indices 0..nEigsUse-1 exist on disk
+   //returns true if records for all source eigenvector indices 0..nEigsUse-1 are on disk
    //for the specified (snk_time, snk_spin, src_time, src_spin); returns false otherwise
    bool queryFullData(int snk_time, int snk_spin, int src_time, int src_spin, int nEigsUse) const;
 
         // merge data
 
    /**
-    * @brief Merges perambulator data from multiple input files into the handler's output files.
+    * @brief Merges the perambulator files of @p input_files into the handler's output files.
     *
-    * Opens a read handler over @p input_files, iterates over all (FileKey, RecordKey) pairs
-    * found there, and copies each record into the output files managed by @c DHputPtr.
-    * Records are evicted from the read cache as they are copied.  This is the intended mechanism
-    * for combining partial output files from separate @c Compute runs (e.g. different source
-    * eigenvector index ranges) into a single unified file set.
+    * For every source time t0 whose input file (the stub of @p input_files, LaphH5Layout::fileName) exists,
+    * the file is read (its header must match this handler) and its entries are copied into the output file of
+    * t0, which is created if it does not exist and read back if it does.  An entry that is NaN in the input is
+    * skipped; an entry present in both files and different is replaced in overwrite mode (<FileMode> of the
+    * handler's FileListInfo) and is an error otherwise.  The output file is then written (atomically).  This
+    * combines the partial files of separate @c Compute runs (e.g. different source eigenvector index ranges
+    * in testing mode) into one file per source time.  Collective.
     *
-    * @param input_files  FileListInfo describing the source files to merge from.
+    * @param input_files  FileListInfo describing the files to merge from (its stub; the file mode is not used).
     *
-    * @throws errorLaph if the class is uninitialized or not in @c Merge mode.
+    * @throws errorLaph if the class is uninitialized or not in @c Merge mode, if an input file does not match,
+    *         or on a conflict in protect mode.
     */
    void mergeData(const FileListInfo& input_files);
    
@@ -566,8 +557,9 @@ class PerambulatorHandler
    void setChecks(const XMLHandler& xmlin);
    
    //validates all perambulator computations registered via setChecks() for all source spins;
-   //writes per-(computation, spin) check reports to files named `logfilestub`_i.checklog;
-   //if `verbose_output`, details of failed individual record checks are included in the log files
+   //writes per-(computation, spin) check reports to files named `logfilestub`_i.checklog, i = (index of the
+   //check) * Nspin + (source spin - 1); each check is done by one rank (check index modulo the number of ranks),
+   //which reads the file alone; if `verbose_output`, the failed records are listed in the log files
    void doChecks(const std::string& logfilestub, bool verbose_output=true);
    
 
@@ -586,12 +578,62 @@ class PerambulatorHandler
                  const std::string& gauge_str, Mode in_mode);
 
 
-   //returns true if the perambulator header in `xmlin` matches the class attributes; `suffix` is unused
-   bool checkHeader(XMLHandler& xmlr, int suffix);
-   //writes the per-file XML header block to `xmlout`, including all common parameters plus
-   //the FileKey (src_time, src_spin) from `fkey`; the `suffix` parameter is unused
-   void writeHeader(XMLHandler& xmlout, const FileKey& fkey,
-                    int suffix);
+   //returns true if the perambulator header in `xmlin` matches the class attributes (the FileKey is not compared)
+   bool checkHeader(XMLHandler& xmlr) const;
+   //writes the XML header of the file of source time `src_time` to `xmlout` (the attribute header_xml): all
+   //common parameters plus <FileKey><SourceTime>src_time</SourceTime></FileKey>
+   void writeHeader(XMLHandler& xmlout, int src_time) const;
+
+         //  the HDF5 files (Compute and Merge mode: held in memory, see openFile)
+
+   //the layout of a perambulator file for PerambulatorH5File: rows (t, n), columns (k, a, b), records along n
+   PerambulatorH5File::Layout fileLayout() const;
+
+   //writes the attributes of the file of source time `src_time` (all but the completeness attributes) into
+   //`h5`, open in the Primary mode: called by every PerambulatorH5File::write()
+   void writeFileAttributes(HDF5Handler& h5, int src_time) const;
+
+   //checks an existing file of source time `src_time` (handler `h5` open in the Primary mode): its header
+   //(attribute header_xml) must match this handler, its src_time be `src_time`, and gamma4_removed be true;
+   //returns an explanation of the mismatch, empty if it matches
+   std::string checkFile(HDF5Handler& h5, int src_time) const;
+
+   //returns the file of source time `src_time`, held in memory: read from disk if it exists (checkFile; a
+   //mismatch stops the run), all NaN otherwise.  If maxOpenFiles files are held already, the least recently
+   //used one is written (if modified) and released first.  Collective
+   PerambulatorH5File& openFile(int src_time);
+
+   //writes the file of source time `src_time` if it is held in memory and modified since its last write
+   //(a checkpoint); returns the seconds it took (0 if nothing was written).  Collective
+   double writeFile(int src_time);
+
+   //writes (if modified) and releases the file of source time `src_time`, if held.  Collective
+   double closeFile(int src_time);
+
+   //writes (if modified) and releases all files held in memory.  Collective
+   double closeAllFiles();
+
+   //the column of the record of sink spin `snk_spin`, source eigvec `srcev` and source spin `src_spin` (spins
+   //1-based): (srcev*Nspin + snk_spin-1)*Nspin + src_spin-1
+   uint64_t recordColumn(int snk_spin, int srcev, int src_spin) const;
+
+   //stores the record [τ(snk_time,src_time) γ4] (`data`: nev numbers n, as computed) of sink spin `snk_spin`,
+   //source eigvec `srcev`, source spin `src_spin` (1-based) in the file of `src_time`, without the γ4
+   //(sign LaphH5Layout::gamma4Sign(src_spin-1)).  All ranks put the same records.  Collective (openFile)
+   void putRecord(int src_time, int snk_time, int snk_spin, int srcev, int src_spin, const DataType& data);
+
+   //true if the record is in the file of `src_time` (not missing).  Collective (openFile)
+   bool isRecordOnFile(int src_time, int snk_time, int snk_spin, int srcev, int src_spin);
+
+   //true if all records of source (src_time, src_spin, srcev) are in the file: all sink times, all sink spins.
+   //Collective (openFile)
+   bool isSourceComplete(int src_time, int src_spin, int srcev);
+
+   //ReadOnly and Check mode: reads the block of the file of `src_time` at offset `offset` and of extent `count`
+   //(5 axes of peram) on the primary rank, broadcast; checks the file (once) first.  Stops the run if the file is
+   //missing or does not match.  Collective
+   std::vector<std::complex<double>> readFileBlock(int src_time, const std::vector<uint64_t>& offset,
+                                                   const std::vector<uint64_t>& count) const;
 
    //throws an error if the class is not initialised; `name` flags the position in the code
    void check_info_set(const std::string& name) const;
@@ -714,30 +756,30 @@ class PerambulatorHandler
                     int src_time, int src_spin);
 
    /**
-    * @brief Validates on-disk perambulator data for one (PerambComputation, src_spin) pair.
+    * @brief Validates the perambulator file of one PerambComputation (all source spins), on this rank alone.
     *
-    * Writes a log to @p logfile reporting whether the following three checks all pass:
-    *   1. The file for (pcomp.src_time, @p src_spin) exists on disk.
-    *   2. For every (sink_time, sink_spin, src_eigvec_index) in the requested set, the
-    *      corresponding record is present and has the correct number of elements (@c nev).
-    *   3. No record contains NaN values in any complex component.
+    * Writes one log per source spin b, to @p logfilestub_i.checklog with i = @p first_log + b - 1, reporting
+    * whether these checks all pass:
+    *   1. The file of pcomp.src_time exists, is an HDF5 file and matches this handler (header, src_time,
+    *      shape of peram).
+    *   2. For every (sink_time, sink_spin, src_eigvec_index) in the requested set, the record is on file: none
+    *      of its nev numbers is NaN (NaN marks an entry that was not computed; a computation that gave NaN
+    *      counts as missing too).
+    * The file is read alone by this rank (HDF5 Local mode), one sink time at a time.
     *
     * @param pcomp           PerambComputation describing the src_time and eigenvec index set to check.
-    * @param src_spin        Source Dirac spin index (1–Nspin).
-    * @param logfile         Path to the output log file.
-    * @param verbose_output  If @c true, writes details of each failed sub-check to the log file.
+    * @param first_log       Number of the log file of source spin 1.
+    * @param logfilestub     Stub of the log files.
+    * @param verbose_output  If @c true, writes details of each failed sub-check to the log files.
     */
-   void doACheck(const PerambComputation& pcomp, int src_spin,
-                 const std::string& logfile, bool verbose_output);
-
-   friend class DataPutHandlerMF<PerambulatorHandler,FileKey,RecordKey,DataType>;
-   friend class DataGetHandlerMF<PerambulatorHandler,FileKey,RecordKey,DataType>;
+   void doACheck(const PerambComputation& pcomp, int first_log, const std::string& logfilestub,
+                 bool verbose_output);
 
        // GenPerambulatorHandler computes the ordinary perambulators together with the
        // generalized ones (the source-leg inversions are shared).  It owns a
        // PerambulatorHandler in Merge mode and writes into its output files through
-       // the private data handler DHputPtr: "friend" grants it that access (and only
-       // that is used).  Nothing else in this class is changed by that feature.
+       // the private functions putRecord, isSourceComplete, writeFile and closeAllFiles:
+       // "friend" grants it that access (and only that is used).
    friend class GenPerambulatorHandler;
 
 };
@@ -1502,28 +1544,28 @@ class GenPerambulatorHandler
     *
     * Creates the internal writer #perambPtr: a PerambulatorHandler in @c Merge mode built from the
     * same gauge, smearing and quark-action infos as this handler, with 4 spin components and the
-    * file list @p peramb_flist.  @c Merge mode is used because it only opens the output files for
-    * writing (checking that the headers of existing files match); it does not load any lattice data.
-    * The files written are therefore identical in format to those of LAPH_QUARK_PERAMBULATORS
-    * (file ID "Laph--QuarkPeramb", FileKey = (source time, source spin), RecordKey = (sink spin,
-    * sink time, source eigvec)), and @p peramb_flist may point to files already (partly) filled by
-    * that task: existing records are not recomputed.  Calling it again replaces the previous file list.
-    * setInfo() / clear() remove it.
+    * file list @p peramb_flist.  @c Merge mode is used because it only writes files (one HDF5 file per
+    * source time, held in memory while computed, at most two at a time: t_i and t_f); it does not load any
+    * lattice data.  The files written are therefore identical in format to those of
+    * LAPH_QUARK_PERAMBULATORS, and @p peramb_flist may point to files already (partly) filled by that task:
+    * existing records are not recomputed.  An existing file must match (header), or the run stops when it is
+    * first needed.  Calling it again replaces the previous file list (the files of the previous one are
+    * written first).  setInfo() / clear() remove it.
     *
-    * @param peramb_flist  File list (stub, suffix range, file mode) of the ordinary perambulator files.
+    * @param peramb_flist  File list (stub, file mode) of the ordinary perambulator files.
     *
-    * @throws errorLaph unless in @c Compute mode, if the info is not set, if the file stub coincides
-    *         with the one of the generalized perambulators, or if existing files have a different header.
+    * @throws errorLaph unless in @c Compute mode, if the info is not set, or if the file stub coincides
+    *         with the one of the generalized perambulators.
     */
    void setPerambulatorFileList(const FileListInfo& peramb_flist);
 
    //return the file list of the ordinary perambulators; throws an error if setPerambulatorFileList was not called
    const FileListInfo& getPerambulatorFileListInfo() const;
 
-   //prints the suffix map (suffix -> source time, source spin) of the ordinary perambulator files to stdout;
-   //like outputSuffixMap() it only reads an in-memory map (files found at setPerambulatorFileList plus
-   //those created since), so it is cheap; throws an error if setPerambulatorFileList was not called
-   void outputPerambulatorSuffixMap();
+   //prints the ordinary perambulator files that exist (PerambulatorHandler::outputFileList: one per source
+   //time, with its number of missing records); collective; throws an error if setPerambulatorFileList was
+   //not called
+   void outputPerambulatorFileList();
 
         // compute generalized perambulators
 
@@ -1717,8 +1759,9 @@ class GenPerambulatorHandler
     * so that they can all use the cache.  Any previous
     * cache is discarded.  Since these are exactly the ordinary perambulator solves for source
     * time t_f, each batch is also projected onto the LapH eigenvectors and written as ordinary
-    * perambulators (FileKey (t_f, s), source eigvec n) by projectAndWritePerambulators(), for
-    * the sources whose records are still needed (see perambulatorNeeded()).
+    * perambulators (file of source time t_f, source spin s, source eigvec n) by
+    * projectAndWritePerambulators(), for the sources whose records are still needed (see
+    * perambulatorNeeded()); the file of t_f is written (a checkpoint) at the end.
     *
     * @param print_coeffs  If @c true, the ordinary perambulator coefficients are printed to stdout.
     *
@@ -1731,8 +1774,10 @@ class GenPerambulatorHandler
    /**
     * @brief Computes and writes the generalized AND the ordinary perambulators for one GenPerambComputation.
     *
-    * Loops over source spins b (one generalized output file per (t_i, t_f, b), one ordinary
-    * perambulator file per (t_i, b)) and over the source eigenvector indices (all by default) in batches.
+    * Loops over source spins b (one generalized output file per (t_i, t_f, b); the ordinary
+    * perambulators go into the HDF5 file of t_i) and over the source eigenvector indices (all by default)
+    * in batches.  After each source spin, the ordinary perambulator files held in memory are written (a
+    * checkpoint).
     * For each source (k, b) two independent decisions are taken:
     *   - generalized records needed: some record (a, t, k, g) is missing, or overwrite mode;
     *   - ordinary records needed: see perambulatorNeeded().
@@ -1778,15 +1823,16 @@ class GenPerambulatorHandler
     * @brief Tells whether the ordinary perambulator records of one source still have to be written.
     *
     * The source is (source time @p src_time, source spin @p srcspin, source eigvec @p srcev_ind);
-    * its records live in the file FileKey(src_time, srcspin) and are RecordKey(a, t', srcev_ind)
-    * for all sink spins a = 1..4 and sink times t' = 0..T-1.  Returns
+    * its records live in the HDF5 file of src_time and are RecordKey(a, t', srcev_ind) for all sink spins
+    * a = 1..4 and sink times t' = 0..T-1.  Returns
     *   - @c false if this source was already written during the current computeGenPerambulators() call
     *     (it appears in #perambWritten);
     *   - otherwise @c true if the perambulator file list is in overwrite mode;
     *   - otherwise @c true if and only if at least one of its 4*T records is missing on file.
     *
-    * The answer only depends on file contents, which all MPI ranks see identically, so all ranks
-    * take the same decision (needed because the projection is a collective operation).
+    * The answer only depends on file contents (the table of missing records of the file held in memory,
+    * the same on all MPI ranks), so all ranks take the same decision (needed because the projection is a
+    * collective operation).  Collective (the file may have to be read first).
     */
    bool perambulatorNeeded(int src_time, int srcspin, int srcev_ind);
 
@@ -1797,12 +1843,13 @@ class GenPerambulatorHandler
     * PerambulatorHandler::make_source() + inversion produce.  One call to QUDA's laphSinkProject()
     * computes, for all solutions i, all sink times t', sink spins a and sink eigvecs n,
     *    qudaRes(a-1, t', n, i) = Σ_{x in slice t'} Σ_c v_n(x)_c^* [solution_i(x)]_{a c},
-    * and the record RecordKey(a, t', srcev_inds[i]) of file FileKey(src_time, srcspins[i]) is
+    * and the record RecordKey(a, t', srcev_inds[i]) of source spin srcspins[i] is
     *    rec[n] = r · qudaRes(a-1, t', n, i) = [τ(t',src_time) γ4]_{a, srcspins[i]}^{n, srcev_inds[i]},
     * with r = QuarkActionInfo::getSolutionRescaleFactor() — exactly as in
-    * PerambulatorHandler::computePerambulatorsMS().  A record already on file is skipped unless the
-    * file list is in overwrite mode (writing an existing key would otherwise abort in IOMap::put).
-    * Every written source is added to #perambWritten and all touched files are flushed.
+    * PerambulatorHandler::computePerambulatorsMS(); it is stored (without the γ4) in the file of src_time,
+    * held in memory (PerambulatorHandler::putRecord).  A record already on file is kept unless the
+    * file list is in overwrite mode.  Every written source is added to #perambWritten.  The files are
+    * written at the checkpoints of the caller, not here.
     * The solutions may have different source spins (needed for the sink leg).
     *
     * @param src_time      Source time of all the solutions (t_i for the source leg, t_f for the sink leg).

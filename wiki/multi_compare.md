@@ -40,22 +40,20 @@ All in the namespace `LaphEnv`.
 
 ## Usage
 
-The key of a perambulator file,
-[`source/tier5_handlers/perambulator_handler.cc`](https://github.com/Tag-E/quda_laph/blob/HEAD/source/tier5_handlers/perambulator_handler.cc),
-is a source time and a source spin:
+A momentum, [`source/tier2_containers/momenta.h`](https://github.com/Tag-E/quda_laph/blob/HEAD/source/tier2_containers/momenta.h),
+is ordered and compared by its components:
 
 ```cpp
-bool PerambulatorHandler::FileKey::operator<(const FileKey& rhs) const
-{
- return multiLessThan(src_time,rhs.src_time,src_spin,rhs.src_spin);
-}
+ bool operator<(const Momentum& rhs) const
+  {return multiLessThan(x,rhs.x,  y,rhs.y,  z,rhs.z);}
+ bool operator==(const Momentum& rhs) const
+  {return multiEqual(x,rhs.x,  y,rhs.y,  z,rhs.z);}
 ```
 
-so the keys are sorted by source time first, then by spin. The file key of the generalized perambulators adds the
-sink time, between the two: `multiLessThan(src_time,rhs.src_time,snk_time,rhs.snk_time,src_spin,rhs.src_spin)`.
+so momenta are sorted by x first, then y, then z. The file key of the generalized perambulators is sorted by source
+time, sink time and source spin: `multiLessThan(src_time,rhs.src_time,snk_time,rhs.snk_time,src_spin,rhs.src_spin)`;
 [dilution_scheme_info](https://github.com/Tag-E/quda_laph/wiki/dilution_scheme_info) compares dilution schemes by
-their spin, eigenvector and time dilution types, and [momenta](https://github.com/Tag-E/quda_laph/wiki/momenta)
-compares momenta by their x, y and z components.
+their spin, eigenvector and time dilution types.
 
 ## Notes
 

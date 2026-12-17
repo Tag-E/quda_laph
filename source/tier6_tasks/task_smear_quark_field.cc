@@ -1,6 +1,8 @@
 #include "tier6_tasks/tasks.h"
 #include "tier5_handlers/quark_smearing_handler.h"
 #include "tier1_infrastructure/stop_watch.h"
+#include "tier1_infrastructure/laph_stdio.h"   // printLaph, errorLaph, make_str, make_strf
+#include "tier1_infrastructure/utils.h"        // fileExists, tidyNameOfFile, isPrimaryRank
 
 using namespace std;
 
@@ -52,29 +54,30 @@ namespace LaphEnv {
 // *   field resides in HostGlobal; if not there, an error results.                   *
 // *                                                                                  *
 // *   If the tag <SmearedQuarkFileStub> is set, then the LapH eigenvectors are       *
-// *   written out to file(s).  In any case, the eigenvectors are returned in         *
-// *   HostGlobal.                                                                    *
+// *   written out to ONE HDF5 file, the stub with ".h5" appended if it does not end  *
+// *   in .h5 or .hdf5: dataset eigvecs (T, nev, Lz, Ly, Lx, 3), with the             *
+// *   eigenvalues in the dataset eigenvalues (T, nev) (wiki/Output-files.md).        *
+// *   In any case, the eigenvectors are returned in HostGlobal.                      *
 // *                                                                                  *
 // *   If the tag <LaphEigenvaluesFileName> is set, then the eigenvalues of           *
 // *   -Laplacian (nev x T real numbers: one spectrum per time slice, lattice units)  *
-// *   are written to that ONE file.  Its full path is independent of the stub        *
-// *   above: either tag, both or neither may be given.  Format: IOMap file, ID       *
-// *   "Laph--SmearedQuarkEigenvalues", XML header <LaphEigenvalues>, record k        *
-// *   (key <Level>k</Level>) = std::vector<double> of length T with lambda_k(t),     *
-// *   t=0..T-1, so record k belongs to the eigenvector file <stub>_level.k.          *
-// *     - written only when the eigensolve runs: if eigenvector files                *
-// *       <stub>_level.* already exist, the computation is skipped as before and     *
-// *       a WARNING says that no eigenvalue file was written;                        *
+// *   are written to that ONE HDF5 file (".h5" appended if missing): dataset         *
+// *   eigenvalues (T, nev), header <LaphEigenvalues> in the attribute header_xml.    *
+// *   Its full path is independent of the stub above: either tag, both or neither    *
+// *   may be given.                                                                  *
+// *     - written only when the eigensolve runs: if the eigenvector file already     *
+// *       exists, the computation is skipped as before and a WARNING says that no    *
+// *       eigenvalue file was written;                                               *
 // *     - an existing eigenvalue file is never overwritten.  If it matches this      *
 // *       task (complete, same configuration and smearing): WARNING, and the         *
 // *       eigensolve still runs.  If it is unusable (incomplete, other config,       *
 // *       smearing or nev, or not an eigenvalue file): the run aborts BEFORE the     *
 // *       eigensolve when <SmearedQuarkFileStub> is set (going on would write the    *
-// *       eigenvector files without eigenvalues, and later runs would then skip      *
-// *       the eigensolve); without a stub: WARNING, and the run goes on;             *
+// *       eigenvector file without an eigenvalue file, and later runs would then     *
+// *       skip the eigensolve); without a stub: WARNING, and the run goes on;        *
 // *     - the run aborts BEFORE the eigensolve if the file cannot be created         *
-// *       (missing or read-only directory, the name is a directory, or it equals     *
-// *       the smeared gauge file or an eigenvector file name);                       *
+// *       (read-only directory, the name is a directory, or it equals the smeared    *
+// *       gauge file or the eigenvector file name); a missing directory is created;  *
 // *     - the tag may appear at most once, and must not be empty.                    *
 // *                                                                                  *
 // *   The LapH eigenvectors are removed from the gpu device memory since it is       *

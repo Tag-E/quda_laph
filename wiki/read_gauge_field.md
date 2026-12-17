@@ -144,12 +144,17 @@ when the configuration is not in memory:
   (the site index $`{ix}`$, the eight links of each odd point, "no Hermitian conjugate"). The SciDAC format is that
   of the USQCD libraries QIO and LIME, used by [Chroma](https://github.com/JeffersonLab/chroma); `SZINQIO` is Chroma's
   name for it. LIME records are parsed by hand; no LIME library is used.
-- **Changes in this fork: comments only.** The fork added Doxygen docstrings and one-line comments, in commit
+- **Ported from upstream.** In the CERN reader, the site and link offsets are `std::ptrdiff_t` and the buffer sizes
+  `size_t` instead of `int`, as in commit [4d28eab](https://github.com/cosmon-collaboration/quda_laph/commit/4d28eab) of
+  upstream's `sparse_grid` branch (John Bulava, November 2026): with `int` they overflowed when the
+  $`{96^3 \times 192}`$ configuration of the CLS ensemble E250 was read on 4 ranks.
+- **Changes in this fork: comments.** The fork added Doxygen docstrings and one-line comments, in commit
   [6ad8813](https://github.com/Tag-E/quda_laph/commit/6ad8813), corrected later; the move of the sources into tier folders,
   [a6775f1](https://github.com/Tag-E/quda_laph/commit/a6775f1), changed the paths of the `#include` lines.
 - **How this was checked.** With the comments removed and the include paths written the same way, both files are
   identical to those of upstream's `develop` branch at commit
-  [`e74c74b`](https://github.com/cosmon-collaboration/quda_laph/tree/e74c74b). A test program built on the sources
+  [`e74c74b`](https://github.com/cosmon-collaboration/quda_laph/tree/e74c74b), apart from the lines ported from
+  4d28eab, which are those of that commit. A test program built on the sources
   of tiers 1 to 5 in a serial build wrote small files by hand (a $`{4^4}`$ lattice, CERN; SciDAC with 64-bit and
   32-bit reals) from a known field and checked that every link of the result is at its place, the backward links of
   the CERN format included, the size of the buffers, the errors for a missing file and for other extents, and the

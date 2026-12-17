@@ -32,8 +32,8 @@ What the task leaves behind:
 
 | Case | HostGlobal | GPU | Files |
 | --- | --- | --- | --- |
-| normal | the gauge field and the eigenvectors; the smeared field is removed | nothing: the smeared and the gauge field are freed | the eigenvectors `<stub>_level.<k>` if a stub is given; the eigenvalues if `<LaphEigenvaluesFileName>` is given |
-| a file `<stub>_level.<k>` exists | unchanged: no eigenvectors are added, and a smeared field put there by `SMEAR_GAUGE_FIELD` stays | unchanged | none; if an eigenvalue file was asked for, a warning that none is written (or, if the file exists and matches, a note that it is left untouched) |
+| normal | the gauge field and the eigenvectors; the smeared field is removed | nothing: the smeared and the gauge field are freed | the HDF5 eigenvector file (with the eigenvalues) if a stub is given; the HDF5 eigenvalue file if `<LaphEigenvaluesFileName>` is given |
+| the eigenvector file of the stub exists | unchanged: no eigenvectors are added, and a smeared field put there by `SMEAR_GAUGE_FIELD` stays | unchanged | none; if an eigenvalue file was asked for, a warning that none is written (or, if the file exists and matches, a note that it is left untouched) |
 
 After the second case, the perambulator tasks must read the eigenvectors with their own `<SmearedQuarkFileStub>`.
 Both cases were run in a host test ([Origin](#origin)).
@@ -109,7 +109,7 @@ it gives the same stub to `SMEAR_QUARK_FIELD` (which then skips the eigensolve) 
 - **A second `SMEAR_QUARK_FIELD` in the same run can fail** on the same configuration: the first frees the gauge
   field on the GPU but leaves it in HostGlobal, so the second does not load it again, and QUDA's eigensolver stops,
   unless a task in between loaded the gauge field again (a perambulator task, `SMEAR_GAUGE_FIELD`) or the second finds
-  its eigenvector files and skips the eigensolve
+  its eigenvector file and skips the eigensolve
   ([quark_smearing_handler](https://github.com/Tag-E/quda_laph/wiki/quark_smearing_handler#notes)). The smeared field
   is gone from memory too, so the second would also need `<SmearedGaugeFileName>`. A host test ran
   `SMEAR_GAUGE_FIELD`, `SMEAR_QUARK_FIELD`, `SMEAR_QUARK_FIELD` (the second with the smeared-field file): the third
@@ -120,7 +120,7 @@ it gives the same stub to `SMEAR_QUARK_FIELD` (which then skips the eigensolve) 
 - **Repeated or empty tags.** A repeated `<SmearedGaugeFileName>` or `<SmearedQuarkFileStub>` is ignored without a
   message (and then no eigenvector file is written); an empty one stops the run with `Error on Task N: err`. Only
   `<LaphEigenvaluesFileName>` has the clearer messages of [above](#the-eigenvalue-file-name).
-- **Eigenvector files and the configuration.** The files are read back without comparing the gauge configuration
+- **The eigenvector file and the configuration.** The file is read back without comparing the gauge configuration
   ([quark_smearing_handler](https://github.com/Tag-E/quda_laph/wiki/quark_smearing_handler#notes)): put the
   configuration number into the stub.
 - **Upstream comments.** The banner says that the eigenvectors are "removed from the gpu device memory"; quda_laph
@@ -140,13 +140,16 @@ it gives the same stub to `SMEAR_QUARK_FIELD` (which then skips the eigensolve) 
   - *`<LaphEigenvaluesFileName>`*, commit [54bb727](https://github.com/Tag-E/quda_laph/commit/54bb727) (December 2026):
     the reading of the tag ([above](#the-eigenvalue-file-name)), its printout, and the fourth argument of
     `computeLaphEigenvectors`. Why: the eigenvalues were only printed; the file keeps them next to the eigenvectors.
+  - *HDF5 files* (December 2026): the banner describes the HDF5 eigenvector and eigenvalue files instead of the
+    binary ones (the upstream sentence on the eigenvector "file(s)" included), and the file includes `laph_stdio.h` and
+    `utils.h` itself (they came through the binary data handlers before). The code of the task did not change.
   - *Comments*: one-line comments in [f6d3960](https://github.com/Tag-E/quda_laph/commit/f6d3960) (July 2026), the
     banner paragraph of the eigenvalue file in 54bb727, and the include paths of the move into tier folders,
     [a6775f1](https://github.com/Tag-E/quda_laph/commit/a6775f1).
 - **How this was checked.** With the comments removed and the include paths written the same way, the file differs
   from that of upstream's `develop` branch at commit
   [`e74c74b`](https://github.com/cosmon-collaboration/quda_laph/tree/e74c74b) only by the lines of the eigenvalue
-  file name. The design note of 54bb727 ([Development](https://github.com/Tag-E/quda_laph/wiki/Development#the-forks-design-notes)) records a unit test of the tag parsing (absent,
+  file name and the two `#include` lines. The design note of 54bb727 ([Development](https://github.com/Tag-E/quda_laph/wiki/Development#the-forks-design-notes)) records a unit test of the tag parsing (absent,
   normal, blanks, empty, `NOM_`, repeated, together with a stub). For these pages the task was run again whole, on a
   computer without GPU, through the real main program with QUDA replaced by stand-ins
   ([Tier 6](https://github.com/Tag-E/quda_laph/wiki/Tier-6-Tasks-and-main-driver#origin)): every message above, the

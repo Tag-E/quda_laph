@@ -27,6 +27,12 @@ namespace LaphEnv {
 // *  FileMode can be omitted (no overwrite) or can be set to     *
 // *  "overwrite".                                                *
 // *                                                              *
+// *  The perambulator files (PerambulatorHandler) are HDF5       *
+// *  files named after the stub, one per source time             *
+// *  (LaphH5Layout::fileName): they do not use MinFileNumber     *
+// *  and MaxFileNumber (the handler says so when they are        *
+// *  given).                                                     *
+// *                                                              *
 // ****************************************************************
 
 
@@ -39,6 +45,10 @@ namespace LaphEnv {
  *  forbids it (protect mode, the default).  Files are never erased.  Configuration is
  *  parsed from a @c \<FileListInfo\> XML block; the class can also be
  *  constructed directly from its constituent parameters.
+ *
+ *  The HDF5 perambulator files (PerambulatorHandler) use only the stub and the
+ *  mode: one file per source time, named by LaphH5Layout::fileName(stub, t);
+ *  the suffix range is ignored (isSuffixRangeGiven() lets the handler say so).
  */
 class FileListInfo
 {
@@ -47,6 +57,7 @@ class FileListInfo
    int m_max_file_number;              //maximum value for suffix
    int m_min_file_number;              //minimum value for suffix
    bool m_overwrite_mode;              //overwrite mode
+   bool m_suffix_range_given;          //true if <MinFileNumber> or <MaxFileNumber> was in the XML input
 
 
  //public methods and attributes
@@ -87,6 +98,10 @@ class FileListInfo
 
    //get overwrite mode
    bool isModeOverwrite() const { return m_overwrite_mode; }
+
+   //true if the XML input had <MinFileNumber> or <MaxFileNumber>: the HDF5 perambulator files (one per source
+   //time, named after the stub) do not use them, and the handlers say so when they are given
+   bool isSuffixRangeGiven() const { return m_suffix_range_given; }
 
    bool operator==(const FileListInfo& rhs) const;
 

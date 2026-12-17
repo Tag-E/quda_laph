@@ -64,7 +64,7 @@ Three flags record whether a field of each kind is on the GPU; the handlers that
 
 | Flag | Set by | Freed by |
 | --- | --- | --- |
-| `gauge_config_on_device` | [gauge_configuration_handler](https://github.com/Tag-E/quda_laph/wiki/gauge_configuration_handler), when it loads the configuration | the handler of the LapH eigenvectors, after the eigensolver; `clearDevice` |
+| `gauge_config_on_device` | [gauge_configuration_handler](https://github.com/Tag-E/quda_laph/wiki/gauge_configuration_handler), when it loads the configuration | the handler of the LapH eigenvectors, after the eigensolver; [gluon_smearing_handler](https://github.com/Tag-E/quda_laph/wiki/gluon_smearing_handler#computing-the-smeared-field), while it copies the smeared field back (it loads the configuration again right after); `clearDevice` |
 | `smeared_gauge_on_device` | [gluon_smearing_handler](https://github.com/Tag-E/quda_laph/wiki/gluon_smearing_handler), after the smearing or a load | the same handler; `clearDevice` |
 | `clover_on_device` | the [perambulator handlers](https://github.com/Tag-E/quda_laph/wiki/perambulator_handler), after QUDA computed the clover term | the same handlers, when they are cleared ("in case next task uses different kappa"); `clearDevice` |
 

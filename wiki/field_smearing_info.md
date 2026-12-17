@@ -50,7 +50,7 @@ around the link weighted by $`{\rho}`$ (stout smearing, C. Morningstar and M. Pe
 | `smear_type` | `QUDA_GAUGE_SMEAR_STOUT` |
 | `n_steps` | `<LinkIterations>` |
 | `rho` | `<LinkStapleWeight>` |
-| `meas_interval` | `<LinkIterations>`, or 1 if it is 0: QUDA measures the plaquette and the topological charge before the first step and after the last |
+| `meas_interval` | `<LinkIterations>`, or 1 if it is 0: QUDA measures the observables that [gluon_smearing_handler](https://github.com/Tag-E/quda_laph/wiki/gluon_smearing_handler#computing-the-smeared-field) asks for, the plaquette, before the first step and after the last |
 | `struct_size` | the size of the structure, which QUDA checks |
 
 The smearing is **three-dimensional**, as LapH requires: only the spatial links are smeared, with spatial staples.

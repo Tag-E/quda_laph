@@ -185,7 +185,7 @@ LapH eigenvectors in memory between tasks.
   `<ConfigNumber>` goes unnoticed, and it labels every output file. A check that searches the last `r…n…` group of the
   name, or prints a warning instead of stopping, would avoid both problems; it would be a change of the code, with a
   test on the cluster.
-- **The LapH eigenvector files are not checked against the configuration.** Their handler compares only the smearing
+- **The LapH eigenvector file is not checked against the configuration.** Its handler compares only the smearing
   parameters; the comparison of `GaugeConfigurationInfo` is commented out there, with the upstream remark
   `TO MATCH USQCD CHANGE LATER!!`
   ([quark_smearing_handler](https://github.com/Tag-E/quda_laph/wiki/quark_smearing_handler)). The other files are

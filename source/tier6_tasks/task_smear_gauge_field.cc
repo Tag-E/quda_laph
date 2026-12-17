@@ -1,6 +1,8 @@
 #include "tier6_tasks/tasks.h"
 #include "tier5_handlers/gluon_smearing_handler.h"
 #include "tier1_infrastructure/stop_watch.h"
+#include "tier1_infrastructure/laph_stdio.h"   // printLaph, errorLaph, make_str, make_strf
+#include "tier1_infrastructure/utils.h"        // fileExists, tidyNameOfFile, isPrimaryRank
 
 using namespace std;
 
@@ -27,13 +29,20 @@ namespace LaphEnv {
 // *         <LinkStapleWeight>0.1</LinkStapleWeight>                              *
 // *      </GluonStoutSmearingInfo>                                                *
 // *      <SmearedGaugeFileName>smg_field</SmearedGaugeFileName> (see below)       *
+// *      <RemoveUnsmearedGaugeField/>   (optional, see below)                     *
 // *   </Task>                                                                     *
 // *                                                                               *
 // *   If the tag <SmearedGaugeFileName> is set, then the smeared gauge field is   *
-// *   written out to file.  In any case, the smeared gauge field is returned in   *
-// *   HostGlobal.                                                                 *
+// *   written out to file: an HDF5 file (".h5" appended to the name if missing),  *
+// *   dataset gauge (4, T, Lz, Ly, Lx, 3, 3) (wiki/Output-files.md).  In any      *
+// *   case, the smeared gauge field is returned in HostGlobal.                    *
 // *                                                                               *
 // *   The smeared gauge remains in the gpu device memory after this task.         * 
+// *                                                                               *
+// *   If <RemoveUnsmearedGaugeField/> is present, the unsmeared gauge field is    *
+// *   removed from the gpu device and from HostGlobal after the smearing, to      *
+// *   free memory.  Later tasks that need it read it again from file.  Without    *
+// *   the tag, the unsmeared gauge field stays on the host and on the device.     *
 // *                                                                               *
 // *********************************************************************************
 	
@@ -49,6 +58,9 @@ void doSmearGaugeField(XMLHandler& xmltask)
  GluonSmearingInfo smear(xmltask);
  string smeared_filename;
  xmlreadif(xmltask,"SmearedGaugeFileName",smeared_filename,"SMEAR_GAUGE_FIELD");
+    // <RemoveUnsmearedGaugeField/> (upstream cd1b5e7): a flag, read by its presence (xml_tag_count counts the
+    // elements of that name in the task)
+ bool remove_unsmeared=(xml_tag_count(xmltask,"RemoveUnsmearedGaugeField")>0);
 
  // print banner and info-class summaries to stdout //
 
@@ -61,6 +73,8 @@ void doSmearGaugeField(XMLHandler& xmltask)
  printLaph(" ***********************************************************\n\n");
  printLaph(make_strf("%s",gaugeinfo.output()));
  printLaph(make_strf("\n%s\n",smear.output()));
+ if (remove_unsmeared){
+    printLaph("The unsmeared gauge field will be removed from the device and host afterwards\n");}
 
     // create the handler in write mode
 
@@ -71,7 +85,7 @@ void doSmearGaugeField(XMLHandler& xmltask)
     //  optionally write to file. Leaves the smeared gauge 
     //  on the gpu device. 
 
- G.computeSmearedGaugeField();
+ G.computeSmearedGaugeField(remove_unsmeared);
 
  // stop timer and report total time + success to stdout //
 
