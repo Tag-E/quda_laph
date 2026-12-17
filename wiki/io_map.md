@@ -71,7 +71,7 @@ The function templates `multi_write(ioh, const std::vector<K>&)` and `multi_read
 and read a list of keys as their words, through these members; the map is written and read with them, in one call.
 The class `UIntKey`, a key of one word with an XML form `<Key><Value>n</Value></Key>`, is ready to use; quda_laph
 uses it for the file of the smeared gauge field. The keys of the other files are defined by the handlers of tier 5
-([Output files](https://github.com/Tag-E/quda_laph/wiki/Output-files#record-keys)).
+([Output files](https://github.com/Tag-E/quda_laph/wiki/Output-files#earlier-binary-files)).
 
 ### Values
 
@@ -241,4 +241,4 @@ and the 8 bytes at byte 33, read without IOMap, tell whether the file was comple
   CRC-32), the position of the map through `put`, `flush` and `close`, a file whose writing was interrupted, updates,
   overwrites, the errors and their type, the header functions, the limits (on files written for the purpose), and
   lattice fields as values; the files were also read with the Python reader of
-  [Output files](https://github.com/Tag-E/quda_laph/wiki/Output-files#reading-the-files).
+  [Output files](https://github.com/Tag-E/quda_laph/wiki/Output-files#earlier-binary-files).

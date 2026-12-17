@@ -73,7 +73,7 @@ everything on file solves nothing (`these quark sinks already computed ... skip 
   `<InsertionGammas>` list) and the largest squared momentum of the current (`selectInsertionMomentumSqMax`) are part of
   the file headers, so the handler needs them when it opens the files.
 - **Order of the calls**: the handler, `setPerambulatorFileList` (the ordinary files), `setComputationSet`,
-  `setInverter`, the suffix map of the generalized and the list of the ordinary perambulator files
+  `setInverter`, the lists of the generalized (`outputFileList`) and of the ordinary perambulator files
   (`outputPerambulatorFileList`), `computeGenPerambulators`, both again.
 - It prints `All spin components used` and ends with `LAPH_GENER_PERAMBULATORS: ran successfully`.
 
@@ -272,7 +272,7 @@ Perambulator files of the stub /path/to/out/perambs_n1:
   - *Suffix maps*: a label before the first printout and the second printout after the computation, in bf5e69b
     (November 2026). Why: the file names did not say which source time a file holds. With the HDF5 files (December
     2026) the source time is in the file name, and the two printouts list the files of the stub, with their missing
-    records (`outputFileList`); `LAPH_GENER_PERAMBULATORS` still prints the suffix map of its generalized files.
+    records (`outputFileList`), in both tasks.
   - *HDF5 files* (December 2026): the banners, the printouts and the merge and check semantics described above; the
     examples of the banners show the `<FileListInfo>` without the suffix range.
   - *Comments*: one-line comments in [f6d3960](https://github.com/Tag-E/quda_laph/commit/f6d3960) (July 2026), the

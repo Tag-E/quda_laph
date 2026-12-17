@@ -1,8 +1,12 @@
 #include "tier5_handlers/perambulator_handler.h"
 #include "tier2_containers/multi_compare.h"
 #include "tier1_infrastructure/stop_watch.h"
+#include "tier1_infrastructure/laph_stdio.h"   // printLaph, errorLaph, make_str, make_strf
+#include "tier1_infrastructure/utils.h"        // fileExists, comm_barrier
 #include "tier5_handlers/field_ops.h"
 #include <algorithm>  // std::find, std::sort, std::binary_search (GenPerambulatorHandler)
+#include <cmath>      // std::isnan (records missing in the files)
+#include <fstream>    // std::ofstream (the logs of the checks)
 
      // (the MPI sum of GenPerambulatorHandler::contractAndWrite is done by allreduceSumInPlace,
      //  gen_perambulator_kernels.cc; the header is kept for the rest of this file)
@@ -1955,81 +1959,6 @@ static string int_set_range_string(const set<int>& indices)
 
 // *************************************************************************
 
-void GenPerambulatorHandler::GenRecordKey::output(XMLHandler& xmlw) const
-{
- xmlw.set_root("RecordKey");
- xmlw.put_child("SinkSpin",make_string(getSinkSpin()));
- xmlw.put_child("InsertionTime",make_string(getInsertionTime()));
- xmlw.put_child("SourceLaphEigvecIndex",make_string(getSourceLaphEigvecIndex()));
- xmlw.put_child("GammaIndex",make_string(getGammaIndex()));
-}
-
-std::string GenPerambulatorHandler::GenRecordKey::output(int indent) const
-{
- XMLHandler xmlout;
- output(xmlout);
- return xmlout.output(indent);
-}
-
-// *************************************************************************
-
-
-GenPerambulatorHandler::GenFileKey::GenFileKey(int in_srctime, int in_snktime, int in_srcspin)
-    : src_time(in_srctime), snk_time(in_snktime), src_spin(in_srcspin) {}
-
-GenPerambulatorHandler::GenFileKey::GenFileKey(XMLHandler& xmlr)
-{
- try{
-    XMLHandler xmlf(xmlr,"FileKey");
-    xmlread(xmlf,"SourceTime",src_time,"GenPerambulatorHandler::GenFileKey");
-    xmlread(xmlf,"SinkTime",snk_time,"GenPerambulatorHandler::GenFileKey");
-    xmlread(xmlf,"SourceSpin",src_spin,"GenPerambulatorHandler::GenFileKey");}
- catch(...){
-    errorLaph("Could not read GenPerambulatorHandler::GenFileKey");}
-}
-
-GenPerambulatorHandler::GenFileKey::GenFileKey(const GenFileKey& rhs)
-    : src_time(rhs.src_time), snk_time(rhs.snk_time), src_spin(rhs.src_spin) {}
-
-GenPerambulatorHandler::GenFileKey& GenPerambulatorHandler::GenFileKey::operator=(const GenFileKey& rhs)
-{
- src_time=rhs.src_time;
- snk_time=rhs.snk_time;
- src_spin=rhs.src_spin;
- return *this;
-}
-
-void GenPerambulatorHandler::GenFileKey::output(XMLHandler& xmlw) const
-{
- xmlw.set_root("FileKey");
- xmlw.put_child("SourceTime",make_string(src_time));
- xmlw.put_child("SinkTime",make_string(snk_time));
- xmlw.put_child("SourceSpin",make_string(src_spin));
-}
-
-std::string GenPerambulatorHandler::GenFileKey::output(int indent) const
-{
- XMLHandler xmlout;
- output(xmlout);
- return xmlout.output(indent);
-}
-
-bool GenPerambulatorHandler::GenFileKey::operator<(const GenFileKey& rhs) const
-{
- return multiLessThan(src_time,rhs.src_time,snk_time,rhs.snk_time,src_spin,rhs.src_spin);
-}
-
-bool GenPerambulatorHandler::GenFileKey::operator==(const GenFileKey& rhs) const
-{
- return multiEqual(src_time,rhs.src_time,snk_time,rhs.snk_time,src_spin,rhs.src_spin);
-}
-
-bool GenPerambulatorHandler::GenFileKey::operator!=(const GenFileKey& rhs) const
-{
- return multiNotEqual(src_time,rhs.src_time,snk_time,rhs.snk_time,src_spin,rhs.src_spin);
-}
-
-
 // *************************************************************************
 
    // Dirac matrices //
@@ -2180,7 +2109,7 @@ int GenPerambulatorHandler::selectInsertionMomentumSqMax(XMLHandler& xmlcmp)
 GenPerambulatorHandler::GenPerambulatorHandler()
           : uPtr(0), gSmearPtr(0), qSmearPtr(0), qactionPtr(0),
             fPtr(0), invertPtr(0), mode(ReadOnly), preconditioner(0), momsqMax(0),
-            cachedSinkTime(-1), DHputPtr(0), DHgetPtr(0), perambPtr(0)  {}
+            cachedSinkTime(-1), genFileSrcTime(-1), genFileSnkTime(-1), perambPtr(0)  {}
 
 
 //initialize the class
@@ -2193,7 +2122,8 @@ GenPerambulatorHandler::GenPerambulatorHandler(const GaugeConfigurationInfo& gau
                                                const vector<string>& insertion_gammas,
                                                int insertion_momsq_max,
                                                Mode in_mode, const string& gauge_str)
-          : invertPtr(0), preconditioner(0), momsqMax(0), cachedSinkTime(-1), DHputPtr(0), DHgetPtr(0),
+          : invertPtr(0), preconditioner(0), momsqMax(0), cachedSinkTime(-1), genFileSrcTime(-1),
+            genFileSnkTime(-1),
             perambPtr(0)   // the ordinary perambulator writer is created by setPerambulatorFileList()
 {
  set_info(gaugeinfo,gluonsmear,quarksmear,quark,flist,
@@ -2228,8 +2158,8 @@ void GenPerambulatorHandler::set_info(const GaugeConfigurationInfo& gaugeinfo,
                                       int insertion_momsq_max,
                                       const string& gauge_str, Mode in_mode)
 {
-     // the Dirac matrices must be known before the data handlers are created,
-     // since these check the headers (including the gamma list) of existing files
+     // the Dirac matrices and the momenta are part of the file headers, which are checked
+     // when an existing file is opened
  if (insertion_gammas.empty()){
     errorLaph("GenPerambulatorHandler requires at least one inserted Dirac matrix");}
  gammaNames.clear(); gammaMats.clear();
@@ -2252,15 +2182,17 @@ void GenPerambulatorHandler::set_info(const GaugeConfigurationInfo& gaugeinfo,
     qSmearPtr = new QuarkSmearingInfo(quarksmear);
     qactionPtr = new QuarkActionInfo(quark);
     fPtr = new FileListInfo(flist);
-    mode = in_mode;
-    if (mode==Compute){
-       DHputPtr=new DataPutHandlerMF<GenPerambulatorHandler,GenFileKey,GenRecordKey,DataType>(
-                       *this,*fPtr,"Laph--QuarkGenPeramb","GenPerambulatorHandlerDataFile");}
-    if (mode==ReadOnly){
-       DHgetPtr=new DataGetHandlerMF<GenPerambulatorHandler,GenFileKey,GenRecordKey,DataType>(
-                    *this,*fPtr,"Laph--QuarkGenPeramb","GenPerambulatorHandlerDataFile",true);}}
+    mode = in_mode;}
  catch(const std::exception& xp){
     errorLaph(make_strf("allocation problem in GenPerambulatorHandler: %s",xp.what()));}
+
+     // the files: one HDF5 file per pair (t_i, t_f), named after the stub (LaphH5Layout::fileName).  The stub is
+     // checked now (only the placeholders {tsrc} and {tsnk} are allowed in it), so that a bad stub stops the run
+     // before any computation; the suffix range of the earlier binary files is no longer used
+ LaphH5Layout::checkStub(fPtr->getFileStub(),true,"GenPerambulatorHandler <FileListInfo>");
+ if (fPtr->isSuffixRangeGiven()){
+    printLaph("Notice: <MinFileNumber> and <MaxFileNumber> are ignored for the generalized perambulator files (one "
+              "HDF5 file per pair of source and sink time, see wiki/Output-files.md)");}
 
  if (mode==Compute){
     connectGaugeConfigurationHandler();
@@ -2278,6 +2210,10 @@ GenPerambulatorHandler::~GenPerambulatorHandler()
 //clears the class
 void GenPerambulatorHandler::clear()
 {
+     // the file still held in memory is written first (collective: clear() and the destructor are called by
+     // all ranks at the same point); it needs the infos, deleted below
+ if (isInfoSet()) closeGenFile();
+ checkedFiles.clear();
  try{
     delete uPtr;
     delete gSmearPtr;
@@ -2317,8 +2253,6 @@ void GenPerambulatorHandler::clear()
  sinkSlices.clear();
  disconnectGaugeConfigurationHandler();
  disconnectQuarkSmearingHandler();
- delete DHgetPtr; DHgetPtr=0;
- delete DHputPtr; DHputPtr=0;
 }
 
 
@@ -2767,52 +2701,42 @@ void GenPerambulatorHandler::setComputationSet(const XMLHandler& xmlin, bool tes
 }
 
 
-//if the class is initialised, writes the FileMap to `xmlout`
-void GenPerambulatorHandler::getFileMap(XMLHandler& xmlout) const
+//the name of the HDF5 file of the pair (src_time, snk_time)
+string GenPerambulatorHandler::getFileName(int src_time, int snk_time) const
 {
- if (isInfoSet()&&(DHputPtr!=0)) DHputPtr->getFileMap(xmlout);
-}
-
-//returns the suffix map of type <int, GenFileKey>
-map<int,GenPerambulatorHandler::GenFileKey> GenPerambulatorHandler::getSuffixMap() const
-{
- check_info_set("getSuffixMap");
- if (mode!=ReadOnly){
-    return DHputPtr->getSuffixMap();}
- else{
-    return DHgetPtr->getSuffixMap();}
+ check_info_set("getFileName");
+ return LaphH5Layout::fileName(fPtr->getFileStub(),src_time,snk_time);
 }
 
 
-//prints the suffix map to stdout
-void GenPerambulatorHandler::outputSuffixMap()
+//prints the files of the pairs of the computation set, with their missing records
+void GenPerambulatorHandler::outputFileList()
 {
- check_info_set("getSuffixMap");
- map<int,GenPerambulatorHandler::GenFileKey> suffixmap=getSuffixMap();
- printLaph("\nSuffix map:");
- for (map<int,GenPerambulatorHandler::GenFileKey>::const_iterator it=suffixmap.begin();
-      it!=suffixmap.end();++it){
-    printLaph(make_strf("suffix  %d:  source time = %d  sink time = %d  source spin = %d",
-               it->first,it->second.src_time,it->second.snk_time,it->second.src_spin));}
- printLaph("\n");
-}
-
-
-//writes the suffix map to `xmlout`
-void GenPerambulatorHandler::outputSuffixMap(XMLHandler& xmlout)
-{
- check_info_set("getSuffixMap");
- map<int,GenPerambulatorHandler::GenFileKey> suffixmap=getSuffixMap();
- xmlout.set_root("SuffixMap");
- for (map<int,GenPerambulatorHandler::GenFileKey>::const_iterator it=suffixmap.begin();
-      it!=suffixmap.end();++it){
-    XMLHandler xmltmp;
-    xmltmp.set_root("Suffix");
-    xmltmp.put_child("Index",make_string(it->first));
-    xmltmp.put_child("SourceTime",make_string(it->second.src_time));
-    xmltmp.put_child("SinkTime",make_string(it->second.snk_time));
-    xmltmp.put_child("SourceSpin",make_string(it->second.src_spin));
-    xmlout.put_child(xmltmp);}
+ check_info_set("outputFileList");
+ printLaph(make_str("\nGeneralized perambulator files of the stub ",fPtr->getFileStub()," (pairs of the computation set):"));
+ set<pair<int,int>> pairs;       // each pair once (two computations may share one)
+ for (list<GenPerambComputation>::const_iterator it=genComps.computations.begin();
+      it!=genComps.computations.end();++it){
+    pairs.insert(make_pair(it->src_time,it->snk_time));}
+ for (set<pair<int,int>>::const_iterator it=pairs.begin();it!=pairs.end();++it){
+    const string name(getFileName(it->first,it->second));
+    string state;
+    if (!fileExists(name)){              // the primary rank looks, all ranks get the answer
+       state="not on disk";}
+    else if (!HDF5Handler::isHDF5File(name)){
+       state="not an HDF5 file";}
+    else{
+          // the completeness attributes, written with every checkpoint (read on the primary rank, broadcast)
+       HDF5Handler h5(name,HDF5Handler::Mode::ReadOnly,HDF5Handler::Sharing::Primary);
+       if (h5.hasAttribute("/","n_missing_records")&&h5.hasAttribute("/","n_expected_records")){
+          const long missing=long(h5.getIntAttribute("/","n_missing_records"));
+          const long expected=long(h5.getIntAttribute("/","n_expected_records"));
+          state=(missing==0)?string("complete"):make_strf("%ld of %ld records missing",missing,expected);}
+       else{
+          state="no attribute n_missing_records";}}
+    printLaph(make_strf("  source time %d, sink time %d: %s (%s)",it->first,it->second,name,state));}
+ if (pairs.empty()) printLaph("  (no computation set)");
+ printLaph("");
 }
 
 
@@ -2985,8 +2909,8 @@ void GenPerambulatorHandler::getHeader(XMLHandler& xmlout) const
 
 
 //returns true if the header in `xmlin` matches the class attributes (including the list of
-//inserted Dirac matrices and the momenta of the current); `suffix` is unused
-bool GenPerambulatorHandler::checkHeader(XMLHandler& xmlin, int suffix)
+//inserted Dirac matrices and the momenta of the current); the FileKey is not compared
+bool GenPerambulatorHandler::checkHeader(XMLHandler& xmlin) const
 {
  check_info_set("checkHeader");
  XMLHandler xml_in(xmlin);
@@ -3041,11 +2965,10 @@ bool GenPerambulatorHandler::checkHeader(XMLHandler& xmlin, int suffix)
  return true;
 }
 
-//writes the per-file XML header block to `xmlout`, including all common parameters plus
-//the GenFileKey (src_time, snk_time, src_spin) from `fkey`; the `suffix` parameter is unused
-void GenPerambulatorHandler::writeHeader(XMLHandler& xmlout,
-                                         const GenPerambulatorHandler::GenFileKey& fkey,
-                                         int suffix)
+//writes the XML header of the file of the pair (src_time, snk_time) to `xmlout`: all common parameters plus
+//<FileKey><SourceTime/><SinkTime/></FileKey> (one file holds all source spins, so the FileKey of the earlier
+//binary files has lost its <SourceSpin>), the Dirac matrices and the momenta
+void GenPerambulatorHandler::writeHeader(XMLHandler& xmlout, int src_time, int snk_time) const
 {
  check_info_set("writeHeader");
  xmlout.set_root("GenPerambulatorHandlerDataFile");
@@ -3054,11 +2977,225 @@ void GenPerambulatorHandler::writeHeader(XMLHandler& xmlout,
  gSmearPtr->output(xmltmp); xmlout.put_child(xmltmp);
  qSmearPtr->output(xmltmp); xmlout.put_child(xmltmp);
  qactionPtr->output(xmltmp); xmlout.put_child(xmltmp);
- fkey.output(xmltmp); xmlout.put_child(xmltmp);
+ XMLHandler xmlkey("FileKey");
+ xmlkey.put_child("SourceTime",make_string(src_time));
+ xmlkey.put_child("SinkTime",make_string(snk_time));
+ xmlout.put_child(xmlkey);
  xmlout.put_child("NumSpinComponents",make_string(4));
  outputInsertionGammas(xmltmp); xmlout.put_child(xmltmp);
  outputInsertionMomenta(xmltmp); xmlout.put_child(xmltmp);
 }
+
+
+ // ************************************************************************************
+ // *                                                                                  *
+ // *   The HDF5 files.  In Compute mode, the file of the pair being computed is held   *
+ // *   in memory (PerambulatorH5File: its rows split over the MPI ranks) and written   *
+ // *   at checkpoints.  In ReadOnly mode the files are read directly.                 *
+ // *                                                                                  *
+ // ************************************************************************************
+
+//the layout of a file with `nins` insertion times: genperamb[g, iq, jt, n, k, a, b], rows (g, iq, jt, n) split
+//over the ranks, columns (k, a, b); a record holds the N_q*nev numbers (iq, n) of one (g, jt; k, a, b)
+PerambulatorH5File::Layout GenPerambulatorHandler::fileLayout(int nins) const
+{
+ const uint64_t nev=uint64_t(getNumberOfLaplacianEigenvectors());
+ PerambulatorH5File::Layout layout;
+ layout.kind=LaphH5Kind::GenPerambulators;
+ layout.rowDims={uint64_t(gammaNames.size()),uint64_t(insMomenta.size()),uint64_t(nins),nev};
+ layout.colDims={nev,4,4};
+ layout.recordAxes={1,3};
+ return layout;
+}
+
+
+//the attributes and small datasets of the file of the pair (src_time, snk_time), with the names and texts of
+//distillation_workspace's converter (wiki/Output-files.md); the completeness attributes are added by
+//PerambulatorH5File::write()
+void GenPerambulatorHandler::writeFileAttributes(HDF5Handler& h5, int src_time, int snk_time,
+                                                 const vector<int>& ins_times) const
+{
+ XMLHandler header;
+ writeHeader(header,src_time,snk_time);
+ LaphH5Layout::writeCommonAttributes(h5,LaphH5Kind::GenPerambulators,uPtr->getEnsembleName(),
+                                     uPtr->getConfigNumber(),int(getNumberOfLaplacianEigenvectors()),
+                                     header.str());
+ h5.setIntAttribute("/","src_time",src_time);
+ h5.setIntAttribute("/","snk_time",snk_time);
+ h5.setIntAttribute("/","nspin",4);
+ h5.setBoolAttribute("/","gamma4_removed",true);
+ h5.setStringAttribute("/","gamma_basis",LaphH5Layout::gammaBasisText());
+ h5.setStringAttribute("/","spin_indexing",LaphH5Layout::spinIndexingText());
+ h5.setStringAttribute("/","missing_value",LaphH5Layout::missingValueText());
+ h5.setStringAttribute("/","stored_quantity",LaphH5Layout::storedQuantity(LaphH5Kind::GenPerambulators));
+ h5.setIntAttribute("/","n_gamma",int64_t(gammaNames.size()));
+ h5.setIntAttribute("/","n_momenta",int64_t(insMomenta.size()));
+ h5.setIntAttribute("/","max_momentum_squared",momsqMax);
+ h5.setStringAttribute("/","momentum_phase_convention",LaphH5Layout::momentumPhaseConventionText());
+     // whether the insertion times and the Dirac matrices are the defaults (all times between the source and
+     // the sink time, both included; the 16 matrices), as the converter says it
+ h5.setBoolAttribute("/","default_ins_times",ins_times==defaultInsertionTimes(src_time,snk_time));
+ h5.setBoolAttribute("/","default_gammas",gammaNames==defaultInsertionGammas());
+     // the small datasets that the axes of genperamb refer to
+ vector<int64_t> times(ins_times.begin(),ins_times.end());
+ h5.writeSmallDataset("ins_times",H5Number::Int64,{uint64_t(times.size())},times.data());
+ h5.writeStringDataset("gamma_names",gammaNames);
+ vector<dcmplx> mats;
+ for (uint g=0;g<gammaMats.size();++g) mats.insert(mats.end(),gammaMats[g].begin(),gammaMats[g].end());
+ h5.writeSmallDataset("gamma_matrices",H5Number::Complex128,{uint64_t(gammaMats.size()),4,4},mats.data());
+ vector<int64_t> moms;
+ for (uint iq=0;iq<insMomenta.size();++iq){
+    moms.push_back(insMomenta[iq].x); moms.push_back(insMomenta[iq].y); moms.push_back(insMomenta[iq].z);}
+ h5.writeSmallDataset("momenta",H5Number::Int64,{uint64_t(insMomenta.size()),3},moms.data());
+}
+
+
+//checks an existing file of the pair (src_time, snk_time); returns what does not match (empty if it matches),
+//and its insertion times.  The reads are broadcast in the Primary mode, so all ranks take the same branches.
+string GenPerambulatorHandler::checkFile(HDF5Handler& h5, int src_time, int snk_time, vector<int>& ins_times) const
+{
+ ins_times.clear();
+ if (!h5.hasAttribute("/","header_xml")){
+    return "it has no attribute header_xml (it is not a quda_laph generalized perambulator file)";}
+ XMLHandler header;
+ header.set_from_string(h5.getStringAttribute("/","header_xml"));
+ if (!checkHeader(header)){
+    return make_str("its header (attribute header_xml) does not match this computation (configuration, smearing, "
+                    "quark action, Dirac matrices or momenta):\n",header.output());}
+ if ((!h5.hasAttribute("/","src_time"))||(h5.getIntAttribute("/","src_time")!=src_time)
+    ||(!h5.hasAttribute("/","snk_time"))||(h5.getIntAttribute("/","snk_time")!=snk_time)){
+    return make_str("its attributes src_time and snk_time are not ",src_time," and ",snk_time);}
+     // the files hold J itself; a file with the gamma_4 of the computation would mix two conventions
+ if ((!h5.hasAttribute("/","gamma4_removed"))||(!h5.getBoolAttribute("/","gamma4_removed"))){
+    return "it does not hold J without gamma_4 (attribute gamma4_removed is not true)";}
+ if (!h5.hasObject("ins_times")){
+    return "it has no dataset ins_times";}
+ vector<uint64_t> dims(h5.getDims("ins_times"));
+ if (dims.size()!=1){
+    return "its dataset ins_times is not a list";}
+ vector<int64_t> times(dims[0]);
+ h5.readSmallDataset("ins_times",H5Number::Int64,times.data());
+ ins_times.assign(times.begin(),times.end());
+ return "";
+}
+
+
+//opens the file of the computation `comp`, held in memory
+void GenPerambulatorHandler::openGenFile(const GenPerambComputation& comp)
+{
+ if (genFile&&(genFileSrcTime==comp.src_time)&&(genFileSnkTime==comp.snk_time)&&(genFileInsTimes==comp.ins_times)){
+    return;}                           // already open
+ closeGenFile();                      // another pair: written (if modified) and released first
+ const string name(getFileName(comp.src_time,comp.snk_time));
+ const int ti=comp.src_time, tf=comp.snk_time;
+ const vector<int> times(comp.ins_times);
+     // a new PerambulatorH5File (all NaN), then the file on disk, if any, is checked and read.  The lambdas are
+     // its callbacks: the first writes the attributes at every write, the second checks an existing file
+ genFile.reset(new PerambulatorH5File(name,fileLayout(int(times.size())),
+               [this,ti,tf,times](HDF5Handler& h5){writeFileAttributes(h5,ti,tf,times);}));
+ bool found=genFile->load([this,ti,tf,&times,&name](HDF5Handler& h5){
+               vector<int> filetimes;
+               string problem=checkFile(h5,ti,tf,filetimes);
+               if (problem.empty()&&(filetimes!=times)){
+                  problem="its insertion times (dataset ins_times) are not those of this computation";}
+               if (!problem.empty()){
+                  errorLaph(make_str("the existing generalized perambulator file ",name," cannot be used: ",
+                                     problem,"\nMove it away, or choose another <FileNameStub>"));}});
+ genFileSrcTime=ti;
+ genFileSnkTime=tf;
+ genFileInsTimes=times;
+ if (found){
+    printLaph(make_strf("generalized perambulator file %s read: %lu of %lu records missing",name,
+              (unsigned long)genFile->numMissingRecords(),(unsigned long)genFile->numRecords()));}
+ else{
+    printLaph(make_strf("generalized perambulator file %s is new (written at the first checkpoint)",name));}
+}
+
+
+//writes the open file if it was modified (a checkpoint)
+double GenPerambulatorHandler::writeGenFile()
+{
+ if ((!genFile)||(!genFile->isModified())) return 0.0;
+ StopWatch timer; timer.start();
+ genFile->write();
+ timer.stop();
+ const double seconds=timer.getTimeInSeconds();
+ printLaph(make_strf("generalized perambulator file %s written in %g seconds (%lu of %lu records missing)",
+           genFile->getFileName(),seconds,(unsigned long)genFile->numMissingRecords(),
+           (unsigned long)genFile->numRecords()));
+ return seconds;
+}
+
+
+//writes the open file (if modified) and releases it
+double GenPerambulatorHandler::closeGenFile()
+{
+ const double seconds=writeGenFile();
+ genFile.reset();
+ genFileSrcTime=-1;
+ genFileSnkTime=-1;
+ genFileInsTimes.clear();
+ return seconds;
+}
+
+
+//the group (g, jt) of a record of the open file: its indices on the row axes that a record does not span
+uint64_t GenPerambulatorHandler::genGroup(int gamma_index, int jt) const
+{
+ return uint64_t(gamma_index)*uint64_t(genFileInsTimes.size())+uint64_t(jt);
+}
+
+
+//the column (k, a, b) of a record, spins 1-based
+uint64_t GenPerambulatorHandler::genColumn(int snk_spin, int srcev, int src_spin) const
+{
+ return (uint64_t(srcev)*4+uint64_t(snk_spin-1))*4+uint64_t(src_spin-1);
+}
+
+
+//the position of `ins_time` among the insertion times of the file of the pair (ReadOnly mode); the file is
+//checked once
+int GenPerambulatorHandler::insertionTimeIndex(int src_time, int snk_time, int ins_time) const
+{
+ const pair<int,int> key(src_time,snk_time);
+ map<pair<int,int>,vector<int>>::const_iterator it=checkedFiles.find(key);
+ if (it==checkedFiles.end()){
+    const string name(getFileName(src_time,snk_time));
+    if (!fileExists(name)){
+       errorLaph(make_str("generalized perambulator file ",name," not found"));}
+    HDF5Handler h5(name,HDF5Handler::Mode::ReadOnly,HDF5Handler::Sharing::Primary);
+    vector<int> times;
+    string problem=checkFile(h5,src_time,snk_time,times);
+    const string dset(LaphH5Layout::datasetName(LaphH5Kind::GenPerambulators));
+    if (problem.empty()){
+       PerambulatorH5File::Layout layout(fileLayout(int(times.size())));
+       vector<uint64_t> dims(layout.rowDims);
+       dims.insert(dims.end(),layout.colDims.begin(),layout.colDims.end());
+       if ((!h5.hasObject(dset))||(h5.getDims(dset)!=dims)){
+          problem="its dataset genperamb does not have the shape of this handler";}}
+    if (!problem.empty()){
+       errorLaph(make_str("the generalized perambulator file ",name," cannot be used: ",problem));}
+    it=checkedFiles.insert(make_pair(key,times)).first;}
+ const vector<int>& times(it->second);
+ vector<int>::const_iterator pos=std::find(times.begin(),times.end(),ins_time);
+ return (pos==times.end())?-1:int(pos-times.begin());
+}
+
+
+//reads a block of genperamb of the file of the pair (ReadOnly mode) on the primary rank, broadcast
+vector<complex<double>> GenPerambulatorHandler::readFileBlock(int src_time, int snk_time,
+                                                              const vector<uint64_t>& offset,
+                                                              const vector<uint64_t>& count) const
+{
+ HDF5Handler h5(getFileName(src_time,snk_time),HDF5Handler::Mode::ReadOnly,HDF5Handler::Sharing::Primary);
+ H5Block block;
+ block.offset=offset;
+ block.count=count;
+ vector<complex<double>> numbers(block.numElements());
+ h5.readBlock(LaphH5Layout::datasetName(LaphH5Kind::GenPerambulators),H5Number::Complex128,block,numbers.data());
+ return numbers;
+}
+
 
  // ************************************************************************************
 
@@ -3209,8 +3346,8 @@ void GenPerambulatorHandler::computeGenPerambulators(bool extra_soln_check, bool
     computeGenPerambulators(*it,evList,print_coeffs,extra_soln_check,report_gflops,timers);
     }
 
-    // the ordinary perambulator files are complete up to their last checkpoint: release them
-    // (any one modified since is written)
+    // the files are complete up to their last checkpoint: release them (any one modified since is written)
+ timers.write+=closeGenFile();
  timers.perambwrite+=perambPtr->closeAllFiles();
 
     // release the sink-leg cache, the phase tables and the bookkeeping of this run
@@ -3515,15 +3652,18 @@ void GenPerambulatorHandler::computeGenPerambulators(const GenPerambComputation&
  StopWatch bulova;
  int ninv=comp.src_lapheigvec_indices.size();
 
- //// (2) Loop over the source spin (one generalized file per source spin) ////
+ //// (2) The file of this pair, then the loop over the source spin ////
+
+     // the HDF5 file of the pair (t_i, t_f), held in memory: read back if it exists (its records are not
+     // recomputed unless the file mode is overwrite), all NaN otherwise.  The ordinary perambulators go into
+     // the file of t_i, addressed by its source time in perambulatorNeeded/projectAndWritePerambulators
+ bulova.reset(); bulova.start();
+ openGenFile(comp);
+ bulova.stop();
+ timers.write+=bulova.getTimeInSeconds();
 
  for (int srcspin=1;srcspin<=Nspin;++srcspin){
 
-     // get the file key and open the generalized perambulator file for writing;
-     // the ordinary perambulator file FileKey(t_i,srcspin) is addressed explicitly
-     // by key in perambulatorNeeded/projectAndWritePerambulators (no "current file")
-  GenFileKey fkey(comp.src_time,comp.snk_time,srcspin);
-  DHputPtr->open(fkey);
   int invcount=0;
   int iBatch=0;
 
@@ -3538,12 +3678,13 @@ void GenPerambulatorHandler::computeGenPerambulators(const GenPerambComputation&
     printLaph(make_strf("\nStarting source number %d (with %d as last) with source spin %d",
               invcount,ninv-1,srcspin));
 
-       // (a) generalized perambulators: are all records (snk spin, ins time, gamma) there?
+       // (a) generalized perambulators: are all records (snk spin, ins time, gamma) there?  (a lookup in the
+       //     table of missing records of the file held in memory, the same on all ranks: no communication)
     bool gendone=true;
     for (uint jt=0;(jt<comp.ins_times.size())&&gendone;++jt)
     for (int snkspin=1;(snkspin<=Nspin)&&gendone;++snkspin)
     for (int g=0;(g<nGammas)&&gendone;++g){
-       if (!DHputPtr->queryData(GenRecordKey(snkspin,comp.ins_times[jt],srcev_ind,g))){
+       if (genFile->isRecordMissing(genGroup(g,int(jt)),genColumn(snkspin,srcev_ind,srcspin))){
           gendone=false;}}
     bool genNeeded=(fPtr->isModeOverwrite())||(!gendone);
 
@@ -3620,15 +3761,19 @@ void GenPerambulatorHandler::computeGenPerambulators(const GenPerambComputation&
           vector<int> perambSpins(perambSolutions.size(),srcspin);
           projectAndWritePerambulators(comp.src_time,perambSolutions,perambSpins,perambInds,
                                        evList,print_coeffs,timers);}
-       iBatch=0;
-       DHputPtr->flush();}   // batch end
+       iBatch=0;}   // batch end
     }   // src_ind loop end
 
-     // checkpoint of the ordinary perambulators: the HDF5 file of t_i is written (atomically,
-     // if modified), so that a job that stops later loses at most the ordinary perambulators
-     // of this source spin
+     // checkpoint: the generalized and the ordinary perambulator files of this computation are
+     // written (atomically, if modified), so that a job that stops later loses at most this
+     // source spin
+  timers.write+=writeGenFile();
   timers.perambwrite+=perambPtr->writeFile(comp.src_time);
   }     // src_spin loop end
+
+     // the generalized file of this pair is complete (up to what this run computes): released, so that
+     // the memory is free for the next computation
+ timers.write+=closeGenFile();
 }
 
 
@@ -3643,6 +3788,8 @@ void GenPerambulatorHandler::contractAndWrite(const GenPerambComputation& comp, 
 {
  if (!momPhases){     // a std::unique_ptr converts to false when it owns nothing
     errorLaph("GenPerambulatorHandler::contractAndWrite: the momentum phase tables are not set up");}
+ if (!genFile){       // opened by computeGenPerambulators(comp,...)
+    errorLaph("GenPerambulatorHandler::contractAndWrite: no generalized perambulator file is open");}
 #ifdef USE_CUBLAS_CONTRACTION
  if (!gpuContract){   // created in computeGenPerambulators(), like momPhases
     errorLaph("GenPerambulatorHandler::contractAndWrite: the GPU contraction is not set up");}
@@ -3698,6 +3845,8 @@ void GenPerambulatorHandler::contractAndWrite(const GenPerambComputation& comp, 
  vector<dcmplx> workF, workD, workPh;      // workspaces of contractTimeSliceAllMomenta (host path)
  vector<dcmplx> rec;                       // one record: nMoms*nEigs numbers
  double extracttime=0.0, contracttime=0.0, reducetime=0.0, otime=0.0;
+ const bool overwrite=fPtr->isModeOverwrite();   // records already on file are replaced only in overwrite mode
+ int nstored=0, nkept=0;                         // records stored, records on file kept
  ContractionTimers parttimes;              // phase / zgemm / projection (/ copies) of this batch
  StopWatch bulova;
 #ifdef USE_CUBLAS_CONTRACTION
@@ -3755,8 +3904,11 @@ void GenPerambulatorHandler::contractAndWrite(const GenPerambComputation& comp, 
     bulova.stop();
     reducetime+=bulova.getTimeInSeconds();
 
-    //// (4) Rearrange and write: one record per (sink spin, ins. time, source eigvec, G) ////
+    //// (4) Rearrange and store: one record per (sink spin, ins. time, source eigvec, G) ////
     //      rec[iq*nev + n] = r^2 eps_{a'} C_{G,q_iq}[(a'-1)*nev + n, b]   (a' = gamma_5 partner of a)
+    //      = [J gamma_4]; stored in the file held in memory without the gamma_4 (sign of the source
+    //      spin).  In protect mode a record already on file is kept (the same decision on all ranks:
+    //      the table of missing records is the same everywhere)
 
     bulova.reset(); bulova.start();
     for (int b=0;b<nbk;++b){
@@ -3764,8 +3916,12 @@ void GenPerambulatorHandler::contractAndWrite(const GenPerambComputation& comp, 
           for (int g=0;g<nGammas;++g){
              const dcmplx* Cg=res.data()+size_t(jt)*tblk+size_t(g)*size_t(nMoms)*blk;   // block (jt, g, iq=0)
              for (int snkspin=1;snkspin<=Nspin;++snkspin){
+                const uint64_t group=genGroup(g,jt), column=genColumn(snkspin,srcev_inds[b0+b],srcspin);
+                if ((!overwrite)&&(!genFile->isRecordMissing(group,column))){
+                   ++nkept; continue;}
                 assembleGenPerambRecord(Cg,blk,nMoms,nEigs,b,snkspin,scale,rec);
-                DHputPtr->putData(GenRecordKey(snkspin,comp.ins_times[jt],srcev_inds[b0+b],g),rec);   // save to binary file
+                genFile->putRecord(group,column,rec.data(),LaphH5Layout::gamma4Sign(srcspin-1));
+                ++nstored;
                 if (print_coeffs){
                    printLaph(make_strf("srcev_index = %d, src spin = %d, snk spin = %d, ins time = %d, gamma = %s",
                              srcev_inds[b0+b],srcspin,snkspin,comp.ins_times[jt],gammaNames[g]));
@@ -3802,7 +3958,8 @@ void GenPerambulatorHandler::contractAndWrite(const GenPerambComputation& comp, 
  printLaph(partline);
  printLaph(make_strf("  MPI sum of this batch (%d solutions, %d momenta, chunks of %d) took %g seconds",
            nb,nMoms,nbc,reducetime));
- printLaph(make_strf("  output of this batch to file took %g seconds",otime));
+ printLaph(make_strf("  storing this batch in memory took %g seconds (%d records stored, %d already on file kept)",
+           otime,nstored,nkept));
 }
 
 
@@ -4014,9 +4171,11 @@ void GenPerambulatorHandler::make_source(LattField& ferm_src, const void* ev_src
 }
 
 
-//returns the whole record rec[iq*nev + n] (all momenta) for the given file and record key indices;
-//throws an error if in Compute mode, if the class is uninitialized, or if any index is out of range
-const GenPerambulatorHandler::DataType& GenPerambulatorHandler::getData(
+//returns the whole record rec[iq*nev + n] (all momenta) for the given indices, read from the file (the entries
+//genperamb[g, :, jt, :, k, a, b]) with the gamma_4 put back; throws an error if in Compute mode, if the class is
+//uninitialized, if any index is out of range, if the file does not hold the insertion time, or if the file is
+//missing or does not match
+GenPerambulatorHandler::DataType GenPerambulatorHandler::getData(
                              int src_time, int snk_time, int src_spin, int snk_spin,
                              int ins_time, int src_eigvec_index, int gamma_index) const
 {
@@ -4032,9 +4191,17 @@ const GenPerambulatorHandler::DataType& GenPerambulatorHandler::getData(
     ||(src_eigvec_index<0)||(src_eigvec_index>=nEigs)
     ||(gamma_index<0)||(gamma_index>=int(gammaNames.size()))){
     errorLaph("Invalid parameters passed to getData in GenPerambulatorHandler");}
- GenFileKey fkey(src_time,snk_time,src_spin);
- GenRecordKey rkey(snk_spin,ins_time,src_eigvec_index,gamma_index);
- return DHgetPtr->getData(fkey,rkey);
+ int jt=insertionTimeIndex(src_time,snk_time,ins_time);
+ if (jt<0){
+    errorLaph(make_strf("getData in GenPerambulatorHandler: the file of source time %d and sink time %d has no "
+              "insertion time %d",src_time,snk_time,ins_time));}
+ const uint64_t nq=insMomenta.size(), nev=uint64_t(nEigs);
+     // the block genperamb[g, 0:N_q, jt, 0:nev, k, a, b]: C order (iq, n), i.e. rec[iq*nev + n]
+ DataType rec(readFileBlock(src_time,snk_time,{uint64_t(gamma_index),0,uint64_t(jt),0,uint64_t(src_eigvec_index),
+                                               uint64_t(snk_spin-1),uint64_t(src_spin-1)},{1,nq,1,nev,1,1,1}));
+ const double sign=LaphH5Layout::gamma4Sign(src_spin-1);    // its own inverse: puts the gamma_4 back
+ for (dcmplx& z : rec) z*=sign;
+ return rec;
 }
 
 
@@ -4050,7 +4217,7 @@ GenPerambulatorHandler::DataType GenPerambulatorHandler::getData(
  if (iq<0){
     errorLaph(make_strf("getData in GenPerambulatorHandler: momentum (%d,%d,%d) is not among the "
               "momenta of the handler (q^2max = %d)",mom.x,mom.y,mom.z,momsqMax));}
- const DataType& rec=getData(src_time,snk_time,src_spin,snk_spin,ins_time,src_eigvec_index,gamma_index);
+ const DataType rec(getData(src_time,snk_time,src_spin,snk_spin,ins_time,src_eigvec_index,gamma_index));
  size_t nEigs=getNumberOfLaplacianEigenvectors();
  if (rec.size()!=insMomenta.size()*nEigs){
     errorLaph("getData in GenPerambulatorHandler: record length differs from N_q * nev");}
@@ -4060,8 +4227,8 @@ GenPerambulatorHandler::DataType GenPerambulatorHandler::getData(
 }
 
 
-//returns true if the record for the given indices exists on disk;
-//returns false if the class is uninitialized, in Compute mode, or an index is out of range
+//returns true if the record for the given indices is on disk (the file exists, holds the insertion time, and
+//the record has no NaN); returns false if the class is uninitialized, in Compute mode, or an index is out of range
 bool GenPerambulatorHandler::queryData(int src_time, int snk_time, int src_spin, int snk_spin,
                                        int ins_time, int src_eigvec_index, int gamma_index) const
 {
@@ -4075,9 +4242,15 @@ bool GenPerambulatorHandler::queryData(int src_time, int snk_time, int src_spin,
     ||(src_eigvec_index<0)||(src_eigvec_index>=nEigs)
     ||(gamma_index<0)||(gamma_index>=int(gammaNames.size()))){
     return false;}
- GenFileKey fkey(src_time,snk_time,src_spin);
- GenRecordKey rkey(snk_spin,ins_time,src_eigvec_index,gamma_index);
- return DHgetPtr->queryData(fkey,rkey);
+ if (!fileExists(getFileName(src_time,snk_time))) return false;
+ int jt=insertionTimeIndex(src_time,snk_time,ins_time);
+ if (jt<0) return false;
+ const uint64_t nq=insMomenta.size(), nev=uint64_t(nEigs);
+ vector<dcmplx> rec(readFileBlock(src_time,snk_time,{uint64_t(gamma_index),0,uint64_t(jt),0,uint64_t(src_eigvec_index),
+                                                     uint64_t(snk_spin-1),uint64_t(src_spin-1)},{1,nq,1,nev,1,1,1}));
+ for (const dcmplx& z : rec){
+    if (std::isnan(z.real())||std::isnan(z.imag())) return false;}
+ return true;
 }
 
 

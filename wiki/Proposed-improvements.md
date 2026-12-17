@@ -118,8 +118,8 @@ Tests on the cluster, on a small lattice ($`{24^3 \times 48}`$, $`{N_\mathrm{ev}
 - **Jobs at the same time.** Two jobs that start on a configuration before its eigenvector file exists both run the
   eigensolve and both write the file (each its own temporary file; the second rename replaces the first file with an
   identical one); two jobs that compute the same source time into the same perambulator file each write their own
-  version (the last one wins, the records of the other are computed again by a later run), and two jobs that write
-  into the same stub of generalized perambulators collide
+  version (the last one wins, the records of the other are computed again by a later run), and so do two jobs that
+  compute the same pair of times into the same file of generalized perambulators
   ([perambulator_handler](https://github.com/Tag-E/quda_laph/wiki/perambulator_handler#repeated-and-concurrent-runs)).
   A fix would be a lock file that the primary rank creates exclusively. For the HDF5 perambulator files, another fix
   is to read the file on disk again just before each checkpoint and take the entries that another job has added
@@ -142,15 +142,10 @@ Tests on the cluster, on a small lattice ($`{24^3 \times 48}`$, $`{N_\mathrm{ev}
 
 ## Generalized perambulators
 
-- **Write only the missing records.** Whether a source is needed is decided for all its generalized records at
-  once, and `contractAndWrite` then writes all of them; in protect mode a record already on file makes the program
-  terminate ([perambulator_handler](https://github.com/Tag-E/quda_laph/wiki/perambulator_handler#notes), "Partly
-  filled generalized files"). `projectAndWritePerambulators` already skips the ordinary records that are on file
-  (`queryData` before `putData`); the same test before `putData` in `contractAndWrite` would fix it.
 - **Check and merge tasks** for the files of generalized perambulators, like `LAPH_CHECK_PERAMBULATORS` and
-  `LAPH_MERGE_PERAMBULATORS`: `doChecks` and `mergeData` with the keys `GenFileKey` and `GenRecordKey`. Until then the
+  `LAPH_MERGE_PERAMBULATORS` (`PerambulatorH5File::mergeFrom` already merges files of any layout). Until then the
   files are read with a `GenPerambulatorHandler` in `ReadOnly` mode, or by scripts
-  ([Output files](https://github.com/Tag-E/quda_laph/wiki/Output-files#reading-the-files)).
+  ([Output files](https://github.com/Tag-E/quda_laph/wiki/Output-files#reading-the-hdf5-files)).
 - **The sink leg is solved again in every job.** Jobs that share a sink time each repeat its $`{4N_\mathrm{ev}}`$
   solves; keep the computations of one sink time in one job.
 - **Displaced currents** (covariant derivatives at the insertion) are not supported: only local matrices

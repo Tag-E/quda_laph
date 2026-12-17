@@ -128,7 +128,7 @@ a file that is not HDF5 (`HDF5Handler::isHDF5File`, which never stops the run) o
 `header_xml`; "incomplete" is one without the dataset `eigenvalues` or not marked `complete` (written by hand: quda_laph
 renames its files only when they are complete). The eigenvalues are written before the eigenvector file on purpose: a
 failed write then leaves no eigenvector file, and the next run does the eigensolve again. No code of quda_laph reads the file back; the readers of
-[Output files](https://github.com/Tag-E/quda_laph/wiki/Output-files#reading-the-files) do.
+[Output files](https://github.com/Tag-E/quda_laph/wiki/Output-files#reading-the-hdf5-files) do.
 
 Why: the eigenvalues were only printed (`<PrintEigenvalues/>`); the file keeps them next to the eigenvectors, for
 checks of the smearing and for analyses, at almost no cost ($`{N_\mathrm{ev} L_t}`$ numbers, about 1 MB for

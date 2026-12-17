@@ -252,12 +252,13 @@ void doLaphQuarkPerambulators(XMLHandler& xmltask);
  * @c \<NumSinksInProjectBatch\> and @c \<NumEigsInProjectBatch\> (required) are the tile sizes of
  * the LapH projection of the ordinary perambulators, exactly as in LAPH_QUARK_PERAMBULATORS.
  *
- * Output: generalized perambulators, one file per (source time, sink time, source spin), with
- * records keyed by (sink spin, insertion time, source eigvec, Γ index) and holding N_q·nev complex
- * doubles (entry iq·nev + n: momentum index iq, as listed in the file header's
- * @c \<InsertionMomenta\>, and sink eigvec index n); the byte-by-byte format is documented in
- * perambulator_handler.h (GenPerambulatorHandler).  Files written before the momenta existed
- * count as q²max = 0; files with another q²max (or Γ list) need a new @c FileNameStub.  Ordinary
+ * Output: generalized perambulators, one HDF5 file per (source time, sink time), named after the
+ * @c \<FileNameStub\> (with {tsrc} and {tsnk} replaced by the times, or _tsrc<t_i>_tsnk<t_f> appended,
+ * and the extension .h5), holding genperamb[g, iq, jt, n, k, a, b] = J_Γ (without the γ₄ of the
+ * sources), NaN where not computed, and the datasets ins_times, gamma_names, gamma_matrices and
+ * momenta (wiki/Output-files.md); the file is held in memory while it is computed and written after
+ * each source spin.  Files with another q²max, Γ list or set of insertion times need a new
+ * @c FileNameStub; @c \<MinFileNumber\> and @c \<MaxFileNumber\> are ignored.  Ordinary
  * perambulators: one HDF5 file per source time, as for LAPH_QUARK_PERAMBULATORS (held in memory while
  * computed, at most two at a time, written after each source spin of the source leg and at the end of
  * each sink leg).  The two @c FileNameStub values must differ.
@@ -277,7 +278,6 @@ void doLaphQuarkPerambulators(XMLHandler& xmltask);
  *       <QuarkActionInfo> ... </QuarkActionInfo>
  *       <FileListInfo>                                       (generalized perambulators)
  *          <FileNameStub>/path/quark_gen_perambs_1</FileNameStub>
- *          <MaxFileNumber>1000</MaxFileNumber>
  *       </FileListInfo>
  *       <PerambulatorFileListInfo>                           (ordinary perambulators)
  *          <FileListInfo>

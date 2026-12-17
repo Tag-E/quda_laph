@@ -5,10 +5,11 @@
 #include "tier5_handlers/gauge_configuration_handler.h"
 #include "tier5_handlers/quark_smearing_handler.h"
 #include "tier4_info/inverter_info.h"
-#include "tier3_io/data_io_handler.h"     // DataPutHandlerMF, DataGetHandlerMF: the binary generalized perambulator files
+#include "tier3_io/filelist_info.h"       // FileListInfo: the stub and the mode of the output files
 #include "tier3_io/perambulator_h5_file.h"   // PerambulatorH5File: the HDF5 perambulator files
 #include "tier2_containers/array.h"
 #include "tier2_containers/momenta.h"                   // Momentum: integer three-momentum of the current
+#include "tier1_infrastructure/laph_stdio.h"           // errorLaph (in the inline code of RecordKey)
 #include "tier5_handlers/gen_perambulator_kernels.h"  // host kernels of the generalized perambulator contraction
 #include "tier5_handlers/gen_perambulator_gpu.h"      // GPU (cuBLAS) contraction; empty unless USE_CUBLAS_CONTRACTION
 
@@ -17,7 +18,8 @@
 #include <list>    // std::list (computation lists, PerambulatorHandler::openFilesUse)
 #include <map>     // std::map (PerambulatorHandler::openFiles)
 #include <tuple>   // std::tuple (GenPerambulatorHandler::perambWritten)
-#include <memory>  // std::unique_ptr (GenPerambulatorHandler::momPhases)
+#include <memory>  // std::unique_ptr (GenPerambulatorHandler::momPhases, the files held in memory)
+#include <utility> // std::pair (GenPerambulatorHandler::checkedFiles)
 
 
 //general namespace for Laph library
@@ -957,87 +959,72 @@ class PerambulatorHandler
 // *     1 | gamma1 gamma2 gamma3 gamma4 gamma5 | gammax gammay gammaz gammat |         *
 // *     gamma0 (= gamma4, time direction)                                              *
 // *  multiplied left to right, e.g.  <Gamma>gamma3 gamma5</Gamma>  is  gamma_3 gamma_5.*
-// *  The list (names and 4x4 matrices) is also written into every file header; the     *
-// *  position in the list is the gamma index g of the record keys.                     *
+// *  The list (names and 4x4 matrices) is also written into every file (header and     *
+// *  datasets gamma_names, gamma_matrices); the position in the list is the index g.   *
 // *                                                                                    *
 // *  --------------------------------------------------------------------------------  *
 // *  FILE STRUCTURE AND CONTENTS                                                       *
 // *  --------------------------------------------------------------------------------  *
 // *                                                                                    *
-// *   - files  stub.0, stub.1, ...  given by a FileListInfo (use a DIFFERENT stub      *
-// *     from the ordinary perambulator files: the file ID differs).                    *
-// *   - one file per GenFileKey = (source time t_i, sink time t_f, source spin b);     *
-// *     the key is stored in the XML header, NOT in the suffix.                        *
-// *     The suffix carries no meaning: when a handler is created, it reads the         *
-// *     headers of all existing files of the stub, and a key not yet on file gets      *
-// *     a new file with the first free suffix.  So runs done one after another with    *
-// *     the same stubs and different (t_i, t_f) never overwrite or skip each other;    *
-// *     jobs running at the SAME TIME must use different stubs (see                    *
+// *   - one HDF5 file per pair (source time t_i, sink time t_f), named after the       *
+// *     <FileNameStub> of the FileListInfo: the stub with {tsrc} and {tsnk} replaced by*
+// *     t_i and t_f, or with _tsrc<t_i>_tsnk<t_f> appended, and the extension .h5      *
+// *     (LaphH5Layout::fileName).  Use a DIFFERENT stub from the ordinary perambulator *
+// *     files.  Runs one after another may share the stub; jobs running at the SAME    *
+// *     TIME must not compute the same pair into the same file (see                    *
 // *     wiki/perambulator_handler.md#repeated-and-concurrent-runs).                    *
-// *   - XML header:                                                                    *
-// *        <GenPerambulatorHandlerDataFile>                                            *
-// *           <GaugeConfigurationInfo>, <GluonStoutSmearingInfo>,                      *
-// *           <QuarkLaphSmearingInfo>, <QuarkActionInfo>,                              *
-// *           <FileKey><SourceTime/><SinkTime/><SourceSpin/></FileKey>                 *
-// *           <NumSpinComponents>4</NumSpinComponents>                                 *
-// *           <InsertionGammas>                                                        *
-// *              <NumGammas>N</NumGammas>                                              *
-// *              <Gamma><Index>g</Index><Name>gamma3 gamma5</Name>                     *
-// *                 <Matrix>re00 im00 re01 im01 ... re33 im33</Matrix></Gamma>         *
-// *              ...                                                                   *
-// *           </InsertionGammas>                                                       *
-// *           <InsertionMomenta>                                                       *
-// *              <MaxMomentumSquared>q2max</MaxMomentumSquared>                        *
-// *              <NumMomenta>N_q</NumMomenta>                                          *
-// *              <PhaseConvention>...</PhaseConvention>                                *
-// *              <RecordLayout>...</RecordLayout>                                      *
-// *              <Momentum><Index>iq</Index>                                           *
-// *                 <Components>nx ny nz</Components></Momentum>                       *
-// *              ...                                                                   *
-// *           </InsertionMomenta>                                                      *
-// *        </GenPerambulatorHandlerDataFile>                                           *
-// *     <Matrix> is row-major: entry (row,col) = (snk-side spin, src-side spin).       *
+// *   - the dataset (wiki/Output-files.md, the layout of distillation_workspace's      *
+// *     former conversion of the binary files)                                         *
+// *        genperamb[g, iq, jt, n, k, a, b]   shape (n_g, N_q, n_t, nev, nev, 4, 4)    *
+// *     = J_G(t_f, ins_times[jt], t_i; q_iq)_{ab}^{nk}, complex double, spins 0-based  *
+// *     (Dirac-Pauli), WITHOUT the gamma_4 of the sources (the computed records carry  *
+// *     it; LaphH5Layout::gamma4Sign(b) removes it when a record is stored), NaN where *
+// *     not computed; and the small datasets                                           *
+// *        ins_times       (n_t)        int64: the insertion times, sorted             *
+// *        gamma_names     (n_g)        str:   the canonical names of the matrices G_g *
+// *        gamma_matrices  (n_g, 4, 4)  complex: G_g, [row = snk-side spin, col = src] *
+// *        momenta         (N_q, 3)     int64: (nx, ny, nz) of q_iq                    *
 // *     Momentum order: increasing n^2, then lexicographic in (nx,ny,nz); iq = 0 is    *
-// *     always (0,0,0).  A header WITHOUT <InsertionMomenta> (files written before     *
-// *     the momenta were introduced) is read as q2max = 0: such files are exactly the  *
-// *     q2max = 0 files of today (same keys, records of nev numbers), so they can be   *
-// *     read and extended with q2max = 0.  Files with another q2max (or gamma list)    *
-// *     do not match the header check: use a new FileNameStub.                         *
-// *   - records: one per GenRecordKey = (sink spin a, insertion time t, source         *
-// *     eigvec k, gamma index g), each holding N_q*nev complex<double>:                *
-// *     rec[iq*nev + n], iq = momentum index, n = sink eigvec index (see above).       *
+// *     always (0,0,0).                                                                *
+// *   - the attributes include the XML header (header_xml):                            *
+// *          <GenPerambulatorHandlerDataFile>                                          *
+// *             <GaugeConfigurationInfo>, <GluonStoutSmearingInfo>,                    *
+// *             <QuarkLaphSmearingInfo>, <QuarkActionInfo>,                            *
+// *             <FileKey><SourceTime/><SinkTime/></FileKey>                            *
+// *             <NumSpinComponents>4</NumSpinComponents>                               *
+// *             <InsertionGammas>                                                      *
+// *                <NumGammas>N</NumGammas>                                            *
+// *                <Gamma><Index>g</Index><Name>gamma3 gamma5</Name>                   *
+// *                   <Matrix>re00 im00 re01 im01 ... re33 im33</Matrix></Gamma>       *
+// *                ...                                                                 *
+// *             </InsertionGammas>                                                     *
+// *             <InsertionMomenta>                                                     *
+// *                <MaxMomentumSquared>q2max</MaxMomentumSquared>                      *
+// *                <NumMomenta>N_q</NumMomenta>                                        *
+// *                <PhaseConvention>...</PhaseConvention>                              *
+// *                <RecordLayout>...</RecordLayout>                                    *
+// *                <Momentum><Index>iq</Index>                                         *
+// *                   <Components>nx ny nz</Components></Momentum>                     *
+// *                ...                                                                 *
+// *             </InsertionMomenta>                                                    *
+// *          </GenPerambulatorHandlerDataFile>                                         *
+// *     An existing file is used only if its header matches (the FileKey aside; a      *
+// *     header without <InsertionMomenta> counts as q2max = 0), its src_time and       *
+// *     snk_time are t_i and t_f, gamma4_removed is true and its ins_times are those   *
+// *     of the computation.  Files with another q2max, gamma list or set of insertion  *
+// *     times do not match: use a new FileNameStub.                                    *
+// *   - records: one per (sink spin a, insertion time t, source eigvec k, gamma index  *
+// *     g) and source spin b, N_q*nev numbers rec[iq*nev + n]: the entries             *
+// *     genperamb[g, :, jt, :, k, a, b].  The file counts them (n_expected_records =   *
+// *     n_g * n_t * nev * 16, n_missing_records).                                      *
+// *   - while the file of a pair is computed it is held in memory, split over the MPI  *
+// *     ranks by rows (g, iq, jt, n), and written whole in one parallel write after    *
+// *     each source spin, under a temporary name that is then renamed                  *
+// *     (PerambulatorH5File).  In protect mode the records on file are kept.           *
 // *                                                                                    *
-// *  Binary layout of each file (IOMap / IOFMHandler, see io_map.h, io_fm_handler.cc;  *
-// *  "rel" offsets are relative to byte 33 = 1 + 32):                                  *
-// *     byte 0        char      endianness 'L' or 'B'                                  *
-// *     bytes 1..32   char[32]  file ID "Laph--QuarkGenPeramb" (space padded)          *
-// *     byte 33       uint64    start of the record map (rel)                          *
-// *     byte 41       char      'Y'/'N' checksums present                              *
-// *     byte 42       int32     header length h, followed by h bytes of XML header     *
-// *     ...           records:  uint64 size (=4+16*N_q*nev) | int32 N_q*nev |          *
-// *                             N_q*nev x complex128 (re,im) | [uint32 checksum]       *
-// *     map (at rel mapstart):  uint64 nrec | uint64 keysize (= 8) |                   *
-// *                             nrec x (uint32 word0, uint32 word1) |                  *
-// *                             nrec x uint64 record position (rel) |                  *
-// *                             [uint32 checksum] | 'E'                                *
-// *     key decoding:  word0 bits  0-1  : sink spin - 1       (0..3)                   *
-// *                    word0 bits  2-16 : insertion time t    (0..32767)               *
-// *                    word0 bits 17-31 : source eigvec index k                        *
-// *                    word1            : gamma index g (position in the header's      *
-// *                                       <InsertionGammas> list)                      *
-// *     (word0 has exactly the layout of the ordinary perambulator key, with the       *
-// *      sink time replaced by the insertion time.)                                    *
-// *                                                                                    *
-// *  Suggested numpy tensor for one (t_i, t_f) with the default full set (0-based      *
-// *  spins; tmin = min(t_i,t_f), nT = |t_f - t_i| + 1):                                *
-// *     Jg4[g, iq, t - tmin, n, k, a, b] = rec[iq*nev + n]                             *
-// *                         of file (t_i,t_f,b+1), key (a+1,t,k,g)                     *
-// *     i.e. rec.reshape(N_q, nev) gives [iq, n];  shape (16, N_q, nT, nev, nev, 4, 4) *
-// *     and J = Jg4 with the b = 2,3 entries multiplied by -1.                         *
-// *  The file set of a run holds 4 files per (t_i, t_f), each with 4*nT*nev*16         *
-// *  records of N_q*nev complex numbers.  Gen. files written with another gamma list   *
-// *  (e.g. an older 3-matrix test list) or another q2max do not match the header       *
-// *  check: use a new stub.                                                            *
+// *  The generalized perambulator of one pair has 16 x N_q x n_t x nev^2 x 16 complex  *
+// *  numbers by default (n_t = |t_f - t_i| + 1); its host memory is printed when the   *
+// *  file is opened.                                                                   *
 // *                                                                                    *
 // **************************************************************************************
 
@@ -1057,14 +1044,16 @@ class PerambulatorHandler
  * By default the full set is computed: all nev source eigenvectors, all insertion times
  * min(t_i,t_f)..max(t_i,t_f) and all 16 Γ_g = γ1^i γ2^j γ3^k γ4^l (g = i+2j+4k+8l); subsets
  * only in testing mode (see setComputationSet()).
- * The stored records are [J_Γ(t_f,t,t_i;q) γ4]_{αβ}^{nk} (same γ4 convention as PerambulatorHandler),
- * one record per (α, t, k, Γ) holding all momenta: entry iq·nev + n.
- * See the banner comment above for the full formulae and the byte-by-byte file format, and
+ * The computed records are [J_Γ(t_f,t,t_i;q) γ4]_{αβ}^{nk} (same γ4 convention as PerambulatorHandler),
+ * one record per (α, t, k, Γ) holding all momenta: entry iq·nev + n.  They are stored, without the γ4,
+ * in one HDF5 file per pair (t_i, t_f): genperamb[g, iq, jt, n, k, a, b], held in memory while it is
+ * computed (PerambulatorH5File) and written after each source spin.
+ * See the banner comment above for the full formulae and the file layout, and
  * wiki/perambulator_handler.md#the-method for the derivation.
  *
  * Because the inversions dominate the cost and both legs are ordinary perambulator solves, in
  * @c Compute mode the handler ALSO writes the ordinary perambulators [τ(t',t0) γ4] (all sink times t')
- * into a second file list (see setPerambulatorFileList()), in the PerambulatorHandler format:
+ * into a second file list (see setPerambulatorFileList()), in the PerambulatorHandler format (HDF5):
  * for t0 = t_i (computed source eigenvectors, all by default, from the source leg) and for t0 = t_f (all
  * eigenvectors, from the sink leg, whenever the latter is inverted).  No extra inversion is needed.
  *
@@ -1084,98 +1073,6 @@ class GenPerambulatorHandler
 
    enum Mode { ReadOnly, Compute }; //handler modes: ReadOnly, Compute
 
-
-   /**
-    * @brief Bit-packed key (two 32-bit words) addressing one record within a generalized perambulator file.
-    *
-    * A record holds rec[iq*nev + n] (iq = momentum index, n = sink LapH eigenvector index; length
-    * N_q*nev) for fixed sink spin α, insertion time t, source eigenvector index k and Dirac-matrix index g.
-    *   - word0 bits  1–0  : sink Dirac spin minus one (0–3, representing spins 1–4)
-    *   - word0 bits 16–2  : insertion time slice (15 bits)
-    *   - word0 bits 31–17 : source LapH eigenvector index (15 bits)
-    *   - word1            : index g of the Dirac matrix in the <InsertionGammas> list of the header
-    *
-    * word0 has the same layout as PerambulatorHandler::RecordKey (with the sink time replaced by
-    * the insertion time).  Ordering is by (word1, word0).
-    */
-   class GenRecordKey
-   {
-      unsigned int code;     // word0: sink spin, insertion time, source eigvec index
-      unsigned int gindex;   // word1: gamma index
-
-    public:
-
-      GenRecordKey() : code(0), gindex(0) {}
-      GenRecordKey(int snkspin, int instime, int srcev_index, int gamma_index)
-       {encode(snkspin,instime,srcev_index,gamma_index);}
-      GenRecordKey(const GenRecordKey& in) : code(in.code), gindex(in.gindex) {}
-      GenRecordKey& operator=(const GenRecordKey& in) {code=in.code; gindex=in.gindex; return *this;}
-      GenRecordKey& set(int snkspin, int instime, int srcev_index, int gamma_index)
-       {encode(snkspin,instime,srcev_index,gamma_index); return *this;}
-      ~GenRecordKey() {}
-
-      bool operator<(const GenRecordKey& rhs) const
-       {return ((gindex<rhs.gindex)||((gindex==rhs.gindex)&&(code<rhs.code)));}
-      bool operator==(const GenRecordKey& rhs) const {return ((code==rhs.code)&&(gindex==rhs.gindex));}
-      bool operator!=(const GenRecordKey& rhs) const {return !(*this==rhs);}
-
-      unsigned int getSinkSpin() const
-       {const unsigned int spinmask=0x3u; return (code&spinmask)+1;}
-      unsigned int getInsertionTime() const
-       {const unsigned int mask15bit=0x7FFFu; return (code>>2)&mask15bit;}
-      unsigned int getSourceLaphEigvecIndex() const {return (code>>17);}
-      unsigned int getGammaIndex() const {return gindex;}
-
-      void output(XMLHandler& xmlw) const;
-      std::string output(int indent=0) const;
-
-         // I/O helpers required by IOMap (two unsigned ints per key, 8 bytes)
-      explicit GenRecordKey(const unsigned int* buf) {code=buf[0]; gindex=buf[1];}
-      static int numints() {return 2;}
-      size_t numbytes() const {return 2*sizeof(unsigned int);}
-      void copyTo(unsigned int* buf) const {buf[0]=code; buf[1]=gindex;}
-
-    private:
-
-      void encode(int snkspin, int instime, int srcev_index, int gamma_index)
-      {
-       const int imax=32768;
-       if  ((snkspin<1)||(snkspin>4)||(instime<0)||(srcev_index<0)||(gamma_index<0)){
-          errorLaph("invalid indices in GenPerambulatorHandler::GenRecordKey");}
-       if  ((instime>=imax)||(srcev_index>=imax)){
-          errorLaph("indices in GenPerambulatorHandler::GenRecordKey exceed maximum");}
-       code=srcev_index; code<<=15;
-       code|=instime; code<<=2; code|=snkspin-1;
-       gindex=gamma_index;
-      }
-
-   };
-
-
-   /**
-    * @brief Identifies a single generalized perambulator file by (source time, sink time, source spin).
-    *
-    * Serialised into and reconstructed from the per-file XML header under the tag @c \<FileKey\>
-    * with child elements @c \<SourceTime\>, @c \<SinkTime\> and @c \<SourceSpin\>.
-    */
-   struct GenFileKey
-   {
-      int src_time;
-      int snk_time;
-      int src_spin;
-
-      GenFileKey() : src_time(0), snk_time(0), src_spin(1)  {}
-      GenFileKey(int in_srctime, int in_snktime, int in_srcspin);
-      GenFileKey(XMLHandler& xmlr);
-      GenFileKey(const GenFileKey& rhs);
-      GenFileKey& operator=(const GenFileKey& rhs);
-      ~GenFileKey(){}
-      void output(XMLHandler& xmlw) const;
-      std::string output(int indent=0) const;
-      bool operator<(const GenFileKey& rhs) const;
-      bool operator==(const GenFileKey& rhs) const;
-      bool operator!=(const GenFileKey& rhs) const;
-   };
 
    //struct containing the information of a single generalized perambulator computation
    struct GenPerambComputation {
@@ -1274,17 +1171,23 @@ class GenPerambulatorHandler
    GenPerambulatorHandler& operator=(const GenPerambulatorHandler&);
 
 
-       // data I/O handler pointers
+       // Compute mode: the HDF5 file of the pair (genFileSrcTime, genFileSnkTime) being computed, held in
+       // memory (PerambulatorH5File; null when none is open).  One pair at a time: it is opened at the start
+       // of a computation and written and released at its end (closeGenFile)
+   std::unique_ptr<PerambulatorH5File> genFile;
+   int genFileSrcTime, genFileSnkTime;
+   std::vector<int> genFileInsTimes;   // the insertion times of the open file (its axis jt)
 
-   DataPutHandlerMF<GenPerambulatorHandler,GenFileKey,GenRecordKey,DataType> *DHputPtr; //pointer to handler to put data into binary file
-   DataGetHandlerMF<GenPerambulatorHandler,GenFileKey,GenRecordKey,DataType> *DHgetPtr; //pointer to handler to get data from binary file
+       // ReadOnly mode: the files already checked, by pair (t_i, t_f), with their insertion times
+       // (the dataset ins_times), which map an insertion time to the axis jt
+   mutable std::map<std::pair<int,int>,std::vector<int>> checkedFiles;
 
        // Writer of the ORDINARY perambulators computed alongside (Compute mode only).
        // It is a PerambulatorHandler created (with new, deleted in clear()) in Merge
-       // mode by setPerambulatorFileList(): in that mode it only owns an output data
-       // handler for its FileListInfo (it loads no gauge field, eigenvectors or
-       // clover term).  Using the real PerambulatorHandler (instead of a copy of its
-       // header-writing code) guarantees that the files have exactly its format.
+       // mode by setPerambulatorFileList(): in that mode it only writes the HDF5 files
+       // of its FileListInfo (it loads no gauge field, eigenvectors or clover term).
+       // Using the real PerambulatorHandler (instead of a copy of its file-writing
+       // code) guarantees that the files have exactly its format.
        // Null (0) until setPerambulatorFileList() is called.
    PerambulatorHandler *perambPtr;
 
@@ -1339,13 +1242,13 @@ class GenPerambulatorHandler
     * @param gluonsmear                 Gluon smearing parameters.
     * @param quarksmear                 Quark smearing parameters (also provides the LapH eigenvector count).
     * @param quark                      Quark action parameters.
-    * @param flist                      List of output files (stub and integer suffixes).
+    * @param flist                      Output files: <FileNameStub> (one HDF5 file per pair of times) and <FileMode>.
     * @param smeared_quark_filestub     File stub for the LapH eigenvector data,
     *                                   used to locate eigenvectors in @c Compute mode.
     * @param insertion_gammas           Names of the inserted Dirac matrices; normally
     *                                   defaultInsertionGammas() (all 16), another list (see
     *                                   parseInsertionGammas()) only in testing mode.  Their order
-    *                                   defines the gamma index g stored in the record keys, and
+    *                                   defines the gamma index g (the first axis of the files), and
     *                                   existing files are accepted only if they have the same list.
     * @param insertion_momsq_max        q²max: the momenta of the current are all integer n with
     *                                   n² ≤ q²max (units of 2π/L, see insertionMomentumList());
@@ -1508,21 +1411,13 @@ class GenPerambulatorHandler
    //fills `xmlout`, with all the parameters relevant for the generalized perambulator, as a canonical data-file header block
    void getHeader(XMLHandler& xmlout) const;
 
-   //if the class is initialised, writes the FileMap to `xmlout`
-   void getFileMap(XMLHandler& xmlout) const;
+   //the name of the HDF5 file of the pair (`src_time`, `snk_time`): the <FileNameStub> with {tsrc} and {tsnk}
+   //replaced, or with _tsrc<t_i>_tsnk<t_f> appended, and .h5 (LaphH5Layout::fileName)
+   std::string getFileName(int src_time, int snk_time) const;
 
-   //prints the suffix map (suffix N of file stub.N -> GenFileKey (t_i, t_f, source spin)) to stdout,
-   //on the primary rank only.  It lists the files found on disk when the handler was created plus,
-   //in Compute mode, the files created since (new file keys get a new file during the run).
-   //It only reads the data handler's in-memory file map: no file access, no MPI communication,
-   //so it is cheap enough to call before and after a computation (the task does so)
-   void outputSuffixMap();
-
-   //returns the suffix map of type <int, GenFileKey> (in-memory, see outputSuffixMap)
-   std::map<int,GenFileKey> getSuffixMap() const;
-
-   //writes the suffix map to `xmlout`
-   void outputSuffixMap(XMLHandler& xmlout);
+   //prints, for the pairs (t_i, t_f) of the computation set, the name of each file and, if it exists, how many of
+   //its records are missing (attribute n_missing_records).  Collective (the primary rank looks at the files)
+   void outputFileList();
 
    //stores a copy of `invinfo` in the class and sets up the QUDA invert parameters;
    //throws an error unless in Compute mode, if the class is uninitialized, if there
@@ -1654,12 +1549,18 @@ class GenPerambulatorHandler
 
         // get routines
 
+        // (ReadOnly mode.  They read the HDF5 file of the pair (src_time, snk_time) on the primary rank and
+        // broadcast the numbers: collective, all ranks call them.  The spins are 1-based, and the numbers are
+        // those of the computation, [J γ4]: the γ4 removed in the file is put back (LaphH5Layout::gamma4Sign))
+
    //returns the whole record rec[iq*nev + n], iq = 0..N_q-1 (momentum index, see
-   //getInsertionMomenta), n = 0..nev-1 (see banner comment), for the given file key
-   //(src_time, snk_time, src_spin) and record key (snk_spin, ins_time, src_eigvec_index, gamma_index);
-   //throws an error if in Compute mode, if the class is uninitialized, or if any index is out of range
-   const DataType& getData(int src_time, int snk_time, int src_spin, int snk_spin,
-                           int ins_time, int src_eigvec_index, int gamma_index) const;
+   //getInsertionMomenta), n = 0..nev-1 (see banner comment), of the pair (src_time, snk_time), source spin
+   //src_spin, sink spin snk_spin, insertion time ins_time, source eigvec src_eigvec_index and Dirac matrix
+   //gamma_index (by value: a const reference bound to the result stays valid); throws an error if in Compute
+   //mode, if the class is uninitialized, if any index is out of range, if the insertion time is not in the file,
+   //or if the file is missing or does not match
+   DataType getData(int src_time, int snk_time, int src_spin, int snk_spin,
+                    int ins_time, int src_eigvec_index, int gamma_index) const;
 
    //returns the nev numbers of ONE momentum `mom` of that record, i.e. rec[iq*nev + n],
    //n = 0..nev-1, with iq = getMomentumIndex(mom) (a copy, since it is part of a record);
@@ -1668,8 +1569,9 @@ class GenPerambulatorHandler
                     int ins_time, int src_eigvec_index, int gamma_index,
                     const Momentum& mom) const;
 
-   //returns true if the record for the given indices exists on disk;
-   //returns false if the class is uninitialized, in Compute mode, or an index is out of range
+   //returns true if the record for the given indices is on disk (the file exists, holds the insertion time, and
+   //the record has no NaN); returns false if the class is uninitialized, in Compute mode, or an index is out of
+   //range
    bool queryData(int src_time, int snk_time, int src_spin, int snk_spin,
                   int ins_time, int src_eigvec_index, int gamma_index) const;
 
@@ -1698,18 +1600,57 @@ class GenPerambulatorHandler
 
    //returns true if the header in `xmlin` matches the class attributes (including the list
    //of inserted Dirac matrices and the momenta; a header without <InsertionMomenta> counts as
-   //q^2max = 0, i.e. momentum (0,0,0) only); `suffix` is unused
-   bool checkHeader(XMLHandler& xmlr, int suffix);
+   //q^2max = 0, i.e. momentum (0,0,0) only); the FileKey is not compared
+   bool checkHeader(XMLHandler& xmlr) const;
 
    //returns the number nbc of source-leg solutions contracted together in contractAndWrite, for a
    //computation with `ninstimes` insertion times and a batch of `nbatch` solutions: the largest
    //nbc <= nbatch whose result buffer (ninstimes x #G x N_q x 4nev x nbc complex numbers) fits
    //in maxContractionBufferBytes, but at least 1
    int contractionColumnChunk(int ninstimes, int nbatch) const;
-   //writes the per-file XML header block to `xmlout`, including all common parameters plus
-   //the GenFileKey from `fkey`; the `suffix` parameter is unused
-   void writeHeader(XMLHandler& xmlout, const GenFileKey& fkey,
-                    int suffix);
+   //writes the XML header of the file of the pair (`src_time`, `snk_time`) to `xmlout` (the attribute
+   //header_xml): all common parameters plus <FileKey><SourceTime/><SinkTime/></FileKey>
+   void writeHeader(XMLHandler& xmlout, int src_time, int snk_time) const;
+
+         //  the HDF5 files
+
+   //the layout of a file with `nins` insertion times for PerambulatorH5File: rows (g, iq, jt, n), columns
+   //(k, a, b), records along (iq, n)
+   PerambulatorH5File::Layout fileLayout(int nins) const;
+
+   //writes the attributes and small datasets (ins_times, gamma_names, gamma_matrices, momenta) of the file of
+   //the pair (src_time, snk_time) with the insertion times `ins_times` into `h5`, open in the Primary mode
+   void writeFileAttributes(HDF5Handler& h5, int src_time, int snk_time, const std::vector<int>& ins_times) const;
+
+   //checks an existing file of the pair (`src_time`, `snk_time`) (handler `h5` open in the Primary mode): its
+   //header must match, its src_time and snk_time be these, gamma4_removed be true; returns an explanation of the
+   //mismatch (empty if it matches) and the insertion times of the file in `ins_times`
+   std::string checkFile(HDF5Handler& h5, int src_time, int snk_time, std::vector<int>& ins_times) const;
+
+   //opens the file of the computation `comp` (Compute mode), held in memory: read from disk if it exists (it
+   //must match, with the insertion times of `comp`; the run stops otherwise), all NaN otherwise.  A file of
+   //another pair still open is written and released first.  Collective
+   void openGenFile(const GenPerambComputation& comp);
+
+   //writes the open file if it was modified since its last write (a checkpoint); returns the seconds it took
+   double writeGenFile();
+
+   //writes the open file (if modified) and releases it; returns the seconds the write took
+   double closeGenFile();
+
+   //the group (g, jt) and the column (k, a, b) of a record of the open file, spins 1-based
+   uint64_t genGroup(int gamma_index, int jt) const;
+   uint64_t genColumn(int snk_spin, int srcev, int src_spin) const;
+
+   //ReadOnly mode: the position jt of `ins_time` in the file of the pair (checked, and its insertion times
+   //read, once per file); -1 if the file does not hold that time.  Stops the run if the file is missing or does
+   //not match.  Collective
+   int insertionTimeIndex(int src_time, int snk_time, int ins_time) const;
+
+   //ReadOnly mode: reads the block of genperamb at `offset`, of extent `count` (7 axes), of the file of the
+   //pair, on the primary rank, broadcast.  Collective
+   std::vector<std::complex<double>> readFileBlock(int src_time, int snk_time, const std::vector<uint64_t>& offset,
+                                                   const std::vector<uint64_t>& count) const;
 
    //throws an error if the class is not initialised; `name` flags the position in the code
    void check_info_set(const std::string& name) const;
@@ -1774,10 +1715,11 @@ class GenPerambulatorHandler
    /**
     * @brief Computes and writes the generalized AND the ordinary perambulators for one GenPerambComputation.
     *
-    * Loops over source spins b (one generalized output file per (t_i, t_f, b); the ordinary
-    * perambulators go into the HDF5 file of t_i) and over the source eigenvector indices (all by default)
-    * in batches.  After each source spin, the ordinary perambulator files held in memory are written (a
-    * checkpoint).
+    * Opens the HDF5 file of the pair (t_i, t_f) (held in memory, read back if it exists), then loops over
+    * source spins b and over the source eigenvector indices (all by default) in batches; the ordinary
+    * perambulators go into the HDF5 file of t_i.  After each source spin, the generalized and the ordinary
+    * perambulator files held in memory are written (a checkpoint); at the end the generalized file is
+    * released.
     * For each source (k, b) two independent decisions are taken:
     *   - generalized records needed: some record (a, t, k, g) is missing, or overwrite mode;
     *   - ordinary records needed: see perambulatorNeeded().
@@ -1804,7 +1746,8 @@ class GenPerambulatorHandler
     * column chunks (contractionColumnChunk()) to bound the memory.  For each chunk all ranks
     * contract their own slices, the sums are added over the MPI ranks (allreduceSumInPlace()),
     * and one record per (sink spin, t, source eigvec, g), holding all momenta
-    * (rec[iq*nev + n], assembleGenPerambRecord()), is written into the currently open file.
+    * (rec[iq*nev + n], assembleGenPerambRecord()), is stored (without the γ4) in the open file of the pair,
+    * held in memory; in protect mode a record already on file is kept.
     * Requires #momPhases (built by computeGenPerambulators()).
     *
     * @param comp         The computation (provides the insertion times).
@@ -1876,8 +1819,6 @@ class GenPerambulatorHandler
    void make_source(LattField& ferm_src, const void* ev_src_ptr,
                     int src_time, int src_spin);
 
-   friend class DataPutHandlerMF<GenPerambulatorHandler,GenFileKey,GenRecordKey,DataType>;
-   friend class DataGetHandlerMF<GenPerambulatorHandler,GenFileKey,GenRecordKey,DataType>;
 
 };
 

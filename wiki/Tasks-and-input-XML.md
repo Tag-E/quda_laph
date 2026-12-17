@@ -67,8 +67,8 @@ of the run. No task overwrites a file of the smeared field or of the eigenvector
 skip its work. The perambulators are HDF5 files, one per source time, named after the `<FileNameStub>`: the stub
 with `{tsrc}` replaced by the source time, or with `_tsrc<t>` appended, and `.h5`
 ([Output files](https://github.com/Tag-E/quda_laph/wiki/Output-files#the-files)); `<MinFileNumber>` and
-`<MaxFileNumber>` are ignored for them, with a notice. The generalized perambulator files are lists `stub.N`,
-described on [filelist_info](https://github.com/Tag-E/quda_laph/wiki/filelist_info#input).
+`<MaxFileNumber>` are ignored, with a notice. The generalized perambulators are HDF5 files too, one per pair of
+source and sink time (`_tsrc<ti>_tsnk<tf>` appended, or `{tsrc}` and `{tsnk}` replaced).
 
 ### Testing mode
 
@@ -127,12 +127,10 @@ run computes the eigenvectors again.
 
 Perambulator records already on file are not computed again (unless the file list is in overwrite mode): a stopped
 run is completed by running the same input again, and new source times are added by appending `<Computation>` blocks.
-A perambulator file holds what was computed up to its last checkpoint (after each source spin) and is always
-readable. A binary file of generalized perambulators that was being written when a job was killed is incomplete and
-stops the next run; remove it
-([Output files](https://github.com/Tag-E/quda_laph/wiki/Output-files#complete-and-incomplete-files)). Jobs running at
-the same time must not compute the same source time into the same file, and must not share the stub of generalized
-perambulators: give each its own, and merge the ordinary perambulators afterwards with `LAPH_MERGE_PERAMBULATORS`
+A file of perambulators or generalized perambulators holds what was computed up to its last checkpoint (after each
+source spin) and is always readable ([Output files](https://github.com/Tag-E/quda_laph/wiki/Output-files#hdf5-files)).
+Jobs running at the same time must not compute the same source time, or the same pair of times, into the same file:
+give each its own stubs, and merge the ordinary perambulators afterwards with `LAPH_MERGE_PERAMBULATORS`
 ([perambulator_handler](https://github.com/Tag-E/quda_laph/wiki/perambulator_handler#repeated-and-concurrent-runs)).
 
 ### One configuration per run
@@ -406,7 +404,6 @@ method and computation: [perambulator_handler](https://github.com/Tag-E/quda_lap
          </QuarkActionInfo>
          <FileListInfo>
             <FileNameStub>/path/to/out/gen_perambs_n1</FileNameStub>
-            <MaxFileNumber>1023</MaxFileNumber>
          </FileListInfo>
          <PerambulatorFileListInfo>
             <FileListInfo>
@@ -463,10 +460,11 @@ times:
       <TestingMode>true</TestingMode>
 ```
 
-Output: the generalized perambulator files (`stub.N`) and the ordinary perambulator files (one HDF5 file per source
-time, as for `LAPH_QUARK_PERAMBULATORS`, written after each source spin of the source leg and at the end of each sink
-leg); the suffix map of the generalized and the list of the ordinary perambulator files are printed before and after
-the computation; the task ends with `LAPH_GENER_PERAMBULATORS: ran successfully`. A sink-leg solve that does not
+Output: the generalized perambulator files (one HDF5 file per pair, for the example
+`/path/to/out/gen_perambs_n1_tsrc2_tsnk14.h5`, written after each source spin; [Output files](https://github.com/Tag-E/quda_laph/wiki/Output-files#generalized-perambulators))
+and the ordinary perambulator files (one per source time, as for `LAPH_QUARK_PERAMBULATORS`, written after each
+source spin of the source leg and at the end of each sink leg); both lists of files are printed before and after the
+computation; the task ends with `LAPH_GENER_PERAMBULATORS: ran successfully`. A sink-leg solve that does not
 converge stops the run.
 
 ## LAPH_CHECK_PERAMBULATORS

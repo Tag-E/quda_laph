@@ -41,9 +41,8 @@ The tasks are registered in `source/tier6_tasks/quda_laph.cc` and declared in `s
 - **Perambulators.** The perambulator is τ(t',t) = V†(t') M⁻¹(t',t) V(t): the quark propagator M⁻¹ projected on
   the LapH subspace, a matrix in (eigenvector, spin) at each source and sink time.
   - It is computed by solving the Dirac equation (QUDA inverters) with sources V(t) ⊗ spin.
-  - The computation gives τ γ₄, because the χ = ψ̄ γ₄ field operator is used. The HDF5 perambulator files store τ
-    itself (the γ₄ is removed when a record is stored); the binary files of the generalized perambulators store
-    J γ₄.
+  - The computation gives τ γ₄, because the χ = ψ̄ γ₄ field operator is used. The HDF5 files store τ and J
+    themselves (the γ₄ is removed when a record is stored).
   - The Dirac-Pauli γ basis is used throughout.
   - Hadron correlators are contracted later, outside this code.
 - **Stochastic LapH.** This variant uses Z(N) noise in the LapH subspace, with dilution in time, spin and

@@ -167,7 +167,7 @@ landmarks of a log:
 | a box `Laph Task: ...`, then the parameters | the task has read most of its input (the perambulator tasks read `<ComputationSet>`, `<CheckSet>` and `<InputFileListInfos>` after it) |
 | `WARNING ...`, `... already exists` | something was skipped or found; read these |
 | `TESTING MODE is ON` in a box of `#` | a perambulator task runs in testing mode: the files may not hold the full set |
-| `Perambulator files BEFORE ...`, `... AFTER ...` (`Files BEFORE ...` in `LAPH_GENER_PERAMBULATORS`, with the suffix map of the generalized perambulator files) | the perambulator files of the stub that exist, one per source time, with their missing records |
+| `Perambulator files BEFORE ...`, `... AFTER ...` (`Files BEFORE ...` in `LAPH_GENER_PERAMBULATORS`, with the generalized perambulator files of its pairs of times) | the perambulator files of the stub that exist, one per source time, with their missing records |
 | `... GB in memory per rank`, `perambulator file NAME written in S seconds (M of N records missing)` | a perambulator file is held in memory while computed, and written after each source spin |
 | `... task: ran successfully`, `LAPH_PERAMBULATORS: ran successfully` (for `LAPH_QUARK_PERAMBULATORS`) | the task ended normally |
 | `Task N done using time = ... secs` | the task's time |
@@ -187,14 +187,11 @@ Any error stops the run: the tasks after it do not run. In the first three cases
 | found by quda_laph (`errorLaph`) | `Error: <message>` (serial) or `Error from rank R: <message>` (parallel), on each rank that found it; then QUDA's `ERROR: aborting` with the place in the code | 1 (`MPI_Abort` in a parallel build) |
 | an exception in a task, such as invalid input | the same, with `<message>` = `Error on Task N: <what>` | 1 |
 | an error inside QUDA | QUDA's `ERROR: ...` | 1 |
-| an exception that is not a standard one (from the file layer) | `terminate called after throwing an instance of 'std::__cxx11::basic_string<...>'`, often after `IOMap error: ...` | the process is killed by `SIGABRT` (134 in a shell); how the other ranks end depends on the MPI launcher |
 
 In the first two cases quda_laph frees the fields it holds on the GPU before it stops. The files that were complete
 at the error are kept, and running the same input again computes only what is missing. An HDF5 file holds what was
 written up to its last checkpoint (a file being written is under a temporary name `.<name>.tmp-<tag>`, which can be
-removed). A binary file of generalized perambulators that was being written is left incomplete: it stops the next run
-that opens it (`corrupted from prior aborted execution`), so remove it; its records are then computed again
-([Output files](https://github.com/Tag-E/quda_laph/wiki/Output-files#complete-and-incomplete-files)).
+removed; [Output files](https://github.com/Tag-E/quda_laph/wiki/Output-files#hdf5-files)).
 
 ### Frequent messages
 
@@ -214,14 +211,11 @@ that opens it (`corrupted from prior aborted execution`), so remove it; its reco
 | `Bad XML input: Expected one <X> tag` | a block missing, repeated, or not a direct child where it must be | [Tasks and input XML](https://github.com/Tag-E/quda_laph/wiki/Tasks-and-input-XML#how-the-tasks-read-their-input) |
 | `Unable to get the smeared gauge field: cannot continue` | `SMEAR_QUARK_FIELD` without a smeared field in memory or in `<SmearedGaugeFileName>` | [Sequences of tasks](https://github.com/Tag-E/quda_laph/wiki/Tasks-and-input-XML#other-sequences-that-fail) |
 | `Could not load the LapH eigenvectors--computation cannot continue` | a perambulator task without the eigenvectors in memory and without `<SmearedQuarkFileStub>` | give the stub |
-| `no suffix numbers are available for writing ... increase maxFilenumber`, then `Error: aborting` | the list of generalized perambulator files is full; the default `<MaxFileNumber>` 0 allows one file | raise `<MaxFileNumber>` ([filelist_info](https://github.com/Tag-E/quda_laph/wiki/filelist_info#how-many-files)) |
 | `the existing perambulator file NAME cannot be used: ...` | a file of the stub and source time belongs to another computation (header, `src_time`) | another `<FileNameStub>`, or move the file away |
 | `... has the placeholder {x}, but only {tsrc} is known here` | a `{...}` in a perambulator stub other than `{tsrc}` | [Output files](https://github.com/Tag-E/quda_laph/wiki/Output-files#the-files) |
 | `not enough memory to hold the file NAME` | the ranks of a node need more memory for the perambulator file than the node has | more nodes, or fewer ranks per node ([perambulator_h5_file](https://github.com/Tag-E/quda_laph/wiki/perambulator_h5_file#memory)) |
 | `merge: N entries of FILE differ from those of FILE already there` | a merge met other values for entries already in its output | check the inputs, or `<FileMode>overwrite</FileMode>` in the output list |
 | `... Selecting a subset is only allowed in testing mode ...` | selection tags that do not select the full set | remove them, or add `<TestingMode>true</TestingMode>` for a test |
-| `IOMap error: key already in map and overwrites disallowed`, then `terminate called ...` | a run of generalized perambulators met records it did not expect (a file list shared with a testing-mode run) | a new stub, or `<FileMode>overwrite</FileMode>` ([perambulator_handler](https://github.com/Tag-E/quda_laph/wiki/perambulator_handler#notes)) |
-| `duplicate keys in fileMap ...`, `file collision: another process has created a file` | two jobs wrote into the same stub of generalized perambulators at the same time | one stub per job ([perambulator_handler](https://github.com/Tag-E/quda_laph/wiki/perambulator_handler#repeated-and-concurrent-runs)) |
 | QUDA: `Precise gauge field doesn't exist` | a second `SMEAR_QUARK_FIELD` in one run that really runs the eigensolve | one eigensolve per run |
 | `<ExponentialClover> needs a QUDA with the exponentiated clover term ...` | an action with `<ExponentialClover>`, in a build against a QUDA without that term | a build against the QUDA fork that has it ([Building](https://github.com/Tag-E/quda_laph/wiki/Building#which-quda)) |
 

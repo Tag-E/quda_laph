@@ -235,11 +235,12 @@
             <ExponentialClover/>
             -->
          </QuarkActionInfo>
-         <!-- The generalized perambulator files: one per source time, sink time and source spin. A run with
-              another InsertionMomentumSquaredMax cannot add to existing files: it needs a new stub. -->
+         <!-- The generalized perambulator files: one HDF5 file per pair of source and sink time, the stub
+              with _tsrcI_tsnkF.h5 appended for the times I and F (or {tsrc} and {tsnk} replaced). A run with
+              another InsertionMomentumSquaredMax, list of Dirac matrices or set of insertion times cannot
+              add to existing files: it needs a new stub. -->
          <FileListInfo>
             <FileNameStub>/path/to/out/gen_perambs_n1</FileNameStub>
-            <MaxFileNumber>1023</MaxFileNumber>
          </FileListInfo>
          <!-- The ordinary perambulators of the source times t_i and t_f, in the files of task 3: tasks that
               run one after the other may share the stub. A file's header holds the gauge configuration,

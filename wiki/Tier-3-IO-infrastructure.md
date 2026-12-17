@@ -122,7 +122,7 @@ The test programs of these pages ran in a serial build; the parallel code was on
 | Module | Problem | Result |
 | --- | --- | --- |
 | io_fm_handler | any: a missing file, a wrong ID, a failed read or write, a value that is too large | `IOFMHandler error with file NAME:` and the reason; `errorLaph` |
-| io_map | the opening of a file, its map (including an [incomplete file](https://github.com/Tag-E/quda_laph/wiki/Output-files#complete-and-incomplete-files)) | `IOMap error:` and the reason; `errorLaph` |
+| io_map | the opening of a file, its map (including an [incomplete file](https://github.com/Tag-E/quda_laph/wiki/Output-files#earlier-binary-files)) | `IOMap error:` and the reason; `errorLaph` |
 | io_map | `put` and `get`: a missing record, a record that may not be overwritten, a wrong size or checksum | `IOMap error:` and the reason, then a `std::string` is thrown, which nothing catches: the run ends through `std::terminate` ([io_map](https://github.com/Tag-E/quda_laph/wiki/io_map#notes)) |
 | data_io_handler | a header that does not match the run, two files with one file key, an unknown file key, no free file number, a file created by another job | a message, then `errorLaph` |
 | filelist_info | invalid input | an exception, reported by the main program as `Error on Task N: ...` |

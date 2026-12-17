@@ -64,9 +64,8 @@ the opposite sign. Further:
   $`{\bar\psi\gamma_4 = \psi^\dagger}`$, so the computed quantity is $`{\langle\psi\,\psi^\dagger\rangle = M^{-1}\gamma_4}`$
   projected, $`{[\tau\gamma_4]_{ab}^{nk} = \varepsilon_b\,\tau_{ab}^{nk}}`$, with $`{\varepsilon_b = +1}`$ for $`{b = 1, 2}`$ and
   $`{-1}`$ for $`{b = 3, 4}`$. Changing the sign of the entries with source spin 3, 4 gives $`{\tau}`$: the HDF5
-  perambulator files hold $`{\tau}`$ itself, the sign is changed when a record is stored
-  ([Output files](https://github.com/Tag-E/quda_laph/wiki/Output-files#perambulators)); the binary files of the
-  generalized perambulators hold $`{J_\Gamma\gamma_4}`$.
+  files hold $`{\tau}`$ and $`{J_\Gamma}`$ themselves, the sign is changed when a record is stored
+  ([Output files](https://github.com/Tag-E/quda_laph/wiki/Output-files#perambulators)).
 - **Normalization.** $`{M}`$ is the Wilson-clover operator of QUDA's "mass normalization",
   $`{M = 4 + m_0 - \frac12 D_\mathrm{hop} + \text{clover term}}`$ with $`{4 + m_0 = 1/(2\kappa)}`$
   ([field_ops](https://github.com/Tag-E/quda_laph/wiki/field_ops#the-host-operators),
@@ -138,7 +137,7 @@ for $`{M = 1.2}`$ GeV and $`{\vert q\vert^2 = 1.6}`$ GeV²).
 
 Relations that the results must satisfy, useful to validate runs; both follow from
 $`{M^{-1}(y;x) = \gamma_5 M^{-1}(x;y)^\dagger\gamma_5}`$. With the computed records ($`{R = \tau\gamma_4}`$ and
-$`{J\gamma_4}`$; the HDF5 perambulator files hold $`{\tau = R\gamma_4}`$), $`{\bar a = a \pm 2}`$ the $`{\gamma_5}`$
+$`{J\gamma_4}`$; the HDF5 files hold $`{\tau = R\gamma_4}`$ and $`{J}`$), $`{\bar a = a \pm 2}`$ the $`{\gamma_5}`$
 partner of a spin and $`{\varepsilon_a}`$ as above:
 
 ```math

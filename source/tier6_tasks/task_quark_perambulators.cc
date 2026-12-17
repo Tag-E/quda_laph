@@ -1,6 +1,7 @@
 #include "tier6_tasks/tasks.h"
 #include "tier5_handlers/perambulator_handler.h"
 #include "tier1_infrastructure/stop_watch.h"
+#include "tier1_infrastructure/laph_stdio.h"   // printLaph, errorLaph, make_str, make_strf
 #include <algorithm>   // std::transform (lower-casing the <TestingMode> value)
 #include <cctype>      // std::tolower
 
@@ -302,10 +303,10 @@ void doLaphQuarkPerambulators(XMLHandler& xmltask)
 // *                                                                                       *
 // *   (x = global spatial coordinate of the insertion site on slice t), for all integer   *
 // *   n = L q / (2 pi) with n^2 <= <InsertionMomentumSquaredMax> (q^2max, default 0 =     *
-// *   zero momentum only), and write them to file(s) (records store J_G gamma_4, as for   *
-// *   the perambulators, one record holding all momenta: entry iq*nev + n; see            *
-// *   perambulator_handler.h for conventions and the binary file format, and              *
-// *   wiki/perambulator_handler.md#the-method).                                           *
+// *   zero momentum only), and write them to file: one HDF5 file per pair (t_i, t_f),     *
+// *   the dataset genperamb[g, iq, jt, n, k, a, b] = J_G without the gamma_4 of the       *
+// *   sources (as for the perambulators); see perambulator_handler.h for conventions      *
+// *   and the file layout, and wiki/perambulator_handler.md#the-method.                   *
 // *                                                                                       *
 // *   The ORDINARY perambulators tau(t',t0) = V^dag(t') M^{-1}(t',t0) V(t0) are ALWAYS    *
 // *   computed alongside, reusing the same inversions (no extra inversion), and written   *
@@ -349,8 +350,6 @@ void doLaphQuarkPerambulators(XMLHandler& xmltask)
 // *            <QuarkActionInfo> ... </QuarkActionInfo>                                   *
 // *            <FileListInfo>                        (generalized perambulator files)     *
 // *               <FileNameStub>/path/quark_gen_perambs_1</FileNameStub>                  *
-// *               <MinFileNumber>0</MinFileNumber>                                        *
-// *               <MaxFileNumber>1000</MaxFileNumber>                                     *
 // *            </FileListInfo>                                                            *
 // *            <PerambulatorFileListInfo>            (ordinary perambulator files)        *
 // *               <FileListInfo>                                                          *
@@ -412,20 +411,20 @@ void doLaphQuarkPerambulators(XMLHandler& xmltask)
 // *    - momentum convention: phase exp(-i q.x), q = 2 pi n / L, x = global coordinates;  *
 // *      with O(p) = sum_x exp(-i p.x) O(x) at the sink, p_f = p_i - q.  The aliasing     *
 // *      check requires 2*floor(sqrt(q^2max)) < L in each spatial direction.              *
-// *    - file names and repeated runs.  Generalized perambulators: the files are          *
-// *      FileNameStub.N; the suffix N says nothing about the content.  The key of a file, *
-// *      (t_i, t_f, source spin), is in its XML header.  At start the headers of all      *
-// *      existing files are read, and a key not yet on file gets a new file with the first*
-// *      free suffix.  Ordinary perambulators: one HDF5 file per t0, named and written as *
-// *      in LAPH_QUARK_PERAMBULATORS (held in memory while computed, at most two at a     *
-// *      time, t_i and t_f, written after each source spin of the source leg and at the   *
-// *      end of each sink leg); the ordinary perambulators already on file are not        *
-// *      rewritten (they are the same data).  Hence runs done ONE AFTER ANOTHER with the  *
-// *      same stubs and different (t_i, t_f) never overwrite or skip each other's data.   *
-// *      Two jobs running AT THE SAME TIME must NOT share a FileNameStub (suffix race; a  *
-// *      common t0 would be written by both): give each job its own pair of stubs, e.g.   *
-// *      with t_i and t_f in them.  The suffix map of the generalized perambulator files  *
-// *      and the ordinary perambulator files are printed before and after the computation.*
+// *    - file names and repeated runs. Generalized perambulators: one HDF5 file per pair  *
+// *      (t_i, t_f), the FileNameStub with {tsrc} and {tsnk} replaced by the times, or    *
+// *      with _tsrc<t_i>_tsnk<t_f> appended, and .h5; held in memory while it is computed *
+// *      and written after each source spin. Ordinary perambulators: one HDF5 file per t0,*
+// *      named and written as in LAPH_QUARK_PERAMBULATORS (at most two held at a time, t_i*
+// *      and t_f, written after each source spin of the source leg and at the end of each *
+// *      sink leg). Records already on file are not computed again and, in protect mode,  *
+// *      not rewritten. Hence runs done ONE AFTER ANOTHER with the same stubs and         *
+// *      different (t_i, t_f) never overwrite or skip each other's data. Two jobs running *
+// *      AT THE SAME TIME must not compute the same pair, nor the same t0, into the same  *
+// *      file (the last one to write would win): give each job its own pair of stubs, e.g.*
+// *      with t_i and t_f in them. <MinFileNumber> and <MaxFileNumber> are ignored. The   *
+// *      files of the pairs of the computation set and the ordinary perambulator files are*
+// *      listed before and after the computation.                                         *
 // *      See wiki/perambulator_handler.md#repeated-and-concurrent-runs.                   *
 // *****************************************************************************************
 
@@ -545,13 +544,11 @@ void doLaphGenerPerambulators(XMLHandler& xmltask)
 
  Q.setInverter(invinfo);
  printLaph("Inverter initialized in GenPerambulatorHandler");
-    // suffix map = which file FileNameStub.N holds which file key (t_i, t_f, source spin)
-    // of the generalized perambulators; at this point it lists only the files that were
-    // already on disk when the output handler was created (their headers are read by the
-    // constructor).  The ordinary perambulator files (one HDF5 file per t0) on disk are
-    // listed with their numbers of missing records.
+    // the files already on disk, with their numbers of missing records: the generalized
+    // perambulator files of the pairs (t_i, t_f) of the computation set, and the ordinary
+    // perambulator files of the stub (one HDF5 file per t0)
  printLaph("\nFiles BEFORE the computation (already on disk):");
- Q.outputSuffixMap();               // generalized perambulator files
+ Q.outputFileList();                // generalized perambulator files
  Q.outputPerambulatorFileList();    // ordinary perambulator files
 
      // now do the computations!
@@ -562,16 +559,11 @@ void doLaphGenerPerambulators(XMLHandler& xmltask)
 
  outer.stop();
 
-    // Print both lists again.  A file key that was not on file gets a NEW generalized
-    // perambulator file during computeGenPerambulators (first free suffix N), and the
-    // output handler adds it to its in-memory file map.  This second print is therefore
-    // the only place in the log that says which suffix N holds the (t_i, t_f) computed by
-    // this run (those file names do not contain the times).  Cost: the suffix map is an
-    // in-memory std::map printed on the primary rank; the ordinary perambulator files are
-    // looked at by the primary rank (one per source time).  It is printed after
+    // Print both lists again, now with the files written by this run.  Cost: the primary
+    // rank looks at one file per pair and per source time.  It is printed after
     // outer.stop(), so the reported total time is that of the computation alone.
  printLaph("\nFiles AFTER the computation (including those written by this run):");
- Q.outputSuffixMap();               // generalized perambulator files
+ Q.outputFileList();                // generalized perambulator files
  Q.outputPerambulatorFileList();    // ordinary perambulator files
 
  printLaph(make_strf("LAPH_GENER_PERAMBULATORS: total time = %g secs",

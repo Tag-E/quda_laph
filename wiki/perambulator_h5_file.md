@@ -2,11 +2,11 @@
 
 > **Origin:** written for this fork, December 2026, to write the perambulators in HDF5 ([details](#origin)).
 
-The class `PerambulatorH5File` holds one HDF5 file of perambulators (or, later, of generalized perambulators) in
+The class `PerambulatorH5File` holds one HDF5 file of perambulators or of generalized perambulators in
 memory while it is computed, split by rows over the MPI ranks, and writes it whole, in one parallel write, at each
 checkpoint. [perambulator_handler](https://github.com/Tag-E/quda_laph/wiki/perambulator_handler) uses it for the
-files of `LAPH_QUARK_PERAMBULATORS`, of `LAPH_MERGE_PERAMBULATORS` and for the ordinary perambulators of
-`LAPH_GENER_PERAMBULATORS`. The files are described on
+files of `LAPH_QUARK_PERAMBULATORS`, of `LAPH_MERGE_PERAMBULATORS` and of `LAPH_GENER_PERAMBULATORS` (both
+kinds). The files are described on
 [Output files](https://github.com/Tag-E/quda_laph/wiki/Output-files#perambulators); they are written with
 [hdf5_handler](https://github.com/Tag-E/quda_laph/wiki/hdf5_handler).
 
