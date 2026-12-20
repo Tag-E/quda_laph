@@ -181,6 +181,7 @@ the same input again computes them.
 | `errorLaph` instead of `errorQuda` when the basis is not Dirac–Pauli | 49dae75 | the message on every rank, and the GPU freed before the run stops |
 | `friend class GenPerambulatorHandler` | [beacecc](https://github.com/Tag-E/quda_laph/commit/beacecc) | the generalized handler writes ordinary perambulators through it |
 | the modes `Check` and `Merge` removed (`setChecks`, `doChecks`, `mergeData`), and `Merge` renamed `Write` | the removal of the check and merge tasks (December 2026) | production does not use them; distillation_workspace checks the files ([Development](https://github.com/Tag-E/quda_laph/wiki/Development#removed-tasks)) |
+| the nested class `RecordKey` removed: the packed key of a record of the binary files, unused since the check task went | December 2026 | no code and no file format used it |
 | testing-mode and default-size lines in the log; an `int` cast in a print | 5a27c74 | |
 | HDF5 files (also of the generalized perambulators, one per pair $`{(t_i, t_f)}`$, `GenPerambulatorHandler`): one per source time, held in memory while computed and written at checkpoints, $`{\tau}`$ without $`{\gamma_4}`$, NaN for missing entries; the getters on these files; `outputFileList` instead of the suffix map; `getData` returns by value | the HDF5 output (December 2026) | the layout of distillation_workspace's conversion, written directly, in few large parallel writes ([perambulator_h5_file](https://github.com/Tag-E/quda_laph/wiki/perambulator_h5_file)) |
 
@@ -485,7 +486,7 @@ Both classes are in the namespace `LaphEnv`; neither can be copied.
 | `getData(t', a, t, b, k)`, `getFullData(t', a, t, b, n)`, `queryData(...)`, `queryFullData(...)` | Read records (`ReadOnly`; spins 1 to 4) from the HDF5 file, on the primary rank, broadcast (collective): a vector of $`{N_\mathrm{ev}}`$ numbers, returned by value, or the $`{n \times n}`$ matrix of the first $`{n}`$ eigenvectors; the $`{\gamma_4}`$ is put back, so they return $`{\tau\gamma_4}`$ as they did with the binary files. |
 | `getFileName(t0)`, `outputFileList()` | The file of a source time; the files of the stub that exist, with their missing records (collective). |
 | getters: `getGaugeConfigurationInfo()`, ..., `getNumberOfLaplacianEigenvectors()`, `getTimeExtent()`, `getHeader(xml)` | |
-| nested: `RecordKey`, `PerambComputation(s)`, `Mode`, `DataType` | The name of a record (no longer used by the code), the computation list. |
+| nested: `PerambComputation(s)`, `Mode`, `DataType` | The computation list, the modes, the type of a record. |
 | private, used by `GenPerambulatorHandler`: `putRecord`, `isRecordOnFile`, `isSourceComplete`, `writeFile`, `closeAllFiles` | The files held in memory (`openFile`: at most `maxOpenFiles` at a time). |
 
 ### GenPerambulatorHandler
@@ -562,8 +563,7 @@ the note says so.
   and its log prints `LAPH_PERAMBULATORS sink computations`; no task has that name.
 - **Restart granularity.** A perambulator file is written after each source spin, not after each batch as the binary
   files were: a job that stops loses at most the source spin in progress, $`{N_\mathrm{ev}}`$ solves (by default).
-- **Upstream comments.** Some messages name `QuarkHandler::RecordKey` or `disconnectGluonSmearingHandler`, older
-  names.
+- **Upstream comments.** A message names `disconnectGluonSmearingHandler`, an older name.
 
 ## Origin
 

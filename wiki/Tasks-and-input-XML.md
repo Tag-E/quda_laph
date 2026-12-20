@@ -132,8 +132,8 @@ writes them to files; the second reads the eigenvector file and computes all the
 - **`LAPH_QUARK_PERAMBULATORS` is optional.** `LAPH_GENER_PERAMBULATORS` also writes the ordinary perambulators of
   its source and sink times. `LAPH_QUARK_PERAMBULATORS` computes them through a separate code path, which makes it a
   cross-check. Its files have the same format.
-- **Name the files after the configuration.** Put the configuration number into `S`: the eigenvector file is read
-  back without a check of its configuration
+- **Name the files after the configuration.** Put the configuration number into `S`. The perambulator task refuses
+  an eigenvector file of another configuration (ensemble, configuration number, Markov chain), and stops
   ([quark_smearing_handler](https://github.com/Tag-E/quda_laph/wiki/quark_smearing_handler#notes)).
 
 All the tasks can also run in one job, in the order above. The perambulator task then finds the eigenvectors in

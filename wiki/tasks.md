@@ -35,7 +35,6 @@ them in one table of function pointers:
 | --- | --- |
 | `void doSmearGaugeField(XMLHandler& xmltask)` | `SMEAR_GAUGE_FIELD` |
 | `void doSmearQuarkField(XMLHandler& xmltask)` | `SMEAR_QUARK_FIELD` |
-| `void doLaphQuarkLineEnds(XMLHandler& xmltask)` | declared only: no definition exists ([Notes](#notes)) |
 | `void doLaphQuarkPerambulators(XMLHandler& xmltask)` | `LAPH_QUARK_PERAMBULATORS` |
 | `void doLaphGenerPerambulators(XMLHandler& xmltask)` | `LAPH_GENER_PERAMBULATORS` (this fork) |
 
@@ -65,11 +64,11 @@ its own ([Development](https://github.com/Tag-E/quda_laph/wiki/Development)).
 
 ## Notes
 
-- **`doLaphQuarkLineEnds` is declared but defined nowhere.** It computed the quark sinks of stochastic LapH, task
-  `LAPH_QUARK_LINE_ENDS`. Upstream unregistered the task in
+- **`doLaphQuarkLineEnds` was declared but defined nowhere**, until this fork removed the declaration (December 2026).
+  It computed the quark sinks of stochastic LapH, task `LAPH_QUARK_LINE_ENDS`. Upstream unregistered the task in
   [2379c2c](https://github.com/cosmon-collaboration/quda_laph/commit/2379c2c) (April 2025) and removed its file,
   `task_quark_line_ends.cc`, in [84f9060](https://github.com/cosmon-collaboration/quda_laph/commit/84f9060) ("Removed
-  three currently unused files", June 2025). The declaration is harmless (nothing calls it), but upstream's sample input
+  three currently unused files", June 2025), but kept the declaration. Upstream's sample input
   [`aux/input_quark_sinks_A653.xml`](https://github.com/cosmon-collaboration/quda_laph/blob/e74c74b/aux/input_quark_sinks_A653.xml)
   still asks for `LAPH_QUARK_LINE_ENDS`, which now stops the run with `Error on Task 1: Unknown task name` (seen in a
   host test). This fork removed upstream's sample inputs, and has a template instead,
@@ -99,8 +98,10 @@ its own ([Development](https://github.com/Tag-E/quda_laph/wiki/Development)).
   - The include path, in the move into tier folders, [a6775f1](https://github.com/Tag-E/quda_laph/commit/a6775f1).
   - The declarations of `doLaphCheckPerambulators` and `doLaphMergePerambulators` removed, with the tasks (December
     2026, [Development](https://github.com/Tag-E/quda_laph/wiki/Development#removed-tasks)).
+  - The declaration of `doLaphQuarkLineEnds` removed (December 2026): its task and its definition were gone since
+    upstream's 2025 commits above ([Notes](#notes)).
 - **How this was checked.** With the comments removed and the include paths written the same way, the header differs
   from that of upstream's `develop` branch at commit
   [`e74c74b`](https://github.com/cosmon-collaboration/quda_laph/tree/e74c74b) only by the declaration of
-  `doLaphGenerPerambulators` and the two removed declarations. The statements of the docstrings were checked against the code and with the host test
+  `doLaphGenerPerambulators` and the three removed declarations. The statements of the docstrings were checked against the code and with the host test
   described on the [tier page](https://github.com/Tag-E/quda_laph/wiki/Tier-6-Tasks-and-main-driver#origin).

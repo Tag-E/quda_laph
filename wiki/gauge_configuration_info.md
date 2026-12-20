@@ -184,11 +184,11 @@ LapH eigenvectors in memory between tasks.
   `<ConfigNumber>` goes unnoticed, and it labels every output file. A check that searches the last `r…n…` group of the
   name, or prints a warning instead of stopping, would avoid both problems; it would be a change of the code, with a
   test on the cluster.
-- **The LapH eigenvector file is not checked against the configuration.** Its handler compares only the smearing
-  parameters; the comparison of `GaugeConfigurationInfo` is commented out there, with the upstream remark
-  `TO MATCH USQCD CHANGE LATER!!`
-  ([quark_smearing_handler](https://github.com/Tag-E/quda_laph/wiki/quark_smearing_handler)). The other files are
-  checked.
+- **The LapH eigenvector file is checked by the identity of the configuration only**: the ensemble name, the
+  configuration number and the Markov chain number, not `operator==`, since the eigenvectors do not depend on the
+  other fields ([quark_smearing_handler](https://github.com/Tag-E/quda_laph/wiki/quark_smearing_handler#notes)).
+  Upstream had this comparison commented out (`TO MATCH USQCD CHANGE LATER!!`). The other files are checked with
+  `operator==`.
 - **Twelve digits.** A header stores `<GluonAnisotropy>` with 12 significant digits and the comparison allows
   $`{10^{-12}}`$. An anisotropy of the order of a few, given with more digits than that, can differ after the round
   trip by more than $`{10^{-12}}`$: then a run that opens these files again stops, since their header no longer

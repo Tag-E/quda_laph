@@ -9,7 +9,6 @@
 #include "tier3_io/perambulator_h5_file.h"   // PerambulatorH5File: the HDF5 perambulator files
 #include "tier2_containers/array.h"
 #include "tier2_containers/momenta.h"                   // Momentum: integer three-momentum of the current
-#include "tier1_infrastructure/laph_stdio.h"           // errorLaph (in the inline code of RecordKey)
 #include "tier5_handlers/gen_perambulator_kernels.h"  // host kernels of the generalized perambulator contraction
 #include "tier5_handlers/gen_perambulator_gpu.h"      // GPU (cuBLAS) contraction; empty unless USE_CUBLAS_CONTRACTION
 
@@ -92,9 +91,9 @@ namespace LaphEnv {
 // *     An existing file is used only if its header matches       *
 // *     (the FileKey aside) and its attribute src_time is t0.     *
 // *                                                               *
-// *   - A record (RecordKey) is what the computation gives at     *
-// *     once: the nev numbers n for one sink spin a, sink time    *
-// *     t and source eigvec k, of one source spin b.  The files   *
+// *   - A record is what the computation gives at once: the       *
+// *     nev numbers n for one sink spin a, sink time t and        *
+// *     source eigvec k, of one source spin b.  The files         *
 // *     count records (n_expected_records, n_missing_records).    *
 // *                                                               *
 // *   - While a file is computed it is held in memory, split      *
@@ -170,7 +169,7 @@ namespace LaphEnv {
  *
  * On-disk layout (see the banner above and wiki/Output-files.md): one HDF5 file per source time t0,
  * holding the dataset peram[t, n, k, a, b] = τ(t,t0)_{ab}^{nk}, of shape (T, nev, nev, Nspin, Nspin).
- * The computation gives records (RecordKey: sink spin, sink time, source eigenvector; nev numbers n)
+ * The computation gives records (one per sink spin, sink time and source eigenvector; nev numbers n)
  * of τγ₄ (the source carries γ₄, see make_source()); γ₄ is removed when a record is stored, so the
  * files hold τ itself.  A file is held in memory while it is computed (PerambulatorH5File) and
  * written at checkpoints, after each source spin.
@@ -185,75 +184,6 @@ class PerambulatorHandler
  public:
 
    enum Mode { ReadOnly, Write, Compute }; //handler modes: ReadOnly, Write (files only), Compute
-
-
-       // sink spin is 1,2,3,4  (but stored as 0,1,2,3 in right-most two bits)
-       // sink time (next 15 bits)
-       // source_laphev_index (next 15 bits)
-
-   /**
-    * @brief Bit-packed integer key naming one record of a perambulator computation.
-    *
-    * A record is the vector [τ(t',t)γ₄]_{α b}^{n k}, n = 0..nev-1, of length @c nev for fixed sink spin α,
-    * sink time t' and source eigenvector index k (and one source spin b), as the computation gives it; in the
-    * HDF5 file it is the entries peram[t', :, k, α-1, b-1], stored without the γ₄.  The key names a record (it
-    * was the record key of the earlier binary files, and named records in the logs of upstream's check task;
-    * no code of this fork uses it any more).
-    * The three indices are packed into a single <tt>unsigned long</tt>:
-    *   - bits  1–0  : sink Dirac spin minus one (0–3, representing spins 1–4)
-    *   - bits 16–2  : sink time slice (15 bits, supports up to 32768 time slices)
-    *   - bits 31–17 : source LapH eigenvector index (15 bits, supports up to 32768 eigenvectors)
-    *
-    * Ordering is defined by the packed integer value, placing the source eigenvector index
-    * as the most significant field and the sink spin as the least significant field.
-    */
-   class RecordKey
-   {
-      unsigned long code;   // at least 32 bit integer
-
-    public:
-
-      RecordKey() : code(0) {}
-      RecordKey(int snkspin, int snktime, int srcev_index)
-       {encode(snkspin,snktime,srcev_index);}
-      RecordKey(const RecordKey& in) : code(in.code) {}
-      RecordKey& operator=(const RecordKey& in) {code=in.code; return *this;}
-      RecordKey& set(int snkspin, int snktime, int srcev_index)
-       {encode(snkspin,snktime,srcev_index); return *this;}
-      ~RecordKey() {}
-
-      bool operator<(const RecordKey& rhs) const {return (code<rhs.code);}
-      bool operator==(const RecordKey& rhs) const {return (code==rhs.code);}
-      bool operator!=(const RecordKey& rhs) const {return (code!=rhs.code);}
-
-      unsigned int getSinkSpin() const
-       {const unsigned long spinmask=0x3ul; return (code&spinmask)+1;}
-      unsigned int getSinkTime() const 
-       {const unsigned long mask15bit=0x7FFFul; return (code>>2)&mask15bit;}
-      unsigned int getSourceLaphEigvecIndex() const {return (code>>17);}
-
-      void output(XMLHandler& xmlw) const;
-      std::string output(int indent=0) const;
-
-    //  void applyGamma5Herm(int& g5sign)
-    //  {const unsigned long spinmask=0x3ul;
-    //   g5sign=((code&spinmask)<2)?-1:1;
-    //   code^=0x2ul;}   // flip the bit second from right
-
-    private:
-
-      void encode(int snkspin, int snktime, int srcev_index)
-      {
-       const int imax=32768;
-       if  ((snkspin<1)||(snkspin>4)||(snktime<0)||(srcev_index<0)){
-          errorLaph("invalid indices in QuarkHandler::RecordKey");}
-       if  ((snktime>=imax)||(srcev_index>=imax)){
-          errorLaph("indices in QuarkHandler::RecordKey exceed maximum");}
-       code=srcev_index; code<<=15; 
-       code|=snktime; code<<=2; code|=snkspin-1;
-      }
-
-   };
 
 
    //struct containing the information of a single perambulation computation
@@ -1708,8 +1638,8 @@ class GenPerambulatorHandler
     * @brief Tells whether the ordinary perambulator records of one source still have to be written.
     *
     * The source is (source time @p src_time, source spin @p srcspin, source eigvec @p srcev_ind);
-    * its records live in the HDF5 file of src_time and are RecordKey(a, t', srcev_ind) for all sink spins
-    * a = 1..4 and sink times t' = 0..T-1.  Returns
+    * its records live in the HDF5 file of src_time, one for each sink spin a = 1..4 and sink time
+    * t' = 0..T-1 (with source eigvec srcev_ind).  Returns
     *   - @c false if this source was already written during the current computeGenPerambulators() call
     *     (it appears in #perambWritten);
     *   - otherwise @c true if the perambulator file list is in overwrite mode;
@@ -1728,7 +1658,7 @@ class GenPerambulatorHandler
     * PerambulatorHandler::make_source() + inversion produce.  One call to QUDA's laphSinkProject()
     * computes, for all solutions i, all sink times t', sink spins a and sink eigvecs n,
     *    qudaRes(a-1, t', n, i) = Σ_{x in slice t'} Σ_c v_n(x)_c^* [solution_i(x)]_{a c},
-    * and the record RecordKey(a, t', srcev_inds[i]) of source spin srcspins[i] is
+    * and the record of (sink spin a, sink time t', source eigvec srcev_inds[i]) and source spin srcspins[i] is
     *    rec[n] = r · qudaRes(a-1, t', n, i) = [τ(t',src_time) γ4]_{a, srcspins[i]}^{n, srcev_inds[i]},
     * with r = QuarkActionInfo::getSolutionRescaleFactor() — exactly as in
     * PerambulatorHandler::computePerambulatorsMS(); it is stored (without the γ4) in the file of src_time,

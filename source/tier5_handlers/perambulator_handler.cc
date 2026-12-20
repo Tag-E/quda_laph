@@ -26,25 +26,6 @@ typedef std::complex<float>  fcmplx;
 
 namespace LaphEnv {
    
-// *************************************************************************
-
-void PerambulatorHandler::RecordKey::output(XMLHandler& xmlw) const 
-{
- xmlw.set_root("RecordKey");
- xmlw.put_child("SinkSpin",make_string(getSinkSpin()));
- xmlw.put_child("SinkTime",make_string(getSinkTime()));
- xmlw.put_child("SourceLaphEigvecIndex",make_string(getSourceLaphEigvecIndex()));
-}
-
-std::string PerambulatorHandler::RecordKey::output(int indent) const
-{
- XMLHandler xmlout;
- output(xmlout);
- return xmlout.output(indent);
-}
-
-// *************************************************************************
-
 
 //initialize the class empty, and in ReadOnly mode
 PerambulatorHandler::PerambulatorHandler()

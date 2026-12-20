@@ -105,8 +105,8 @@
          <NumberLaphEigvecs>64</NumberLaphEigvecs>
       </QuarkLaphSmearingInfo>
       <!-- The eigenvector file (optional, recommended; ".h5" is appended): a rerun of this job, or a later
-           one, reads it instead of solving again. Put the configuration number into the name: the file is
-           read back without a check of its configuration. -->
+           one, reads it instead of solving again. Put the configuration number into the name: a perambulator
+           task refuses the file of another configuration. -->
       <SmearedQuarkFileStub>/path/to/out/laph_eigvecs_n1</SmearedQuarkFileStub>
       <!-- The eigenvalues of minus the Laplacian, in one HDF5 file (optional, this fork; ".h5" is appended). -->
       <LaphEigenvaluesFileName>/path/to/out/laph_eigvals_n1</LaphEigenvaluesFileName>

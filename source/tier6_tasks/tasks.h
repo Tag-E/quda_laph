@@ -127,9 +127,6 @@ void doSmearGaugeField(XMLHandler& xmltask);
  */
 void doSmearQuarkField(XMLHandler& xmltask);
 
-//Function `doLaphQuarkLineEnds` not yet defined
-void doLaphQuarkLineEnds(XMLHandler& xmltask);
-
 /**
  * @brief Task to compute the LapH quark perambulators τ(t',t) and write them to file(s).
  *

@@ -734,8 +734,10 @@ bool QuarkSmearingHandler::loadLaphEigenvectors()
   XMLHandler header;
   header.set_from_string(h5.getStringAttribute("/","header_xml"));
   if (!checkEigenvectorHeader(header)){
+        // both sides in the log: the header of the file, then the gauge configuration of this task (the
+        // smearing parameters of the task are printed by the task itself, at its start)
      printLaph(make_str("the header of the LapH eigenvector file ",evec_file," does not match this task:\n",
-                        header.output()));
+                        header.output(),"\nthe gauge configuration of this task:\n",uPtr->output()));
      return false;}
   vector<uint64_t> dims=(h5.hasObject(dset))?h5.getDims(dset):vector<uint64_t>();
   if ((dims.size()!=6)||(dims[1]!=nlevels)){
@@ -826,9 +828,9 @@ void QuarkSmearingHandler::eigenvectorHeader(XMLHandler& xmlw) const
  qSmearPtr->output(xmltmp); xmlw.put_child(xmltmp);
 }
 
-//returns true if the eigenvector-file header has the same gluon smearing and quark smearing (sigma and number
-//of eigenvectors); the gauge configuration is NOT compared, as in upstream's check of the binary files
-//("TO MATCH USQCD CHANGE LATER!!"; wiki/quark_smearing_handler.md#notes)
+//returns true if the eigenvector-file header has the same gluon smearing, quark smearing (sigma and number
+//of eigenvectors) and gauge configuration as this handler; for the configuration only its identity is compared
+//(ensemble name, configuration number, Markov chain number), see below
 bool QuarkSmearingHandler::checkEigenvectorHeader(XMLHandler& xml_in)
 {
  if (xml_tag_count(xml_in,"LaphEigenvectors")!=1) return false;
@@ -837,7 +839,20 @@ bool QuarkSmearingHandler::checkEigenvectorHeader(XMLHandler& xml_in)
     GluonSmearingInfo gsmear_check(xmlr);
     gSmearPtr->checkEqual(gsmear_check);
     QuarkSmearingInfo qsmear_check(xmlr);
-    qSmearPtr->checkEqual(qsmear_check);}
+    qSmearPtr->checkEqual(qsmear_check);
+       // The gauge configuration of the file.  Upstream had this comparison commented out ("TO MATCH USQCD
+       // CHANGE LATER!!"), so the eigenvectors of another configuration were read without a message; this fork
+       // compares it (wiki/quark_smearing_handler.md#notes).  The constructor throws if the header has no
+       // readable <GaugeConfigurationInfo> (every eigenvector file written by quda_laph has one, see
+       // eigenvectorHeader): the catch below then refuses the file.  Only the identity of the configuration is
+       // compared, not GaugeConfigurationInfo::operator==: the Laplacian is built from the spatial links of
+       // this configuration alone, so the eigenvectors do not depend on the fermion boundary condition in time,
+       // the anisotropy or the label <ConfigType>, which a perambulator task may set differently (nor on the
+       // file name and format, which operator== ignores as well).
+    GaugeConfigurationInfo gauge_check(xmlr);
+    if ((gauge_check.getEnsembleName()!=uPtr->getEnsembleName())
+      ||(gauge_check.getConfigNumber()!=uPtr->getConfigNumber())
+      ||(gauge_check.getMarkovChainNumber()!=uPtr->getMarkovChainNumber())) return false;}
  catch(const std::exception& xp) { return false;}
  return true;
 }

@@ -91,7 +91,10 @@ classes call `xml_tag_assert`, which looks at the element given and its children
 | `InverterInfo` | every value (not used: the solver is not recorded in the files) | nothing |
 
 Reals are equal if they differ by less than $`{10^{-12}}`$. `LaphEigenSolverInfo` and `QudaInfo` have no
-comparison: their values are not stored in the files.
+comparison: their values are not stored in the files. One check does not use `GaugeConfigurationInfo::operator==`: that
+of the LapH eigenvector file compares only the ensemble name, the configuration number and the Markov chain number,
+since the eigenvectors do not depend on the other fields
+([quark_smearing_handler](https://github.com/Tag-E/quda_laph/wiki/quark_smearing_handler#notes)).
 
 ### QUDA's parameters
 

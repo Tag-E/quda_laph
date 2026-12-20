@@ -371,7 +371,8 @@ class QuarkSmearingHandler
    void failure(const std::string& message);
 
    //returns true if the eigenvector-file header has the same gluon smearing and quark smearing (sigma and
-   //number of eigenvectors); the gauge configuration is NOT compared (as in upstream's check of its binary files)
+   //number of eigenvectors) and the same gauge configuration (ensemble name, configuration number and Markov
+   //chain number only: the other fields of GaugeConfigurationInfo do not change the eigenvectors)
    bool checkEigenvectorHeader(XMLHandler& xmlr);
    
    //sets the phase of the input eigenvectors `laph_eigvecs` such that for each the 0-th color component

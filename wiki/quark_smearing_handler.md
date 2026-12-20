@@ -199,13 +199,19 @@ skips the eigensolve) and to the perambulator task (which reads the file).
 
 ## Notes
 
-- **The gauge configuration of the eigenvector file is not checked.** Its comparison was commented out in upstream's
-  `checkHeader` ("TO MATCH USQCD CHANGE LATER!!", already so in the first commit of upstream), and
-  `checkEigenvectorHeader` keeps that: a file of another configuration with the same smearing is read without a
-  message, and the perambulators are then wrong. A test program read eigenvectors written for configuration 1 into a
-  run on configuration 9. Put the configuration number into the stub. (The eigenvalue file of this fork does compare
-  it.) A fix is proposed on
-  [Proposed improvements](https://github.com/Tag-E/quda_laph/wiki/Proposed-improvements#b-check-the-gauge-configuration-of-the-eigenvector-files).
+- **The gauge configuration of the eigenvector file is checked by its identity only.** `checkEigenvectorHeader`
+  compares the ensemble name, the configuration number and the Markov chain number of the file's
+  `<GaugeConfigurationInfo>` with those of the task. It does not compare the boundary condition in time, the
+  anisotropy, `<ConfigType>`, or the file name and format: the Laplacian is built from the spatial links of the
+  configuration alone, so the eigenvectors do not depend on them. A file of another configuration, or one whose header
+  has no readable `<GaugeConfigurationInfo>`, is refused: the log prints the file's header and the task's
+  configuration, and the perambulator task stops with `Could not load the LapH eigenvectors--computation cannot
+  continue`. Upstream had the comparison commented out ("TO MATCH USQCD CHANGE LATER!!", already so in its first
+  commit), and the fork kept that until December 2026; before, eigenvectors of configuration 1 were read into a run on
+  configuration 9 without a message. The comparison costs nothing measurable: the header is read anyway, once per
+  task, on one rank. `SMEAR_QUARK_FIELD` does not read an existing eigenvector file (it only skips the eigensolve),
+  so a file of another configuration at its stub is found by the perambulator task that reads it. (The eigenvalue
+  file is compared with `GaugeConfigurationInfo::operator==`, which also compares the fields above except the file.)
 - **An existing eigenvector file stops the eigensolve, and it is complete.** The file gets its name only when it is
   complete; a job killed while writing it leaves a hidden temporary file `.<name>.tmp-<tag>` (tag: the SLURM job id)
   in its folder, which the next run ignores and which can be removed. Two jobs writing the same file at the same time
@@ -260,6 +266,9 @@ skips the eigensolve) and to the perambulator task (which reads the file).
     eigenvalue file is HDF5 too; the keys `LevelKey` and `TimeKey` and the `friend` declarations of the binary data
     handlers were removed; an empty stub no longer looks for files; a missing folder of the eigenvalue file is created.
     The eigensolve itself did not change.
+  - *The configuration of the eigenvector file is compared* (December 2026), by its identity
+    ([Notes](#notes)). Why: with the eigenvectors and the perambulators in separate jobs, a stub that points to the
+    file of another configuration gave wrong perambulators without a message.
   - *Comments*: Doxygen docstrings and one-line comments, in commit
     [f5c4342](https://github.com/Tag-E/quda_laph/commit/f5c4342), with later corrections; the move of the sources into
     tier folders, [a6775f1](https://github.com/Tag-E/quda_laph/commit/a6775f1), changed the paths of the `#include`
@@ -267,8 +276,10 @@ skips the eigensolve) and to the perambulator task (which reads the file).
 - **How this was checked.** With the comments removed and the include paths written the same way, the files differ
   from those of upstream's `develop` branch at commit
   [`e74c74b`](https://github.com/cosmon-collaboration/quda_laph/tree/e74c74b) only by the lines of the eigenvalue
-  file and of the HDF5 files. A test program built on the sources of tiers 1 to 5 in a serial build, with QUDA's functions replaced by
+  file, of the HDF5 files and of the comparison of the configuration. A test program built on the sources of tiers 1 to 5 in a serial build, with QUDA's functions replaced by
   stand-ins, checked the eigensolve path, the phase convention, the eigenvector file and its reading, the early
-  return, the missing gauge check, the exact $`{N_\mathrm{ev}}`$, the second eigensolve, and the eigenvalue file
+  return, the gauge check (then missing; the comparison added later was tested on its own: the same configuration with
+  another boundary condition, anisotropy, type, file name or format is accepted, another configuration number,
+  ensemble or chain and a header without the block are refused), the exact $`{N_\mathrm{ev}}`$, the second eigensolve, and the eigenvalue file
   ([Validation](#the-eigenvalue-file-this-fork)). The layout and the scale of QUDA's eigenvalues, and the start vector,
   were read in QUDA's source (`develop` branch); the cluster runs a QUDA fork.
