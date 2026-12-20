@@ -160,9 +160,10 @@ void doLaphQuarkLineEnds(XMLHandler& xmltask);
  * A file is held in memory while it is computed (split over the MPI ranks) and
  * written whole after each source spin.  A run that stops early can be restarted
  * with the same input: the records on file (up to the last of these checkpoints)
- * are not recomputed.  Results of separate runs saved to separate files can be
- * combined with the @c LAPH_MERGE_PERAMBULATORS task (doLaphMergePerambulators)
- * for subsequent correlator construction.
+ * are not recomputed.  Two jobs running at the same time must not compute the same
+ * source time with the same @c \<FileNameStub\> (the last one to write would win):
+ * chain such jobs, or give them stubs of their own (this fork has no merge task:
+ * the files are checked, and merged if needed, by distillation_workspace).
  *
  * Expected XML input:
  * @code
@@ -231,7 +232,7 @@ void doLaphQuarkPerambulators(XMLHandler& xmltask);
  * for t0 = t_i and the computed source eigenvectors (source leg, all by default), and for t0 = t_f and all
  * eigenvectors (sink leg, whenever it is inverted).  They are written to the files of
  * @c \<PerambulatorFileListInfo\> in exactly the LAPH_QUARK_PERAMBULATORS format, so that
- * LAPH_CHECK_PERAMBULATORS, LAPH_MERGE_PERAMBULATORS and PerambulatorHandler can use them.
+ * the two tasks can share the files and PerambulatorHandler can read them.
  *
  * Reads a GaugeConfigurationInfo, GluonSmearingInfo, QuarkSmearingInfo, QuarkActionInfo,
  * two FileListInfos and an InverterInfo from the nested @c \<QuarkPerambulatorInfo\> XML block:
@@ -264,7 +265,8 @@ void doLaphQuarkPerambulators(XMLHandler& xmltask);
  * each sink leg).  The two @c FileNameStub values must differ.
  *
  * @note All 4 spin components are required: @c \<UpperSpinComponentsOnly/\> is an error.
- * @note There is no merge/check task for the generalized perambulator files (yet).
+ * @note quda_laph has no check or merge task: the files are checked (and merged, if needed) by
+ *       distillation_workspace.
  *
  * Expected XML input:
  * @code
@@ -317,92 +319,6 @@ void doLaphQuarkPerambulators(XMLHandler& xmltask);
  * @param xmltask XML handler positioned at the @c \<Task\> element for this task.
  */
 void doLaphGenerPerambulators(XMLHandler& xmltask);
-
-/**
- * @brief Task to check previously-computed LapH quark perambulators for correctness.
- *
- * Reads a GaugeConfigurationInfo, GluonSmearingInfo, QuarkSmearingInfo,
- * QuarkActionInfo, and FileListInfo from the nested
- * @c \<QuarkPerambulatorInfo\> XML block, then drives a PerambulatorHandler in
- * @c Check mode to read the HDF5 perambulator files named by FileListInfo
- * (one per source time) and validate them (the file matches; no record
- * missing, i.e. NaN), writing the results to the log files
- * \<LogFileStub\>_\<n\>.checklog, one per (check, source spin); each check is
- * done by one MPI rank, which reads its file alone (the optional
- * @c \<LogFileStub\> defaults to perambs_check). The @c \<CheckSet\>
- * block selects which source time slices and source LapH eigenvector indices
- * to check (all eigenvectors by default; a subset needs no testing mode).
- *
- * Expected XML input:
- * @code
- * <Task>
- *    <Name>LAPH_CHECK_PERAMBULATORS</Name>
- *    <QuarkPerambulatorInfo>
- *       <GaugeConfigurationInfo> ... </GaugeConfigurationInfo>
- *       <GluonStoutSmearingInfo> ... </GluonStoutSmearingInfo>
- *       <QuarkLaphSmearingInfo> ... </QuarkLaphSmearingInfo>
- *       <QuarkActionInfo> ... </QuarkActionInfo>
- *       <FileListInfo>
- *          <FileNameStub>/path/quark_perambs_1</FileNameStub>
- *       </FileListInfo>
- *    </QuarkPerambulatorInfo>
- *    <CheckSet>
- *       <Check>
- *          <SourceTime>8</SourceTime>
- *          <SourceLaphEigvecIndices>12 17 23 24 25</SourceLaphEigvecIndices>
- *       </Check>
- *       ...
- *    </CheckSet>
- *    <LogFileStub>/path/logfilestub</LogFileStub>  (optional)
- *    <VerboseOutput/>  (optional)
- * </Task>
- * @endcode
- *
- * @param xmltask XML handler positioned at the @c \<Task\> element for this task.
- */
-void doLaphCheckPerambulators(XMLHandler& xmltask);
-
-/**
- * @brief Task to merge previously-computed LapH quark perambulator files into one.
- *
- * Reads a GaugeConfigurationInfo, GluonSmearingInfo, QuarkSmearingInfo,
- * QuarkActionInfo, and FileListInfo (describing the merged output) from the
- * nested @c \<QuarkPerambulatorInfo\> XML block, then drives a
- * PerambulatorHandler in @c Merge mode to consolidate the perambulator files
- * listed under @c \<InputFileListInfos\> (each a separate FileListInfo,
- * typically produced by separate @c LAPH_QUARK_PERAMBULATORS runs covering,
- * in testing mode, different source eigenvector indices) into one HDF5 file
- * per source time.  For every source time whose input file exists, the entries
- * computed there (not NaN) are copied into the output file, which is created
- * or read back.  An entry already in the output with a different value stops
- * the program, unless the output file list is in overwrite mode (then it is
- * replaced); equal entries are fine.
- *
- * Expected XML input:
- * @code
- * <Task>
- *    <Name>LAPH_MERGE_PERAMBULATORS</Name>
- *    <QuarkPerambulatorInfo>
- *       <GaugeConfigurationInfo> ... </GaugeConfigurationInfo>
- *       <GluonStoutSmearingInfo> ... </GluonStoutSmearingInfo>
- *       <QuarkLaphSmearingInfo> ... </QuarkLaphSmearingInfo>
- *       <QuarkActionInfo> ... </QuarkActionInfo>
- *       <FileListInfo>                                  (the merged output)
- *          <FileNameStub>/path/quark_perambs</FileNameStub>
- *          <FileMode>overwrite</FileMode>               (optional: protect default)
- *       </FileListInfo>
- *    </QuarkPerambulatorInfo>
- *    <InputFileListInfos>
- *       <FileListInfo> <FileNameStub>/path/quark_perambs_1</FileNameStub> ... </FileListInfo>
- *       <FileListInfo> <FileNameStub>/path/quark_perambs_2</FileNameStub> ... </FileListInfo>
- *       ...
- *    </InputFileListInfos>
- * </Task>
- * @endcode
- *
- * @param xmltask XML handler positioned at the @c \<Task\> element for this task.
- */
-void doLaphMergePerambulators(XMLHandler& xmltask);
 
 //void doLaphSmearTune(XMLHandler& xmltask);
 

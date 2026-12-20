@@ -128,10 +128,11 @@ LapH eigenvectors of one configuration and keeps them in files:
 ```
 
 The perambulators of the same configuration can be added as a third task, or run by a later job that reads the
-eigenvector file ([Tasks and input XML](https://github.com/Tag-E/quda_laph/wiki/Tasks-and-input-XML#sequences-of-tasks)).
+eigenvector file, as production does: two jobs per configuration
+([Tasks and input XML](https://github.com/Tag-E/quda_laph/wiki/Tasks-and-input-XML#production-two-jobs-per-configuration)).
 A template of a whole job is
 [`examples/input_template.xml`](https://github.com/Tag-E/quda_laph/blob/HEAD/examples/input_template.xml): the four
-tasks that compute, from the smeared gauge field to the generalized perambulators, with the optional tags commented
+tasks, marked by job, from the smeared gauge field to the generalized perambulators, with the optional tags commented
 out and a comment on each block. Copy it, replace every `/path/to/` with a real path, and set the parameters of your
 ensemble. It was run in the same way as the examples of
 [Tasks and input XML](https://github.com/Tag-E/quda_laph/wiki/Tasks-and-input-XML), and run again in the same folder
@@ -164,7 +165,7 @@ landmarks of a log:
 | `Starting QUDA_LAPH`, `Current date/time: ...`, `Name of input XML file: ...` | the start |
 | `Number of tasks is N`, `Number of MPI ranks = R` | the input has been read and QUDA started |
 | a box `Starting Task N`, then `Task name = ...` | a task begins |
-| a box `Laph Task: ...`, then the parameters | the task has read most of its input (the perambulator tasks read `<ComputationSet>`, `<CheckSet>` and `<InputFileListInfos>` after it) |
+| a box `Laph Task: ...`, then the parameters | the task has read most of its input (the perambulator tasks read `<ComputationSet>` after it) |
 | `WARNING ...`, `... already exists` | something was skipped or found; read these |
 | `TESTING MODE is ON` in a box of `#` | a perambulator task runs in testing mode: the files may not hold the full set |
 | `Perambulator files BEFORE ...`, `... AFTER ...` (`Files BEFORE ...` in `LAPH_GENER_PERAMBULATORS`, with the generalized perambulator files of its pairs of times) | the perambulator files of the stub that exist, one per source time, with their missing records |
@@ -174,8 +175,8 @@ landmarks of a log:
 | `QUDA_LAPH: total time = ... secs`, `QUDA_LAPH: completion` | the run ended normally |
 
 A perambulator task ends normally even if some solves did not converge (their records are missing): search the log
-for `FAILED to converge`, `failed to reach required tolerance` and `NOT WRITTEN`, or check the files with
-`LAPH_CHECK_PERAMBULATORS`. QUDA adds its own lines,
+for `FAILED to converge`, `failed to reach required tolerance` and `NOT WRITTEN`, or read the attribute
+`n_missing_records` of the files ([Output files](https://github.com/Tag-E/quda_laph/wiki/Output-files)). QUDA adds its own lines,
 more of them at a higher `<Verbosity>`.
 
 ## Errors and exit status
@@ -214,7 +215,6 @@ removed; [Output files](https://github.com/Tag-E/quda_laph/wiki/Output-files#hdf
 | `the existing perambulator file NAME cannot be used: ...` | a file of the stub and source time belongs to another computation (header, `src_time`) | another `<FileNameStub>`, or move the file away |
 | `... has the placeholder {x}, but only {tsrc} is known here` | a `{...}` in a perambulator stub other than `{tsrc}` | [Output files](https://github.com/Tag-E/quda_laph/wiki/Output-files#the-files) |
 | `not enough memory to hold the file NAME` | the ranks of a node need more memory for the perambulator file than the node has | more nodes, or fewer ranks per node ([perambulator_h5_file](https://github.com/Tag-E/quda_laph/wiki/perambulator_h5_file#memory)) |
-| `merge: N entries of FILE differ from those of FILE already there` | a merge met other values for entries already in its output | check the inputs, or `<FileMode>overwrite</FileMode>` in the output list |
 | `... Selecting a subset is only allowed in testing mode ...` | selection tags that do not select the full set | remove them, or add `<TestingMode>true</TestingMode>` for a test |
 | QUDA: `Precise gauge field doesn't exist` | a second `SMEAR_QUARK_FIELD` in one run that really runs the eigensolve | one eigensolve per run |
 | `<ExponentialClover> needs a QUDA with the exponentiated clover term ...` | an action with `<ExponentialClover>`, in a build against a QUDA without that term | a build against the QUDA fork that has it ([Building](https://github.com/Tag-E/quda_laph/wiki/Building#which-quda)) |

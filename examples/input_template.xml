@@ -1,9 +1,14 @@
 <!--
    input_template.xml: a template of the input file of quda_laph.
 
-   One job for ONE gauge configuration: it stout-smears the gauge field, computes the LapH eigenvectors,
+   The tasks for ONE gauge configuration: it stout-smears the gauge field, computes the LapH eigenvectors,
    and from them the perambulators and the generalized perambulators. The tasks run in the order of the
    file and share what they keep in memory: each task finds the fields of the tasks before it.
+
+   In production, split this file into TWO jobs per configuration (the same header in both):
+     job 1: tasks 1 and 2, the eigenvectors and eigenvalues, written to their files;
+     job 2: task 4 (and task 3 for cross-checks), which read the eigenvector file of job 1.
+   Job 2 needs no smeared gauge field: only task 2 uses it, and task 1 must come before task 2 in job 1.
 
    How to use it:
      - copy it and replace every /path/to/ with a real path;
@@ -19,8 +24,9 @@
 
    Every tag, with its default, its accepted values and its errors:
      https://github.com/Tag-E/quda_laph/wiki/Tasks-and-input-XML
-   That page also has examples of the tasks LAPH_CHECK_PERAMBULATORS and LAPH_MERGE_PERAMBULATORS, which
-   check and merge perambulator files. The structure of the file and the command line:
+   The two jobs of production:
+     https://github.com/Tag-E/quda_laph/wiki/Tasks-and-input-XML#production-two-jobs-per-configuration
+   The structure of the file and the command line:
      https://github.com/Tag-E/quda_laph/wiki/Running#the-input-file
    The XML of quda_laph is stricter than standard XML: no attributes, no entities, and a comment must not
    contain two dashes in a row:
@@ -49,7 +55,7 @@
    <!-- Print the layout, the precisions and the XML of each task before it runs (optional). -->
    <EchoXML/>
 
-   <!-- 1. SMEAR_GAUGE_FIELD: stout-smears the spatial links and keeps the result in memory.
+   <!-- 1. SMEAR_GAUGE_FIELD (job 1): stout-smears the spatial links and keeps the result in memory.
         https://github.com/Tag-E/quda_laph/wiki/Tasks-and-input-XML#smear_gauge_field -->
    <Task>
       <Name>SMEAR_GAUGE_FIELD</Name>
@@ -75,8 +81,8 @@
       -->
    </Task>
 
-   <!-- 2. SMEAR_QUARK_FIELD: computes the LapH eigenvectors of every time slice, keeps them in memory
-        and writes them, with their eigenvalues, to one HDF5 file.
+   <!-- 2. SMEAR_QUARK_FIELD (job 1): computes the LapH eigenvectors of every time slice, keeps them in
+        memory and writes them, with their eigenvalues, to one HDF5 file.
         https://github.com/Tag-E/quda_laph/wiki/Tasks-and-input-XML#smear_quark_field -->
    <Task>
       <Name>SMEAR_QUARK_FIELD</Name>
@@ -118,8 +124,8 @@
       -->
    </Task>
 
-   <!-- 3. LAPH_QUARK_PERAMBULATORS: the perambulators of the source times listed, for all sink times,
-        spins and eigenvectors. Keep this task, task 4, or both.
+   <!-- 3. LAPH_QUARK_PERAMBULATORS (job 2, optional): the perambulators of the source times listed, for
+        all sink times, spins and eigenvectors. Task 4 computes them too; this task is a cross-check.
         https://github.com/Tag-E/quda_laph/wiki/Tasks-and-input-XML#laph_quark_perambulators -->
    <Task>
       <Name>LAPH_QUARK_PERAMBULATORS</Name>
@@ -200,10 +206,10 @@
       -->
    </Task>
 
-   <!-- 4. LAPH_GENER_PERAMBULATORS (this fork): the generalized perambulators J(t_f, t, t_i; q), with a
-        Dirac matrix inserted on time slice t at momentum q between the source time t_i and the sink time
-        t_f, for the 16 Dirac matrices, every t from t_i to t_f and the momenta below; and, from the same
-        solves, the ordinary perambulators of the source times t_i and t_f.
+   <!-- 4. LAPH_GENER_PERAMBULATORS (job 2, this fork): the generalized perambulators J(t_f, t, t_i; q),
+        with a Dirac matrix inserted on time slice t at momentum q between the source time t_i and the sink
+        time t_f, for the 16 Dirac matrices, every t from t_i to t_f and the momenta below; and, from the
+        same solves, the ordinary perambulators of the source times t_i and t_f.
         https://github.com/Tag-E/quda_laph/wiki/Tasks-and-input-XML#laph_gener_perambulators -->
    <Task>
       <Name>LAPH_GENER_PERAMBULATORS</Name>
@@ -246,8 +252,8 @@
               run one after the other may share the stub. A file's header holds the gauge configuration,
               the two smearings and the quark action: tasks that share the stub must give the same values,
               or the run stops (the existing perambulator file cannot be used). Jobs that run at the same
-              time must not compute the same source time into the same file: give them stubs of their own,
-              which LAPH_MERGE_PERAMBULATORS can merge afterwards. -->
+              time must not compute the same source time into the same file: chain them, or give them stubs
+              of their own and merge the files outside quda_laph. -->
          <PerambulatorFileListInfo>
             <FileListInfo>
                <FileNameStub>/path/to/out/perambs_n1</FileNameStub>

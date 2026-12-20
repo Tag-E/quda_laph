@@ -150,6 +150,23 @@ upstream's BSD 3-Clause licence, whose copyright line stays as it is.
   check its base: GitHub proposes upstream's repository by default. Problems found in upstream's code are listed in the
   Notes of the pages; whether and how to report them to upstream is the maintainer's decision.
 
+## Removed tasks
+
+Upstream's tasks `LAPH_CHECK_PERAMBULATORS` and `LAPH_MERGE_PERAMBULATORS` were removed in December 2026, with the code
+that only they used: the modes `Check` and `Merge` of `PerambulatorHandler` (`setChecks`, `doChecks`, `mergeData`)
+and `PerambulatorH5File::mergeFrom`. The last commit that has them is
+[73138ba](https://github.com/Tag-E/quda_laph/commit/73138ba). Why:
+
+- production runs two jobs per configuration, the eigenvectors and then all the perambulators
+  ([Tasks and input XML](https://github.com/Tag-E/quda_laph/wiki/Tasks-and-input-XML#production-two-jobs-per-configuration)),
+  and uses neither task;
+- [distillation_workspace](https://github.com/Tag-E/distillation_workspace) checks the HDF5 files, and is the place
+  to merge them, where the metadata of a run are also known;
+- less code to keep in step with the files of this fork, whose format has diverged from upstream's.
+
+`PerambulatorHandler`'s `Merge` mode was also the writer of the ordinary perambulators of `LAPH_GENER_PERAMBULATORS`:
+it stays, renamed `Write`. Don't port the two tasks back from upstream: they read and write upstream's binary files.
+
 ## Changes that concern distillation_workspace
 
 The scripts of [distillation_workspace](https://github.com/Tag-E/distillation_workspace) build quda_laph, write its

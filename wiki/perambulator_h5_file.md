@@ -5,8 +5,7 @@
 The class `PerambulatorH5File` holds one HDF5 file of perambulators or of generalized perambulators in
 memory while it is computed, split by rows over the MPI ranks, and writes it whole, in one parallel write, at each
 checkpoint. [perambulator_handler](https://github.com/Tag-E/quda_laph/wiki/perambulator_handler) uses it for the
-files of `LAPH_QUARK_PERAMBULATORS`, of `LAPH_MERGE_PERAMBULATORS` and of `LAPH_GENER_PERAMBULATORS` (both
-kinds). The files are described on
+files of `LAPH_QUARK_PERAMBULATORS` and of `LAPH_GENER_PERAMBULATORS` (both kinds). The files are described on
 [Output files](https://github.com/Tag-E/quda_laph/wiki/Output-files#perambulators); they are written with
 [hdf5_handler](https://github.com/Tag-E/quda_laph/wiki/hdf5_handler).
 
@@ -63,10 +62,6 @@ the computation, or the run stops), then the shape and type of the main dataset 
 rows and the table of missing records is set up. The records on file need not be computed again. A file written with
 another number of ranks reads alike: the split into rows only concerns the memory.
 
-`mergeFrom(other, overwrite)` takes the entries of another file of the same layout that are present there: an entry
-missing here is added, an entry present in both and different is replaced with `overwrite`, and counted as a conflict
-otherwise. The counts are summed over the ranks.
-
 ### Memory
 
 The constructor allocates the rows of its rank (all NaN, so every page is touched at once and a shortage shows before
@@ -95,9 +90,8 @@ order, with the same arguments.
 | `putRecord(group, column, values, factor)` | stores a record (`recordLength()` numbers in the C order of the record axes, each times `factor`); all ranks the same records |
 | `isRecordMissing(group, column)`, `numMissingRecords()`, `numRecords()` | the table of missing records (no communication) |
 | `numGroups()`, `numColumns()`, `recordLength()`, `datasetDims()` | the layout |
-| `isModified()` | records were put or merged since the last `load` or `write` |
+| `isModified()` | records were put since the last `load` or `write` |
 | `write()` | writes the whole file atomically. Collective (the caller times it, with `StopWatch`: this tier includes no header of QUDA) |
-| `mergeFrom(other, overwrite)` | takes the present entries of `other`; returns `MergeCounts` (`added`, `identical`, `replaced`, `conflicts`). Collective |
 | `localRowBegin()`, `localRowEnd()`, `localData()` | the rows of this rank and their numbers |
 | `bytesPerRank(nrows, ncols, nranks)` | the largest share of the memory |
 

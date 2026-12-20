@@ -68,15 +68,6 @@ void allreduce_max([[maybe_unused]] vector<unsigned char>& v)
 #endif
 }
 
-  // Sum of "n" 64-bit integers over all ranks, in place.
-void allreduce_sum([[maybe_unused]] uint64_t* v, [[maybe_unused]] int n)
-{
-#ifdef ARCH_PARALLEL
- if (MPI_Allreduce(MPI_IN_PLACE,v,n,MPI_UINT64_T,MPI_SUM,MPI_COMM_WORLD)!=MPI_SUCCESS){
-    errorLaph("PerambulatorH5File: MPI_Allreduce of counts failed");}
-#endif
-}
-
   // The memory available on this node for new allocations, in bytes, as the Linux kernel estimates it (the line
   // "MemAvailable:  <n> kB" of /proc/meminfo: free memory plus what can be reclaimed, e.g. file caches); -1 if
   // unknown (not Linux, or an old kernel).  It does not know the limits of a batch job (cgroups), so it can only
@@ -374,35 +365,6 @@ void PerambulatorH5File::write()
     // (3) the complete file replaces the previous one (atomic rename)
  HDF5Handler::commitTemporary(tmp,m_filename);
  m_modified=false;
-}
-
-
-PerambulatorH5File::MergeCounts PerambulatorH5File::mergeFrom(const PerambulatorH5File& other, bool overwrite)
-{
- if ((other.datasetDims()!=datasetDims())||(other.m_layout.recordAxes!=m_layout.recordAxes)
-    ||(other.m_row_begin!=m_row_begin)||(other.m_row_end!=m_row_end)){
-    errorLaph(make_str("PerambulatorH5File::mergeFrom: ",other.m_filename," and ",m_filename,
-                       " do not have the same layout"));}
- uint64_t counts[4]={0,0,0,0};     // added, identical, replaced, conflicts
- for (size_t i=0;i<m_data.size();++i){
-    const complex<double>& theirs=other.m_data[i];
-    if (is_missing(theirs)) continue;             // nothing to take
-    complex<double>& ours=m_data[i];
-    if (is_missing(ours)){ours=theirs; ++counts[0];}
-    else if (ours==theirs) ++counts[1];
-    else if (overwrite){ours=theirs; ++counts[2];}
-    else ++counts[3];}
- allreduce_sum(counts,4);
- MergeCounts result;
- result.added=counts[0];
- result.identical=counts[1];
- result.replaced=counts[2];
- result.conflicts=counts[3];
-    // the same decision on all ranks (the counts are global): rebuild_missing is collective
- if ((result.added>0)||(result.replaced>0)){
-    m_modified=true;
-    rebuild_missing();}
- return result;
 }
 
 

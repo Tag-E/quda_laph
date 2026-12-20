@@ -51,7 +51,7 @@ these functions must be called by every MPI rank, at the same point of the progr
 | Function | Page | Why every rank must call it |
 | --- | --- | --- |
 | `HDF5Handler`: opening and closing in the `Collective` and `Primary` modes, the transfers, the reads in the `Primary` mode, `temporaryName`, `commitTemporary`, `makeParentFolders`, `removeFile`, `isHDF5File` | [hdf5_handler](https://github.com/Tag-E/quda_laph/wiki/hdf5_handler) | MPI-IO opens and transfers on all ranks; in the `Primary` mode the primary rank reads and sends the result |
-| the constructor of `PerambulatorH5File`, `load`, `write`, `mergeFrom`; `putRecord` with the same records on all ranks | [perambulator_h5_file](https://github.com/Tag-E/quda_laph/wiki/perambulator_h5_file#classes-and-functions) | the memory check and the table of missing records are summed over the ranks; the file is read and written by all ranks at once |
+| the constructor of `PerambulatorH5File`, `load`, `write`; `putRecord` with the same records on all ranks | [perambulator_h5_file](https://github.com/Tag-E/quda_laph/wiki/perambulator_h5_file#classes-and-functions) | the memory check and the table of missing records are summed over the ranks; the file is read and written by all ranks at once |
 
 The `Local` mode of `HDF5Handler` is used by one rank alone, and `FileListInfo` and `LaphH5Layout` (but `writtenAt`,
 which sends the primary rank's time) are local.

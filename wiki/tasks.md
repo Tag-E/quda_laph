@@ -1,7 +1,8 @@
 **[Tier 6: Tasks and main driver](https://github.com/Tag-E/quda_laph/wiki/Tier-6-Tasks-and-main-driver)** · files: [`source/tier6_tasks/tasks.h`](https://github.com/Tag-E/quda_laph/blob/HEAD/source/tier6_tasks/tasks.h)
 
 > **Origin:** upstream code by Colin Morningstar. This fork has added the declaration of
-> `doLaphGenerPerambulators` and a docstring for every task ([details](#origin)).
+> `doLaphGenerPerambulators` and a docstring for every task, and removed the check and merge tasks
+> ([details](#origin)).
 
 The header that declares the functions of the tasks, one per task name that the input file can ask for. The main
 program includes it to register the tasks; each task is defined in a `task_*.cc` file of this tier.
@@ -19,8 +20,6 @@ and lets them compute, read and write. Tasks share nothing but what the handlers
 | `SMEAR_QUARK_FIELD` | `doSmearQuarkField` | [task_smear_quark_field](https://github.com/Tag-E/quda_laph/wiki/task_smear_quark_field) | upstream; the eigenvalue file is of this fork |
 | `LAPH_QUARK_PERAMBULATORS` | `doLaphQuarkPerambulators` | [task_quark_perambulators](https://github.com/Tag-E/quda_laph/wiki/task_quark_perambulators#laph_quark_perambulators) | upstream; testing mode is of this fork |
 | `LAPH_GENER_PERAMBULATORS` | `doLaphGenerPerambulators` | [task_quark_perambulators](https://github.com/Tag-E/quda_laph/wiki/task_quark_perambulators#laph_gener_perambulators) | this fork |
-| `LAPH_CHECK_PERAMBULATORS` | `doLaphCheckPerambulators` | [task_quark_perambulators](https://github.com/Tag-E/quda_laph/wiki/task_quark_perambulators#laph_check_perambulators) | upstream |
-| `LAPH_MERGE_PERAMBULATORS` | `doLaphMergePerambulators` | [task_quark_perambulators](https://github.com/Tag-E/quda_laph/wiki/task_quark_perambulators#laph_merge_perambulators) | upstream; made to work by this fork |
 
 The names in the first column are those the main program registers
 ([quda_laph](https://github.com/Tag-E/quda_laph/wiki/quda_laph#the-task-loop)); the header itself does not hold them.
@@ -39,8 +38,6 @@ them in one table of function pointers:
 | `void doLaphQuarkLineEnds(XMLHandler& xmltask)` | declared only: no definition exists ([Notes](#notes)) |
 | `void doLaphQuarkPerambulators(XMLHandler& xmltask)` | `LAPH_QUARK_PERAMBULATORS` |
 | `void doLaphGenerPerambulators(XMLHandler& xmltask)` | `LAPH_GENER_PERAMBULATORS` (this fork) |
-| `void doLaphCheckPerambulators(XMLHandler& xmltask)` | `LAPH_CHECK_PERAMBULATORS` |
-| `void doLaphMergePerambulators(XMLHandler& xmltask)` | `LAPH_MERGE_PERAMBULATORS` |
 
 `xmltask` is a handler rooted at the `<Task>` element. The header includes only
 [xml_handler](https://github.com/Tag-E/quda_laph/wiki/xml_handler). A commented-out declaration of a
@@ -59,8 +56,6 @@ includes the header and maps the names to the functions:
  TaskMap["SMEAR_QUARK_FIELD"]=&doSmearQuarkField;
  TaskMap["LAPH_QUARK_PERAMBULATORS"]=&doLaphQuarkPerambulators;
  TaskMap["LAPH_GENER_PERAMBULATORS"]=&doLaphGenerPerambulators; //new gen. peramb. task
- TaskMap["LAPH_CHECK_PERAMBULATORS"]=&doLaphCheckPerambulators;
- TaskMap["LAPH_MERGE_PERAMBULATORS"]=&doLaphMergePerambulators;
 ```
 
 A new task needs a function with this signature, its declaration here, a line in that table, its `.cc` file in
@@ -102,8 +97,10 @@ its own ([Development](https://github.com/Tag-E/quda_laph/wiki/Development)).
     `<FileListInfo>` of the examples (which lacked the required `<FileNameStub>`), the log files of the check task, and
     the merge.
   - The include path, in the move into tier folders, [a6775f1](https://github.com/Tag-E/quda_laph/commit/a6775f1).
+  - The declarations of `doLaphCheckPerambulators` and `doLaphMergePerambulators` removed, with the tasks (December
+    2026, [Development](https://github.com/Tag-E/quda_laph/wiki/Development#removed-tasks)).
 - **How this was checked.** With the comments removed and the include paths written the same way, the header differs
   from that of upstream's `develop` branch at commit
   [`e74c74b`](https://github.com/cosmon-collaboration/quda_laph/tree/e74c74b) only by the declaration of
-  `doLaphGenerPerambulators`. The statements of the docstrings were checked against the code and with the host test
+  `doLaphGenerPerambulators` and the two removed declarations. The statements of the docstrings were checked against the code and with the host test
   described on the [tier page](https://github.com/Tag-E/quda_laph/wiki/Tier-6-Tasks-and-main-driver#origin).

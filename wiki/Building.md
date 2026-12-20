@@ -52,7 +52,7 @@ reports the result as `exponential clover : yes` or `no` in its summary:
 - **no** (upstream QUDA): everything works with the usual, linear clover term. An action with `<ExponentialClover>`
   stops the run when its perambulator task sets up the solver, before any solve, with
   `<ExponentialClover> needs a QUDA with the exponentiated clover term ...`. Files of such an action can still be
-  read, e.g. by `LAPH_CHECK_PERAMBULATORS`.
+  read, by a `PerambulatorHandler` in `ReadOnly` mode or by scripts.
 
 ### The options QUDA must be built with
 

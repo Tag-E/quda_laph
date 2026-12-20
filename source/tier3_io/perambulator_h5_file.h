@@ -82,9 +82,8 @@ namespace LaphEnv {
 // *  the ranks of a node would need more memory than the node has available            *
 // *  (MemAvailable of /proc/meminfo; the check is skipped where that is unknown).      *
 // *                                                                                    *
-// *  COLLECTIVE CALLS.  The constructor, load(), write(), mergeFrom(), and putRecord() *
-// *  (in the sense above) must be called by all ranks, in the same order, with the     *
-// *  same arguments.                                                                   *
+// *  COLLECTIVE CALLS.  The constructor, load(), write() and putRecord() (in the sense *
+// *  above) must be called by all ranks, in the same order, with the same arguments.   *
 // *                                                                                    *
 // **************************************************************************************
 
@@ -128,15 +127,6 @@ class PerambulatorH5File
       *        dataset are checked by load() itself.
       */
    using FileChecker = std::function<void(HDF5Handler&)>;
-
-     /** @brief Counts of a mergeFrom(), summed over all ranks: entries (single complex numbers), not records. */
-   struct MergeCounts
-   {
-      uint64_t added=0;        ///< missing here, taken from the other file
-      uint64_t identical=0;    ///< present in both, equal
-      uint64_t replaced=0;     ///< present in both, different, replaced by the other's (overwrite)
-      uint64_t conflicts=0;    ///< present in both, different, kept (no overwrite)
-   };
 
      /**
       * @brief Prepares the file @p filename of layout @p layout: allocates the rows of this rank, all NaN.  Nothing
@@ -186,7 +176,7 @@ class PerambulatorH5File
      /** @brief The number of numbers of one record (product of the dimensions of the record axes). */
    uint64_t recordLength() const {return m_reclen;}
 
-     /** @brief True if records were put or merged since the last load() or write(). */
+     /** @brief True if records were put since the last load() or write(). */
    bool isModified() const {return m_modified;}
 
      /**
@@ -195,14 +185,6 @@ class PerambulatorH5File
       *        StopWatch uses.)
       */
    void write();
-
-     /**
-      * @brief Takes the entries of @p other (a file of the same layout, e.g. loaded from another file) that are
-      *        present there: an entry missing here is added; an entry present in both and different is replaced if
-      *        @p overwrite, and counted as a conflict (and kept) otherwise.  Returns the counts, summed over the
-      *        ranks.  Collective.
-      */
-   MergeCounts mergeFrom(const PerambulatorH5File& other, bool overwrite);
 
      /** @brief The name of the file. */
    const std::string& getFileName() const {return m_filename;}

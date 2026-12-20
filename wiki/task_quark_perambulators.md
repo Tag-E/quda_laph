@@ -1,19 +1,17 @@
 **[Tier 6: Tasks and main driver](https://github.com/Tag-E/quda_laph/wiki/Tier-6-Tasks-and-main-driver)** · files: [`source/tier6_tasks/task_quark_perambulators.cc`](https://github.com/Tag-E/quda_laph/blob/HEAD/source/tier6_tasks/task_quark_perambulators.cc)
 
-> **Origin:** the tasks `LAPH_QUARK_PERAMBULATORS`, `LAPH_CHECK_PERAMBULATORS` and `LAPH_MERGE_PERAMBULATORS` are
-> upstream code by Colin Morningstar; this fork added testing mode, a fix that makes the merge task work, and the HDF5
-> files (with the lists of files printed before and after the computation). `LAPH_GENER_PERAMBULATORS` was written for
-> this fork, and its validation is ongoing ([details](#origin)).
+> **Origin:** the task `LAPH_QUARK_PERAMBULATORS` is upstream code by Colin Morningstar; this fork added testing mode
+> and the HDF5 files (with the lists of files printed before and after the computation), and removed upstream's
+> `LAPH_CHECK_PERAMBULATORS` and `LAPH_MERGE_PERAMBULATORS`. `LAPH_GENER_PERAMBULATORS` was written for this fork, and
+> its validation is ongoing ([details](#origin)).
 
-The four tasks of the perambulators. They read their parameters, create a
+The two tasks of the perambulators. They read their parameters, create a
 [perambulator handler](https://github.com/Tag-E/quda_laph/wiki/perambulator_handler) and let it do the work:
 
 | Task | Function | Handler, mode | What it does |
 | --- | --- | --- | --- |
 | `LAPH_QUARK_PERAMBULATORS` | `doLaphQuarkPerambulators` | `PerambulatorHandler`, `Compute` | solves the Dirac equation from the LapH eigenvectors of each source time and writes the perambulators |
 | `LAPH_GENER_PERAMBULATORS` (this fork) | `doLaphGenerPerambulators` | `GenPerambulatorHandler`, `Compute` | the generalized perambulators, and the ordinary ones of the same solves |
-| `LAPH_CHECK_PERAMBULATORS` | `doLaphCheckPerambulators` | `PerambulatorHandler`, `Check` | checks perambulator files: the file matches, every record is there (no NaN) |
-| `LAPH_MERGE_PERAMBULATORS` | `doLaphMergePerambulators` | `PerambulatorHandler`, `Merge` | copies the perambulators of several stubs into the files of one |
 
 What the handlers compute, and the files, are described on
 [perambulator_handler](https://github.com/Tag-E/quda_laph/wiki/perambulator_handler) and
@@ -82,30 +80,6 @@ The computation is described on
 there, a source-leg solve that does not converge leaves records missing, while a sink-leg solve that does not
 converge stops the run.
 
-### LAPH_CHECK_PERAMBULATORS
-
-`doLaphCheckPerambulators(xmltask)` reads the same blocks as the computing task, except the inverter and the
-eigenvectors, then the flag `<VerboseOutput/>` and the optional `<LogFileStub>` (default `perambs_check`) from
-`<Task>`. It creates a `PerambulatorHandler` in `Check` mode, gives it the `<CheckSet>` (`setChecks`) and calls
-`doChecks`. Each `<Check>` names a source time and, optionally, source eigenvectors (all by default; a subset needs no
-testing mode). Each check is done by one rank in turn, which reads the file of the source time alone and writes a log
-per source spin, `<LogFileStub>_<n>.checklog`, $`{n = 0, 1, \dots}`$ (4 logs per check; 2 with
-`<UpperSpinComponentsOnly/>`): `Checks OK`, or `Some checks FAILED` and, with `<VerboseOutput/>`, why (the file is
-missing or does not match, or which records are missing, i.e. NaN). Missing records do not make the task fail: read
-the logs. The task uses neither the GPU nor the eigenvectors.
-
-### LAPH_MERGE_PERAMBULATORS
-
-`doLaphMergePerambulators(xmltask)` reads the same blocks as the check task; the `<FileListInfo>` of
-`<QuarkPerambulatorInfo>` is the output. After the banner it requires exactly one `<InputFileListInfos>` among the
-children of `<Task>` (`Must have one <InputFileListInfos> tag`), takes every `<FileListInfo>` among its children (an
-empty list merges nothing and succeeds), creates a `PerambulatorHandler` in `Merge` mode, and calls `mergeData` for
-each input list in turn: for every source time whose input file exists, its computed entries go into the output file
-of that source time. The headers of the inputs must agree with the parameters of the task. An entry already in the
-output with another value stops the run, unless the output list is in overwrite mode
-([perambulator_handler](https://github.com/Tag-E/quda_laph/wiki/perambulator_handler#check-and-merge)); equal entries
-are fine, so merging twice changes nothing. The task uses neither the GPU nor the eigenvectors.
-
 ### Testing mode
 
 The computing tasks compute the full set by default: all source eigenvectors (as upstream's
@@ -138,7 +112,6 @@ The value is case-insensitive, and blanks around it are ignored. Only a direct c
 
 The task only reads the flag; the handlers apply it to the selection tags
 ([perambulator_handler](https://github.com/Tag-E/quda_laph/wiki/perambulator_handler#the-full-set-and-testing-mode)).
-The check and merge tasks do not read it.
 
 ## Input
 
@@ -146,41 +119,35 @@ Where each tag is looked for (an Info class reads its own block, whose tags are 
 
 | Tag | Tasks | Read by | Where it is looked for |
 | --- | --- | --- | --- |
-| `<QuarkPerambulatorInfo>` | all four | `xml_tag_count`, then a deep search | a direct child of `<Task>`, exactly once |
-| `<GaugeConfigurationInfo>`, `<GluonStoutSmearingInfo>`, `<QuarkLaphSmearingInfo>` | all four | the Info classes | direct children of `<QuarkPerambulatorInfo>` |
-| `<QuarkActionInfo>`, `<InverterInfo>` | all four; the inverter only in the computing tasks | the Info classes | anywhere inside `<QuarkPerambulatorInfo>`, exactly once |
-| `<FileListInfo>` | quark, check, merge | `FileListInfo(xmlr)` | anywhere inside `<QuarkPerambulatorInfo>`, exactly once |
+| `<QuarkPerambulatorInfo>` | both | `xml_tag_count`, then a deep search | a direct child of `<Task>`, exactly once |
+| `<GaugeConfigurationInfo>`, `<GluonStoutSmearingInfo>`, `<QuarkLaphSmearingInfo>` | both | the Info classes | direct children of `<QuarkPerambulatorInfo>` |
+| `<QuarkActionInfo>`, `<InverterInfo>` | both | the Info classes | anywhere inside `<QuarkPerambulatorInfo>`, exactly once |
+| `<FileListInfo>` | quark | `FileListInfo(xmlr)` | anywhere inside `<QuarkPerambulatorInfo>`, exactly once |
 | `<FileListInfo>` | gener | `xml_tag_count`, children-only search | a direct child of `<QuarkPerambulatorInfo>`, exactly once |
 | `<PerambulatorFileListInfo>` | gener | `xml_tag_count`, `FileListInfo(xmlr, "PerambulatorFileListInfo")` | a direct child of `<QuarkPerambulatorInfo>`, once, holding one `<FileListInfo>` at any depth |
 | `<SmearedQuarkFileStub>` | quark, gener | `xmlreadif` | a direct child of `<QuarkPerambulatorInfo>` |
 | `<ExtraSolutionChecks/>` | quark, gener | `xml_tag_count` | a direct child of `<QuarkPerambulatorInfo>`; only its presence counts |
-| `<UpperSpinComponentsOnly/>` | all four (an error in gener) | `xml_tag_count` | a direct child of `<QuarkPerambulatorInfo>`; only its presence counts |
+| `<UpperSpinComponentsOnly/>` | both (an error in gener) | `xml_tag_count` | a direct child of `<QuarkPerambulatorInfo>`; only its presence counts |
 | `<ComputationSet>` | quark | a deep search | anywhere inside `<Task>`, exactly once |
 | `<ComputationSet>` | gener | `xml_tag_count`, then a deep search | a direct child of `<Task>`, exactly once |
-| `<CheckSet>` | check | a deep search | anywhere inside `<Task>`, exactly once |
-| `<InputFileListInfos>` | merge | `xml_tag_count`, then `find_among_children("FileListInfo")` | a direct child of `<Task>`; its `<FileListInfo>` direct children of it |
 | `<Verbosity>` | quark, gener | `xml_read_if` | a direct child of `<Task>` |
 | `<PrintCoefficients/>`, `<ReportGflops/>` | quark, gener | `xml_tag_count` | a direct child of `<Task>`; only its presence counts |
 | `<TestingMode>` | quark, gener | `read_testing_mode` | a direct child of `<Task>` |
-| `<VerboseOutput/>` | check | `xml_tag_count` | a direct child of `<Task>`; only its presence counts |
-| `<LogFileStub>` | check | `xmlreadif` | a direct child of `<Task>`; default `perambs_check` |
 
 "Only its presence counts" means that the text is not read: `<ExtraSolutionChecks>no</ExtraSolutionChecks>` switches
 the checks on. A flag in the wrong place is ignored without a message (a host test put `<ExtraSolutionChecks/>` into
 `<Task>`: no checks). A missing or repeated block that is searched deep gives
-`seek unique of tag ComputationSet failed: none or plural` (and so on). The tags of the blocks of tier 5 (`<ComputationSet>`, `<CheckSet>`) are on
+`seek unique of tag ComputationSet failed: none or plural` (and so on). The tags of the block of tier 5 (`<ComputationSet>`) are on
 [perambulator_handler](https://github.com/Tag-E/quda_laph/wiki/perambulator_handler#input).
 
 ## Classes and functions
 
-All in the namespace `LaphEnv`; the four tasks are declared in [tasks](https://github.com/Tag-E/quda_laph/wiki/tasks).
+All in the namespace `LaphEnv`; the two tasks are declared in [tasks](https://github.com/Tag-E/quda_laph/wiki/tasks).
 
 | Function | What it does |
 | --- | --- |
 | `void doLaphQuarkPerambulators(XMLHandler& xmltask)` | `LAPH_QUARK_PERAMBULATORS` ([above](#laph_quark_perambulators)). |
 | `void doLaphGenerPerambulators(XMLHandler& xmltask)` | `LAPH_GENER_PERAMBULATORS` (this fork, [above](#laph_gener_perambulators)). |
-| `void doLaphCheckPerambulators(XMLHandler& xmltask)` | `LAPH_CHECK_PERAMBULATORS` ([above](#laph_check_perambulators)). |
-| `void doLaphMergePerambulators(XMLHandler& xmltask)` | `LAPH_MERGE_PERAMBULATORS` ([above](#laph_merge_perambulators)). |
 | `static bool read_testing_mode(XMLHandler& xmltask, const string& taskname)` | This fork: the flag `<TestingMode>` ([above](#testing-mode)); errors name `taskname`. |
 | `static void print_testing_mode_banner(const string& taskname, const string& what)` | This fork: the notice of testing mode; `what` names the subsets allowed. |
 
@@ -203,15 +170,6 @@ The main program calls the tasks by their `<Name>`
  Q.outputFileList();
 ```
 
-and of `LAPH_MERGE_PERAMBULATORS`:
-
-```cpp
- list<XMLHandler> infxmls=xmlinf.find_among_children("FileListInfo");
- ...
- for (list<FileListInfo>::iterator it=inflos.begin();it!=inflos.end();++it){
-    Q.mergeData(*it);}
-```
-
 The list of files in the log, after the computation:
 
 ```text
@@ -227,19 +185,15 @@ Perambulator files of the stub /path/to/out/perambs_n1:
 - **`<UpperSpinComponentsOnly/>` must not be used.** In `LAPH_QUARK_PERAMBULATORS` it makes QUDA write past the
   array that receives the projection, which corrupts memory and the records
   ([perambulator_handler](https://github.com/Tag-E/quda_laph/wiki/perambulator_handler#notes)); the generalized task
-  refuses it, and the check and merge tasks only pass it on to the handler, for files that have two spins.
+  refuses it.
 - **Labels.** `LAPH_QUARK_PERAMBULATORS` prints `LAPH_PERAMBULATORS: total time` and
   `LAPH_PERAMBULATORS: ran successfully`, a name that no task has; search the log for that.
-- **The merge task stopped the program on a duplicate record** with the binary files (an `IOMap` exception that
-  nothing caught), and left the output files incomplete. With the HDF5 files, equal entries are fine, a different
-  value stops the run with a message, and every output file is written whole ([above](#laph_merge_perambulators)).
 - **A configuration other than the first in the same run** uses the gauge field already on the GPU, unless a
   `SMEAR_QUARK_FIELD` in between freed it: the perambulators would then be computed on the wrong configuration without
   any message ([gauge_configuration_handler](https://github.com/Tag-E/quda_laph/wiki/gauge_configuration_handler#notes)).
   Use one configuration per run.
-- **Upstream comments.** The merge banner shows a `<SmearedQuarkFileStub>`, which the merge does not read, and its loop
-  is introduced by `// now do the checks!`. (The banners showed `<FileListInfo>/path/quark_perambs_1</FileNameStub>`,
-  which is not valid XML, until the HDF5 change rewrote these examples.)
+- **Upstream comments.** The banners showed `<FileListInfo>/path/quark_perambs_1</FileNameStub>`, which is not valid
+  XML, until the HDF5 change rewrote these examples.
 
 ## Origin
 
@@ -252,12 +206,12 @@ Perambulator files of the stub /path/to/out/perambs_n1:
   [Tag-E](https://github.com/Tag-E); the titles of the commits that created the task and its ordinary perambulators
   say that their code was written by Claude, an AI tool ([below](#origin)).
 - **Changes in this fork.**
-  - *The merge task works.* Upstream's merge looked for a `<CheckSet>` and passed it to `setChecks`, which accepts only
-    a handler in `Check` mode, while its handler is in `Merge` mode. Every merge therefore stopped: without a
-    `<CheckSet>` (as in its banner) with `Error on Task N: seek unique of tag CheckSet failed: none or plural`, with one
-    with `Cannot setChecks in PerambulatorHandler unless in check mode`. This was so since the task appeared in 2379c2c.
-    Commit [0d85cd0](https://github.com/Tag-E/quda_laph/commit/0d85cd0) (August 2026) commented the two lines out; the
-    merge reads no `<CheckSet>` now.
+  - *The check and merge tasks were removed* (December 2026,
+    [Development](https://github.com/Tag-E/quda_laph/wiki/Development#removed-tasks)). Why: production does not use
+    them, and distillation_workspace checks (and, if needed, merges) the HDF5 files. Before that, this fork had made
+    the merge task work: upstream's merge passed a `<CheckSet>` to `setChecks`, which refuses a handler in `Merge` mode,
+    so every merge stopped; [0d85cd0](https://github.com/Tag-E/quda_laph/commit/0d85cd0) (August 2026) commented the
+    two lines out.
   - *`LAPH_GENER_PERAMBULATORS`*: [49eb768](https://github.com/Tag-E/quda_laph/commit/49eb768) (September 2026, "Add
     LAPH_GENER_PERAMBULATORS task for generalized perambulators (Claude - not yet revised)") created the task;
     [beacecc](https://github.com/Tag-E/quda_laph/commit/beacecc) (November 2026, "... (by Claude, not yet checked)")
@@ -273,22 +227,20 @@ Perambulator files of the stub /path/to/out/perambs_n1:
     (November 2026). Why: the file names did not say which source time a file holds. With the HDF5 files (December
     2026) the source time is in the file name, and the two printouts list the files of the stub, with their missing
     records (`outputFileList`), in both tasks.
-  - *HDF5 files* (December 2026): the banners, the printouts and the merge and check semantics described above; the
-    examples of the banners show the `<FileListInfo>` without the suffix range.
+  - *HDF5 files* (December 2026): the banners and the printouts described above; the examples of the banners show
+    the `<FileListInfo>` without the suffix range.
   - *Comments*: one-line comments in [f6d3960](https://github.com/Tag-E/quda_laph/commit/f6d3960) (July 2026), the
     banner paragraphs of each change above, and the include paths of the move into tier folders,
-    [a6775f1](https://github.com/Tag-E/quda_laph/commit/a6775f1). `LAPH_CHECK_PERAMBULATORS` is otherwise as upstream.
+    [a6775f1](https://github.com/Tag-E/quda_laph/commit/a6775f1).
 - **How this was checked.** With the comments removed and the include paths written the same way, the file differs
   from that of upstream's `develop` branch at commit
   [`e74c74b`](https://github.com/cosmon-collaboration/quda_laph/tree/e74c74b) only by the changes listed above (and
-  the two `#include` lines they need). On a computer without GPU, the four tasks were run whole through the real main
-  program, with QUDA replaced by stand-ins ([Tier 6](https://github.com/Tag-E/quda_laph/wiki/Tier-6-Tasks-and-main-driver#origin)):
-  every message and flag of the tables above, the file counts, reruns, a merge of two lists checked afterwards with
-  `LAPH_CHECK_PERAMBULATORS`, and upstream's merge (with the two lines restored), which stopped with each of the two
-  messages above. With the HDF5 files: the files and their attributes, the checkpoints, a job killed after some solves
-  and run again (the same file as an uninterrupted run), merges of partial files and of conflicting ones, and the check
-  logs of incomplete and foreign files. The values
+  the two `#include` lines they need), and by the two removed tasks. On a computer without GPU, the tasks (then
+  four) were run whole through the real main program, with QUDA replaced by stand-ins
+  ([Tier 6](https://github.com/Tag-E/quda_laph/wiki/Tier-6-Tasks-and-main-driver#origin)): every message and flag of
+  the tables above, the file counts and reruns. With the HDF5 files: the files and their attributes, the checkpoints,
+  and a job killed after some solves and run again (the same file as an uninterrupted run). The values
   computed by the handlers were checked by the tests of tier 5
   ([perambulator_handler](https://github.com/Tag-E/quda_laph/wiki/perambulator_handler#validation)). On the cluster,
   `LAPH_GENER_PERAMBULATORS` has been run on one configuration (the solves converge, the files are written, the values
-  are not yet checked); the merge task has not been run there since 0d85cd0.
+  are not yet checked).

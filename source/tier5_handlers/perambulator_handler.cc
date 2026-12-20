@@ -6,7 +6,6 @@
 #include "tier5_handlers/field_ops.h"
 #include <algorithm>  // std::find, std::sort, std::binary_search (GenPerambulatorHandler)
 #include <cmath>      // std::isnan (records missing in the files)
-#include <fstream>    // std::ofstream (the logs of the checks)
 
      // (the MPI sum of GenPerambulatorHandler::contractAndWrite is done by allreduceSumInPlace,
      //  gen_perambulator_kernels.cc; the header is kept for the rest of this file)
@@ -257,10 +256,9 @@ void PerambulatorHandler::clearComputationSet()
 /**
  * @brief Validates the source LapH eigenvector index range given by the
  *        @c \<SourceLaphEigvecIndexMin\> and @c \<SourceLaphEigvecIndexMax\> tags of a
- *        computation (or check) block, adjusting it into [0, nEigs-1] where possible.
+ *        computation block, adjusting it into [0, nEigs-1] where possible.
  *
- * Shared by LAPH_QUARK_PERAMBULATORS (its messages say "LAPH_PERAMBULATORS"), LAPH_CHECK_PERAMBULATORS
- * and LAPH_GENER_PERAMBULATORS.
+ * Shared by LAPH_QUARK_PERAMBULATORS (its messages say "LAPH_PERAMBULATORS") and LAPH_GENER_PERAMBULATORS.
  * The adjustments are the same ones these tasks always made, but each is now
  * reported with a warning (printed on the primary rank) instead of happening silently:
  *   - Min < 0       : Min is set to 0;
@@ -670,10 +668,10 @@ void PerambulatorHandler::writeHeader(XMLHandler& xmlout, int src_time) const
 
  // ************************************************************************************
  // *                                                                                  *
- // *   The HDF5 files.  In Compute and Merge mode, a file is held in memory while it   *
- // *   is computed or merged (PerambulatorH5File: its rows split over the MPI ranks), *
- // *   at most maxOpenFiles at a time, and written at checkpoints.  In ReadOnly and    *
- // *   Check mode the files are read directly.                                        *
+ // *   The HDF5 files.  In Compute and Write mode, a file is held in memory while it  *
+ // *   is computed or written (PerambulatorH5File: its rows split over the MPI        *
+ // *   ranks), at most maxOpenFiles at a time, and written at checkpoints.  In        *
+ // *   ReadOnly mode the files are read directly.                                     *
  // *                                                                                  *
  // ************************************************************************************
 
@@ -1527,7 +1525,7 @@ void PerambulatorHandler::make_source(LattField& ferm_src, const void* ev_src_pt
 
 //returns a vector of nev complex doubles [τ(snk_time,src_time) γ4]_{snk_spin,src_spin}^{n,src_eigvec_index}
 //for all sink eigenvector indices n = 0..nev-1, read from the file (the entries peram[snk_time, :, k, a, b])
-//with the γ4 put back; throws an error if in Compute or Merge mode, if the class is uninitialized, if any
+//with the γ4 put back; throws an error if in Compute or Write mode, if the class is uninitialized, if any
 //index is out of range, or if the file is missing or does not match
 PerambulatorHandler::DataType PerambulatorHandler::getData(
                              int snk_time, int snk_spin, int src_time, int src_spin,
@@ -1535,8 +1533,8 @@ PerambulatorHandler::DataType PerambulatorHandler::getData(
 {
  if (!isInfoSet()){
     errorLaph("Cannot getData in PerambulatorHandler unless info is set");}
- if ((mode==Compute)||(mode==Merge)){
-    errorLaph("Cannot getData in PerambulatorHandler in compute or merge mode");}
+ if ((mode==Compute)||(mode==Write)){
+    errorLaph("Cannot getData in PerambulatorHandler in compute or write mode");}
  int Textent = uPtr->getTimeExtent();
  int nEigs=getNumberOfLaplacianEigenvectors();
  if ((src_time<0)||(src_time>=Textent)||(snk_time<0)||(snk_time>=Textent)
@@ -1558,8 +1556,8 @@ Array<std::complex<double>> PerambulatorHandler::getFullData(
 {
  if (!isInfoSet()){
     errorLaph("Cannot getData in PerambulatorHandler unless info is set");}
- if ((mode==Compute)||(mode==Merge)){
-    errorLaph("Cannot getData in PerambulatorHandler in compute or merge mode");}
+ if ((mode==Compute)||(mode==Write)){
+    errorLaph("Cannot getData in PerambulatorHandler in compute or write mode");}
  int Textent = uPtr->getTimeExtent();
  int nEigs=getNumberOfLaplacianEigenvectors();
  if ((src_time<0)||(src_time>=Textent)||(snk_time<0)||(snk_time>=Textent)
@@ -1578,13 +1576,13 @@ Array<std::complex<double>> PerambulatorHandler::getFullData(
 
 
 //returns true if the record for (snk_time, snk_spin, src_time, src_spin, src_eigvec_index)
-//is on disk (none of its numbers is NaN); returns false if the class is uninitialized, in Compute or Merge
+//is on disk (none of its numbers is NaN); returns false if the class is uninitialized, in Compute or Write
 //mode, if an index is out of range, or if the file does not exist
 bool PerambulatorHandler::queryData(int snk_time, int snk_spin, int src_time, int src_spin,
                                     int src_eigvec_index) const
 {
  if (!isInfoSet()) return false;
- if ((mode==Compute)||(mode==Merge)) return false;
+ if ((mode==Compute)||(mode==Write)) return false;
  int Textent = uPtr->getTimeExtent();
  int nEigs=getNumberOfLaplacianEigenvectors();
  if ((src_time<0)||(src_time>=Textent)||(snk_time<0)||(snk_time>=Textent)
@@ -1606,7 +1604,7 @@ bool PerambulatorHandler::queryFullData(int snk_time, int snk_spin,
                                         int src_time, int src_spin, int nEigsUse) const
 {
  if (!isInfoSet()) return false;
- if ((mode==Compute)||(mode==Merge)) return false;
+ if ((mode==Compute)||(mode==Write)) return false;
  int Textent = uPtr->getTimeExtent();
  int nEigs=getNumberOfLaplacianEigenvectors();
  if ((src_time<0)||(src_time>=Textent)||(snk_time<0)||(snk_time>=Textent)
@@ -1620,221 +1618,6 @@ bool PerambulatorHandler::queryFullData(int snk_time, int snk_spin,
     if (std::isnan(z.real())||std::isnan(z.imag())) return false;}
  return true;
 }
-
-        // merge data
-
-//merges the files of `input_files` into the output files of this handler, source time by source time;
-//throws an error if called with the class uninitialized or not in merge mode
-void PerambulatorHandler::mergeData(const FileListInfo& input_files)
-{
- if (!isInfoSet()){
-    errorLaph("Cannot mergeData in PerambulatorHandler unless info is set");}
- if (mode!=Merge){
-    errorLaph("Cannot mergeData in PerambulatorHandler unless in merge mode");}
- LaphH5Layout::checkStub(input_files.getFileStub(),false,"LAPH_MERGE_PERAMBULATORS <InputFileListInfos>");
- const bool overwrite=fPtr->isModeOverwrite();
- const int Textent=uPtr->getTimeExtent();
- int nmerged=0;
- for (int t=0;t<Textent;++t){
-    const string in_name(LaphH5Layout::fileName(input_files.getFileStub(),t));
-    if (!fileExists(in_name)) continue;           // no input for this source time
-    if (in_name==getFileName(t)){
-       printLaph(make_str("merge: ",in_name," is the output file itself: skipped"));
-       continue;}
-
-       // the input file, read as the output files are (same layout and checks), then its entries are taken
-    StopWatch timer; timer.start();
-    PerambulatorH5File input(in_name,fileLayout(),[](HDF5Handler&){
-                                errorLaph("PerambulatorHandler::mergeData: an input file is never written");});
-    input.load([this,t,&in_name](HDF5Handler& h5){
-                  string problem=checkFile(h5,t);
-                  if (!problem.empty()){
-                     errorLaph(make_str("the perambulator file ",in_name," cannot be merged: ",problem));}});
-    PerambulatorH5File& output=openFile(t);
-    PerambulatorH5File::MergeCounts counts=output.mergeFrom(input,overwrite);
-    if ((counts.conflicts>0)&&(!overwrite)){
-       errorLaph(make_strf("merge: %lu entries of %s differ from those of %s already there; use <FileMode>overwrite"
-                 "</FileMode> in the output <FileListInfo> to replace them",(unsigned long)counts.conflicts,
-                 in_name,output.getFileName()));}
-    closeFile(t);                  // the merged file is written (atomically) and released
-    timer.stop();
-    printLaph(make_strf("merged %s into %s: %lu entries added, %lu identical, %lu replaced (%g seconds)",
-              in_name,getFileName(t),(unsigned long)counts.added,(unsigned long)counts.identical,
-              (unsigned long)counts.replaced,timer.getTimeInSeconds()));
-    ++nmerged;}
- if (nmerged==0){
-    printLaph(make_str("merge: no perambulator file of the stub ",input_files.getFileStub()," found"));}
-}
-
-
-        // check data
-   
-//parses `xmlin` to populate the list of perambulator computations to be validated by doChecks();
-//throws an error unless in Check mode, if the class is uninitialized, or if `xmlin` lacks a <CheckSet> tag
-void PerambulatorHandler::setChecks(const XMLHandler& xmlin)
-{
- if (!isInfoSet()){
-    errorLaph("Cannot setChecks in PerambulatorHandler unless info is set");}
- if (mode!=Check){
-    errorLaph("Cannot setChecks in PerambulatorHandler unless in check mode");}
- XMLHandler xmlrdr(xmlin);
- if (!perambComps.computations.empty()) perambComps.computations.clear();
- uint Textent = uPtr->getTimeExtent();
- uint nEigs = qSmearPtr->getNumberOfLaplacianEigenvectors();
- if (xml_tag_count(xmlrdr,"CheckSet")!=1){
-    errorLaph("Cannot setCheckSet in PerambulatorChecker since no <CheckSet> tag");}
- XMLHandler xmlrd(xmlrdr,"CheckSet");
- list<XMLHandler> xmlcs(xmlrd.find("Check"));
- for (list<XMLHandler>::iterator it=xmlcs.begin();it!=xmlcs.end();++it){
-    int source_time;
-    xmlread(*it,"SourceTime",source_time,"LAPH_CHECK_PERAMBULATORS");
-    if ((source_time<0)||(source_time>=int(Textent))){
-       errorLaph(make_strf("Invalid source time %d",source_time));}
-    set<int> srcev_indices;
-    if (xml_tag_count(*it,"SourceLaphEigvecIndices")==1){
-       vector<int> srcev_inds;
-       xmlread(*it,"SourceLaphEigvecIndices",srcev_inds,"LAPH_CHECK_PERAMBULATORS");
-       for (int k=0;k<int(srcev_inds.size());++k){
-          if ((srcev_inds[k]<0)||(srcev_inds[k]>=int(nEigs))){
-             errorLaph(make_strf("Invalid src laph eigvec index %d",srcev_inds[k]));}
-       srcev_indices.insert(srcev_inds[k]);}}
-    else if (  (xml_tag_count(*it,"SourceLaphEigvecIndexMin")==1)
-             &&(xml_tag_count(*it,"SourceLaphEigvecIndexMax")==1)){
-       int sevmin=-1, sevmax=-1;
-       xmlread(*it,"SourceLaphEigvecIndexMin",sevmin,"LAPH_CHECK_PERAMBULATORS");
-       xmlread(*it,"SourceLaphEigvecIndexMax",sevmax,"LAPH_CHECK_PERAMBULATORS");
-          // bring the range into [0, nEigs-1] with a warning for each change; error if Min >= nEigs
-       check_srcev_index_range(sevmin,sevmax,int(nEigs),"LAPH_CHECK_PERAMBULATORS");
-       for (int ev=sevmin;ev<=sevmax;++ev){
-          srcev_indices.insert(ev);}}
-    else{
-       for (int ev=0;ev<int(nEigs);++ev){
-          srcev_indices.insert(ev);}}
-    if (srcev_indices.empty()){
-       errorLaph("Empty src laph eigvec indices set");}
-    perambComps.computations.push_back(PerambComputation(source_time,srcev_indices));}
-}
-
-   
-
-//validates all perambulator computations registered via setChecks() for all source spins;
-//writes per-(computation, spin) check reports to files named `logfilestub`_i.checklog;
-//if `verbose_output`, details of failed individual record checks are included in the log files
-void PerambulatorHandler::doChecks(const std::string& logfilestub, bool verbose_output)
-{
- printLaph("Performing quark perambulator checks");
- int myrank=LayoutInfo::getMyRank();
- int numranks=LayoutInfo::getNumRanks();
- int count=0;      // number of the check (computation)
- for (list<PerambComputation>::const_iterator it=perambComps.computations.begin();
-      it!=perambComps.computations.end();++it,++count){
-       // the log files of this check: one per source spin, numbered as before (one per (check, spin))
-    for (uint src_spin=1;src_spin<=Nspin;++src_spin){
-       printLaph(make_str("Check results will be sent to ",logfilestub,"_",count*int(Nspin)+int(src_spin)-1,
-                          ".checklog"));}
-       // each check is done by one rank, which reads the file alone (all source spins in one pass)
-    if (count%numranks==myrank){
-       doACheck(*it,count*int(Nspin),logfilestub,verbose_output);}}
-#ifdef ARCH_PARALLEL
- comm_barrier();
-#endif
-}
-
-
-//checks the file of the computation `pcomp` for all source spins, on this rank alone, and writes the results
-//to the log files `logfilestub`_i.checklog, i = first_log + src_spin - 1; if `verbose_output` details of the
-//failed checks are also written
-void PerambulatorHandler::doACheck(const PerambComputation& pcomp, int first_log, const std::string& logfilestub,
-                                   bool verbose_output)
-{
-     // the source eigvec indices as ranges, e.g. "0-5 9 12-31"
- string srcevindstr;
- const set<int>& indices(pcomp.src_lapheigvec_indices);
- set<int>::const_iterator vt=indices.begin();
- int rangestart=*vt; int rangestop=*vt+1; ++vt;
- bool keep_going=true;
- while (keep_going){
-    if ((vt!=indices.end())&&(rangestop==(*vt))){   // in a started range, increase rangestop
-       rangestop++; ++vt;}
-    else{                    // end of a range
-       if (rangestop==(rangestart+1)){             // only one in range
-          srcevindstr+=make_string(rangestart);}
-       else{                                       // more than one in range
-          srcevindstr+=make_string(rangestart)+"-"+make_string(rangestop-1);}
-       if (vt!=indices.end()){
-          rangestart=*vt; rangestop=rangestart+1;
-          srcevindstr+=" "; ++vt;}
-       else{
-          keep_going=false;}}}
-
-     // one log file per source spin, each with its header
- const uint Textent = uPtr->getTimeExtent();
- const uint nEigs = qSmearPtr->getNumberOfLaplacianEigenvectors();
- const int src_time=pcomp.src_time;
- vector<std::unique_ptr<ofstream>> fout(Nspin);
- vector<bool> flag(Nspin,true);
- for (uint b=0;b<Nspin;++b){
-    XMLHandler xmlout("PerambulatorDataCheck");
-    xmlout.put_child("SourceTime",make_string(src_time));
-    xmlout.put_child("SourceSpin",make_string(b+1));
-    xmlout.put_child("SourceLaphEigvecIndices",srcevindstr);
-    fout[b].reset(new ofstream(logfilestub+"_"+make_string(first_log+int(b))+".checklog"));
-    *fout[b] << "Perambulator check: "<<endl;
-    *fout[b] << xmlout.output() <<endl;}
-
-     // the file: it must exist, be an HDF5 file, match this handler and have the shape of peram; read by this
-     // rank alone (HDF5 Local mode: no communication)
- const string name(getFileName(src_time));
- const string dset(LaphH5Layout::datasetName(LaphH5Kind::Perambulators));
- string problem;
- if (!fileExists(name,false)){
-    problem="Could not find the file "+name;}
- else{
-    try{
-       HDF5Handler h5(name,HDF5Handler::Mode::ReadOnly,HDF5Handler::Sharing::Local);
-       problem=checkFile(h5,src_time);
-       PerambulatorH5File::Layout layout(fileLayout());
-       vector<uint64_t> dims(layout.rowDims);
-       dims.insert(dims.end(),layout.colDims.begin(),layout.colDims.end());
-       if (problem.empty()&&((!h5.hasObject(dset))||(h5.getDims(dset)!=dims))){
-          problem="its dataset peram does not have the shape of this computation";}
-       if (!problem.empty()){
-          problem="The file "+name+" does not match: "+problem;}
-       else{
-             // one sink time at a time: the block peram[t] (nev x nev x Nspin x Nspin numbers), in which the
-             // record (t; k, a, b) is the nev numbers n at (n, k, a, b)
-          vector<dcmplx> slab(size_t(nEigs)*nEigs*Nspin*Nspin);
-          for (uint t=0;t<Textent;++t){
-             H5Block block;
-             block.offset={uint64_t(t),0,0,0,0};
-             block.count={1,uint64_t(nEigs),uint64_t(nEigs),uint64_t(Nspin),uint64_t(Nspin)};
-             h5.readBlock(dset,H5Number::Complex128,block,slab.data());
-             for (uint b=0;b<Nspin;++b){
-             for (uint a=0;a<Nspin;++a){
-             for (set<int>::const_iterator st=indices.begin();st!=indices.end();++st){
-                const uint k=*st;
-                bool missing=false;
-                for (uint n=0;(n<nEigs)&&(!missing);++n){
-                   const dcmplx& z=slab[((size_t(n)*nEigs+k)*Nspin+a)*Nspin+b];
-                   missing=(std::isnan(z.real())||std::isnan(z.imag()));}
-                if (missing){
-                   if (verbose_output){
-                      *fout[b] << "Record missing (NaN) for "<<RecordKey(a+1,t,k).output()<<endl;}
-                   flag[b]=false;}}}}}}}
-    catch(const std::exception& xp){
-       problem=make_str("Could not read the file ",name,": ",xp.what());}}
-
- for (uint b=0;b<Nspin;++b){
-    if (!problem.empty()){
-       if (verbose_output) *fout[b] << " "<<problem<<endl;
-       flag[b]=false;}
-    if (flag[b]){
-       *fout[b] << "     Checks OK"<<endl;}
-    else{
-       *fout[b] << "     Some checks FAILED"<<endl;}
-    fout[b]->close();}
-}
-
 
 // ***************************************************************
 
@@ -2342,7 +2125,7 @@ const InverterInfo& GenPerambulatorHandler::getInverterInfo() const
   // *
   // ********************************
 
-//creates the writer of the ordinary perambulators, a PerambulatorHandler in Merge mode for the
+//creates the writer of the ordinary perambulators, a PerambulatorHandler in Write mode for the
 //file list `peramb_flist`; throws an error unless in Compute mode, if the info is not set, or if
 //the file stub coincides with the one of the generalized perambulator files
 void GenPerambulatorHandler::setPerambulatorFileList(const FileListInfo& peramb_flist)
@@ -2366,15 +2149,15 @@ void GenPerambulatorHandler::setPerambulatorFileList(const FileListInfo& peramb_
  perambWritten.clear();
 
  try{
-       // Merge mode: the PerambulatorHandler only writes files (one HDF5 file per source
+       // Write mode: the PerambulatorHandler only writes files (one HDF5 file per source
        // time, held in memory while it is computed, read back first if it exists, with
        // its header checked: gauge config, smearings, quark action, 4 spins); it does
        // NOT load the gauge field, the eigenvectors or the clover term (that happens
        // only in its Compute mode).  Arguments: same infos as this handler; empty
-       // smeared-quark file stub (not used in Merge mode);
+       // smeared-quark file stub (not used in Write mode);
        // upper_spin_components_only=false, i.e. Nspin=4 as required here.
     perambPtr = new PerambulatorHandler(*uPtr,*gSmearPtr,*qSmearPtr,*qactionPtr,peramb_flist,
-                                        "",false,PerambulatorHandler::Merge);}
+                                        "",false,PerambulatorHandler::Write);}
  catch(const std::exception& xp){
     errorLaph(make_strf("allocation problem in GenPerambulatorHandler::setPerambulatorFileList: %s",xp.what()));}
      // two files at a time: the source leg writes into the file of t_i, the sink leg into that of t_f
@@ -3967,7 +3750,7 @@ void GenPerambulatorHandler::contractAndWrite(const GenPerambComputation& comp, 
 
     //  Ordinary perambulators computed alongside the generalized ones.
     //
-    //  The files are those of the internal PerambulatorHandler *perambPtr (Merge
+    //  The files are those of the internal PerambulatorHandler *perambPtr (Write
     //  mode): one HDF5 file per source time, held in memory while it is computed
     //  (at most two: t_i of the source leg and t_f of the sink leg), accessed through
     //  its private functions putRecord, isSourceComplete, writeFile and closeAllFiles

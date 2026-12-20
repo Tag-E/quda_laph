@@ -139,8 +139,8 @@ option, or by upstream, count as linear.
   action with `<ExponentialClover>` stops the run when a perambulator task sets up its solver (`setInverter`, after
   the task has printed its parameters and before any solve), on every rank, with
   `<ExponentialClover> needs a QUDA with the exponentiated clover term (the field clover_exponential of QudaInvertParam), but this build of quda_laph uses a QUDA without it`. The check is made there, and not
-  where the tag is read, because the same reader also reads the headers of existing files: the check and merge
-  tasks, which solve nothing, still read files of the exponentiated term in such a build.
+  where the tag is read, because the same reader also reads the headers of existing files: a handler in `ReadOnly`
+  mode, which solves nothing, still reads files of the exponentiated term in such a build.
 - QUDA must be built with `QUDA_CLOVER_DYNAMIC` and `QUDA_CLOVER_RECONSTRUCT` off, otherwise the exponentiated term
   is silently wrong: see
   [Clover term build options](https://github.com/Tag-E/distillation_workspace/wiki/Clover-term-build-options) in the
@@ -277,4 +277,4 @@ When it opens an existing perambulator file, the handler rebuilds the action fro
   against both; and the real main program, built serially with a stand-in for QUDA with and without
   `HAVE_CLOVER_EXPONENTIAL`, computed perambulators with `<ExponentialClover/>` in the first build, stopped with the
   message above, before any solve and without writing a file, in the second, ran the linear action there, and checked
-  the files of the first build there with `LAPH_CHECK_PERAMBULATORS`.
+  the files of the first build there with `LAPH_CHECK_PERAMBULATORS` (a task removed since).

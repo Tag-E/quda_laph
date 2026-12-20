@@ -122,9 +122,10 @@ Tests on the cluster, on a small lattice ($`{24^3 \times 48}`$, $`{N_\mathrm{ev}
   compute the same pair of times into the same file of generalized perambulators
   ([perambulator_handler](https://github.com/Tag-E/quda_laph/wiki/perambulator_handler#repeated-and-concurrent-runs)).
   A fix would be a lock file that the primary rank creates exclusively. For the HDF5 perambulator files, another fix
-  is to read the file on disk again just before each checkpoint and take the entries that another job has added
-  (`PerambulatorH5File::mergeFrom` without overwrite), so that concurrent writers add up instead of replacing each
-  other. Until then: chain the jobs of a new configuration (with Slurm, `--dependency=afterok:<job id>`), and give
+  is to read the file on disk again just before each checkpoint and take the entries that another job has added, so
+  that concurrent writers add up instead of replacing each other. `PerambulatorH5File::mergeFrom` did that merge in
+  memory; it was removed with the merge task, and commit [73138ba](https://github.com/Tag-E/quda_laph/commit/73138ba)
+  still has it ([Development](https://github.com/Tag-E/quda_laph/wiki/Development#removed-tasks)). Until then: chain the jobs of a new configuration (with Slurm, `--dependency=afterok:<job id>`), and give
   jobs that run at the same time their own output stubs, or different source times.
 - **Finer checkpoints of the perambulators.** A perambulator file is written after each source spin, so a job that
   stops loses up to $`{N_\mathrm{ev}}`$ solves. A checkpoint after each batch would cost a write of the whole file per
@@ -142,9 +143,11 @@ Tests on the cluster, on a small lattice ($`{24^3 \times 48}`$, $`{N_\mathrm{ev}
 
 ## Generalized perambulators
 
-- **Check and merge tasks** for the files of generalized perambulators, like `LAPH_CHECK_PERAMBULATORS` and
-  `LAPH_MERGE_PERAMBULATORS` (`PerambulatorH5File::mergeFrom` already merges files of any layout). Until then the
-  files are read with a `GenPerambulatorHandler` in `ReadOnly` mode, or by scripts
+- **Checking and merging the files** of perambulators and generalized perambulators belong to
+  [distillation_workspace](https://github.com/Tag-E/distillation_workspace), not to quda_laph, which has no such task
+  ([Development](https://github.com/Tag-E/quda_laph/wiki/Development#removed-tasks)). The workspace checks the files;
+  a merge of the files of concurrent jobs (NaN-aware, refusing entries that differ) is still to be written there. In
+  C++, the files are read with a `GenPerambulatorHandler` in `ReadOnly` mode
   ([Output files](https://github.com/Tag-E/quda_laph/wiki/Output-files#reading-the-hdf5-files)).
 - **The sink leg is solved again in every job.** Jobs that share a sink time each repeat its $`{4N_\mathrm{ev}}`$
   solves; keep the computations of one sink time in one job.

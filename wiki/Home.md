@@ -35,9 +35,10 @@ authors of quda_laph, who are credited [below](#credits).
 | change the code or these pages | [Development](https://github.com/Tag-E/quda_laph/wiki/Development) |
 | see what could be improved | [Proposed improvements](https://github.com/Tag-E/quda_laph/wiki/Proposed-improvements) |
 
-The input XML file lists the tasks to run, in order. There are six: `SMEAR_GAUGE_FIELD`, `SMEAR_QUARK_FIELD` (the
-LapH eigenvectors), `LAPH_QUARK_PERAMBULATORS`, `LAPH_GENER_PERAMBULATORS`, `LAPH_CHECK_PERAMBULATORS` and
-`LAPH_MERGE_PERAMBULATORS`.
+The input XML file lists the tasks to run, in order. There are four: `SMEAR_GAUGE_FIELD`, `SMEAR_QUARK_FIELD` (the
+LapH eigenvectors), `LAPH_QUARK_PERAMBULATORS` and `LAPH_GENER_PERAMBULATORS`. Production runs them in two jobs per
+configuration, the eigenvectors and then the perambulators
+([Tasks and input XML](https://github.com/Tag-E/quda_laph/wiki/Tasks-and-input-XML#production-two-jobs-per-configuration)).
 
 ## Source layout
 

@@ -10,14 +10,16 @@ the files the tasks write on [Output files](https://github.com/Tag-E/quda_laph/w
 | [`SMEAR_QUARK_FIELD`](#smear_quark_field) | computes the LapH eigenvectors | the smeared field (memory or file) | the eigenvectors: memory, optionally files; the eigenvalues, optionally (this fork) |
 | [`LAPH_QUARK_PERAMBULATORS`](#laph_quark_perambulators) | computes the perambulators | the eigenvectors (memory or files) | perambulator files |
 | [`LAPH_GENER_PERAMBULATORS`](#laph_gener_perambulators) | computes the generalized perambulators (this fork) | the eigenvectors (memory or files) | generalized and ordinary perambulator files |
-| [`LAPH_CHECK_PERAMBULATORS`](#laph_check_perambulators) | checks perambulator files | the files | check logs |
-| [`LAPH_MERGE_PERAMBULATORS`](#laph_merge_perambulators) | merges perambulator file lists | the files | perambulator files |
+
+Upstream's tasks `LAPH_CHECK_PERAMBULATORS` and `LAPH_MERGE_PERAMBULATORS` were removed from this fork: the HDF5 files
+are checked, and merged if needed, by [distillation_workspace](https://github.com/Tag-E/distillation_workspace)
+([Development](https://github.com/Tag-E/quda_laph/wiki/Development#removed-tasks)).
 
 The code of the tasks is described on the pages of [tier 6](https://github.com/Tag-E/quda_laph/wiki/Tier-6-Tasks-and-main-driver),
 the computations on those of [tier 5](https://github.com/Tag-E/quda_laph/wiki/Tier-5-Physics-handlers). The examples of
 this page were run, with smaller extents and file paths of a test folder, through the program built on a computer
 without GPU, with QUDA replaced by stand-ins ([Tier 6](https://github.com/Tag-E/quda_laph/wiki/Tier-6-Tasks-and-main-driver#origin)).
-The four tasks that compute are also in one file, a template of a whole job to copy and fill in:
+The four tasks are also in one file, a template to copy and fill in:
 [`examples/input_template.xml`](https://github.com/Tag-E/quda_laph/blob/HEAD/examples/input_template.xml)
 ([Running](https://github.com/Tag-E/quda_laph/wiki/Running#the-input-file)).
 
@@ -92,16 +94,27 @@ The tasks of a run share what they keep in memory: the smeared field, the eigenv
 host memory ([HostGlobal](https://github.com/Tag-E/quda_laph/wiki/host_global)) and on the GPU. Each task takes its
 inputs from memory first and from files second.
 
-### One job for one configuration
+### Production: two jobs per configuration
 
-The usual input computes everything for one gauge configuration in one run:
+Production computes each gauge configuration in two jobs. The first computes the LapH eigenvectors and eigenvalues and
+writes them to files; the second reads the eigenvector file and computes all the perambulators:
 
 ```xml
+<!-- job 1: the eigenvectors and eigenvalues -->
 <QudaLaph>
    <LatticeLayoutInfo> ... </LatticeLayoutInfo>
    <QudaInfo> ... </QudaInfo>
    <Task> <Name>SMEAR_GAUGE_FIELD</Name> ... </Task>
-   <Task> <Name>SMEAR_QUARK_FIELD</Name> ... <SmearedQuarkFileStub>S</SmearedQuarkFileStub> ... </Task>
+   <Task> <Name>SMEAR_QUARK_FIELD</Name> ...
+      <SmearedQuarkFileStub>S</SmearedQuarkFileStub>
+      <LaphEigenvaluesFileName>E</LaphEigenvaluesFileName> ...
+   </Task>
+</QudaLaph>
+
+<!-- job 2: the generalized and the ordinary perambulators -->
+<QudaLaph>
+   <LatticeLayoutInfo> ... </LatticeLayoutInfo>
+   <QudaInfo> ... </QudaInfo>
    <Task> <Name>LAPH_GENER_PERAMBULATORS</Name>
       <QuarkPerambulatorInfo> ... <SmearedQuarkFileStub>S</SmearedQuarkFileStub> ... </QuarkPerambulatorInfo>
       ...
@@ -109,10 +122,22 @@ The usual input computes everything for one gauge configuration in one run:
 </QudaLaph>
 ```
 
-The perambulator task finds the eigenvectors in memory. Giving it the same stub `S` costs nothing and makes the same
-input work again in a later job ([below](#reusing-the-eigenvectors)). Put the configuration number into `S`: the
-eigenvector file is read back without checking its configuration
-([quark_smearing_handler](https://github.com/Tag-E/quda_laph/wiki/quark_smearing_handler#notes)).
+- **Job 1 has two tasks.** `SMEAR_QUARK_FIELD` builds the Laplacian from the smeared gauge field, which it takes
+  from memory (or from the file of `<SmearedGaugeFileName>`): without `SMEAR_GAUGE_FIELD` before it, it stops with
+  `Unable to get the smeared gauge field: cannot continue`. The smeared field itself need not be written to a file.
+- **Job 2 needs no smearing task.** The perambulator tasks use the unsmeared gauge field, which they read from the
+  file of `<GaugeConfigurationInfo>`, and the eigenvectors, which they read from the file of `S`. They still need
+  `<GluonStoutSmearingInfo>` and `<QuarkLaphSmearingInfo>`, with the values of job 1: these are compared with the
+  header of the eigenvector file and written into the headers of the perambulator files.
+- **`LAPH_QUARK_PERAMBULATORS` is optional.** `LAPH_GENER_PERAMBULATORS` also writes the ordinary perambulators of
+  its source and sink times. `LAPH_QUARK_PERAMBULATORS` computes them through a separate code path, which makes it a
+  cross-check. Its files have the same format.
+- **Name the files after the configuration.** Put the configuration number into `S`: the eigenvector file is read
+  back without a check of its configuration
+  ([quark_smearing_handler](https://github.com/Tag-E/quda_laph/wiki/quark_smearing_handler#notes)).
+
+All the tasks can also run in one job, in the order above. The perambulator task then finds the eigenvectors in
+memory, and with the stub `S` the same input works again in a later job ([below](#reusing-the-eigenvectors)).
 
 ### Reusing the eigenvectors
 
@@ -129,8 +154,8 @@ Perambulator records already on file are not computed again (unless the file lis
 run is completed by running the same input again, and new source times are added by appending `<Computation>` blocks.
 A file of perambulators or generalized perambulators holds what was computed up to its last checkpoint (after each
 source spin) and is always readable ([Output files](https://github.com/Tag-E/quda_laph/wiki/Output-files#hdf5-files)).
-Jobs running at the same time must not compute the same source time, or the same pair of times, into the same file:
-give each its own stubs, and merge the ordinary perambulators afterwards with `LAPH_MERGE_PERAMBULATORS`
+Jobs running at the same time must not compute the same source time, or the same pair of times, into the same file.
+Chain such jobs, or give each its own stubs and merge the files afterwards outside quda_laph
 ([perambulator_handler](https://github.com/Tag-E/quda_laph/wiki/perambulator_handler#repeated-and-concurrent-runs)).
 
 ### One configuration per run
@@ -354,8 +379,8 @@ Output: one HDF5 file per source time, for the example `/path/to/out/perambs_n1_
 while it is computed and written after each source spin; the log prints the memory it takes, each write
 (`perambulator file NAME written in S seconds (M of N records missing)`), and the files of the stub before and after
 the computation, and ends the task with `LAPH_PERAMBULATORS: ran successfully` (sic). Solves that did not converge
-leave their records missing (NaN) without stopping the task: run the same input again, or check the files with
-`LAPH_CHECK_PERAMBULATORS`.
+leave their records missing (NaN) without stopping the task: run the same input again, which computes only the
+missing records. Each file's attribute `n_missing_records` counts them.
 
 ## LAPH_GENER_PERAMBULATORS
 
@@ -467,147 +492,10 @@ source spin of the source leg and at the end of each sink leg); both lists of fi
 computation; the task ends with `LAPH_GENER_PERAMBULATORS: ran successfully`. A sink-leg solve that does not
 converge stops the run.
 
-## LAPH_CHECK_PERAMBULATORS
-
-Reads perambulator files and checks that every record of the source times (and eigenvectors) asked for is there, of
-the right size, without NaN. It solves nothing. Code:
-[task_quark_perambulators](https://github.com/Tag-E/quda_laph/wiki/task_quark_perambulators#laph_check_perambulators).
-
-```xml
-<QudaLaph>
-   <LatticeLayoutInfo>
-      <XYZTExtents>24 24 24 48</XYZTExtents>
-   </LatticeLayoutInfo>
-   <Task>
-      <Name>LAPH_CHECK_PERAMBULATORS</Name>
-      <QuarkPerambulatorInfo>
-         <GaugeConfigurationInfo>
-            <EnsembleName>CLS_A653</EnsembleName>
-            <FileFormat>CERN</FileFormat>
-            <ConfigType>WilsonImproved</ConfigType>
-            <FileName>/path/to/cfgs/A653r000n1</FileName>
-            <ConfigNumber>1</ConfigNumber>
-            <FermionTimeBC>antiperiodic</FermionTimeBC>
-         </GaugeConfigurationInfo>
-         <GluonStoutSmearingInfo>
-            <LinkIterations>20</LinkIterations>
-            <LinkStapleWeight>0.1</LinkStapleWeight>
-         </GluonStoutSmearingInfo>
-         <QuarkLaphSmearingInfo>
-            <LaphSigmaCutoff>0.32</LaphSigmaCutoff>
-            <NumberLaphEigvecs>64</NumberLaphEigvecs>
-         </QuarkLaphSmearingInfo>
-         <QuarkActionInfo>
-            <Name>WILSON_CLOVER</Name>
-            <Flavor>ud</Flavor>
-            <Kappa>0.1365716</Kappa>
-            <clovCoeff>2.0668577</clovCoeff>
-            <TimeBC>antiperiodic</TimeBC>
-         </QuarkActionInfo>
-         <FileListInfo>
-            <FileNameStub>/path/to/out/perambs_n1</FileNameStub>
-         </FileListInfo>
-      </QuarkPerambulatorInfo>
-      <CheckSet>
-         <Check>
-            <SourceTime>0</SourceTime>
-         </Check>
-         <Check>
-            <SourceTime>12</SourceTime>
-         </Check>
-      </CheckSet>
-      <LogFileStub>/path/to/out/check_perambs_n1</LogFileStub>
-      <VerboseOutput/>
-   </Task>
-</QudaLaph>
-```
-
-| Tag | Where | If absent | Values and checks |
-| --- | --- | --- | --- |
-| `<QuarkPerambulatorInfo>` | a direct child of `<Task>` | an error | `<GaugeConfigurationInfo>`, the two smearings, `<QuarkActionInfo>` and `<FileListInfo>` as in `LAPH_QUARK_PERAMBULATORS`, describing the files to check; a file whose header does not match fails its checks. No inverter, no eigenvectors |
-| `<CheckSet>` | anywhere inside `<Task>`, exactly once | an error: `seek unique of tag CheckSet failed: none or plural` | `<Check>` blocks with `<SourceTime>` and, optionally, `<SourceLaphEigvecIndices>` or `<SourceLaphEigvecIndexMin>` and `<SourceLaphEigvecIndexMax>` (all eigenvectors by default; a subset needs no testing mode; a repeated or lone selection tag means all): [perambulator_handler](https://github.com/Tag-E/quda_laph/wiki/perambulator_handler#check-and-merge) |
-| `<LogFileStub>` | a direct child of `<Task>` | `perambs_check` | the logs are `<stub>_0.checklog`, `<stub>_1.checklog`, ..., one per check and source spin (log $`{4c + b - 1}`$ for check $`{c}`$ and source spin $`{b}`$). Given twice: ignored |
-| `<VerboseOutput/>` | a direct child of `<Task>` | off | a flag: the logs list the records that failed (missing, i.e. NaN) |
-| `<UpperSpinComponentsOnly/>` | a direct child of `<QuarkPerambulatorInfo>` | off | only for files written with two spins |
-
-Output: the logs, each with `Checks OK` or `Some checks FAILED`. The task succeeds even when checks fail: read the
-logs. Each check (source time) is done by one MPI rank, which reads its file alone and writes its four logs.
-
-## LAPH_MERGE_PERAMBULATORS
-
-Copies the perambulators of several stubs into the files of one, source time by source time, for example the ordinary
-perambulators of jobs that ran at the same time with their own stubs, or the files of testing-mode runs with
-different source eigenvectors. It solves nothing. Code:
-[task_quark_perambulators](https://github.com/Tag-E/quda_laph/wiki/task_quark_perambulators#laph_merge_perambulators).
-This task always stopped before this fork ([details](https://github.com/Tag-E/quda_laph/wiki/task_quark_perambulators#origin)).
-
-```xml
-<QudaLaph>
-   <LatticeLayoutInfo>
-      <XYZTExtents>24 24 24 48</XYZTExtents>
-   </LatticeLayoutInfo>
-   <Task>
-      <Name>LAPH_MERGE_PERAMBULATORS</Name>
-      <QuarkPerambulatorInfo>
-         <GaugeConfigurationInfo>
-            <EnsembleName>CLS_A653</EnsembleName>
-            <FileFormat>CERN</FileFormat>
-            <ConfigType>WilsonImproved</ConfigType>
-            <FileName>/path/to/cfgs/A653r000n1</FileName>
-            <ConfigNumber>1</ConfigNumber>
-            <FermionTimeBC>antiperiodic</FermionTimeBC>
-         </GaugeConfigurationInfo>
-         <GluonStoutSmearingInfo>
-            <LinkIterations>20</LinkIterations>
-            <LinkStapleWeight>0.1</LinkStapleWeight>
-         </GluonStoutSmearingInfo>
-         <QuarkLaphSmearingInfo>
-            <LaphSigmaCutoff>0.32</LaphSigmaCutoff>
-            <NumberLaphEigvecs>64</NumberLaphEigvecs>
-         </QuarkLaphSmearingInfo>
-         <QuarkActionInfo>
-            <Name>WILSON_CLOVER</Name>
-            <Flavor>ud</Flavor>
-            <Kappa>0.1365716</Kappa>
-            <clovCoeff>2.0668577</clovCoeff>
-            <TimeBC>antiperiodic</TimeBC>
-         </QuarkActionInfo>
-         <FileListInfo>
-            <FileNameStub>/path/to/out/all_perambs_n1</FileNameStub>
-         </FileListInfo>
-      </QuarkPerambulatorInfo>
-      <InputFileListInfos>
-         <FileListInfo>
-            <FileNameStub>/path/to/out/perambs_n1</FileNameStub>
-         </FileListInfo>
-         <FileListInfo>
-            <FileNameStub>/path/to/out/gen_job_perambs_n1</FileNameStub>
-         </FileListInfo>
-      </InputFileListInfos>
-   </Task>
-</QudaLaph>
-```
-
-This example merges the perambulators of the example of `LAPH_QUARK_PERAMBULATORS` (source times 0 and 12) with the
-ordinary perambulators written by that of `LAPH_GENER_PERAMBULATORS` (source times 2 and 14).
-
-| Tag | Where | If absent | Values and checks |
-| --- | --- | --- | --- |
-| `<QuarkPerambulatorInfo>` | a direct child of `<Task>` | an error | as for `LAPH_CHECK_PERAMBULATORS`; its `<FileListInfo>` is the output list |
-| `<InputFileListInfos>` | a direct child of `<Task>`, exactly once | an error, after the banner: `Must have one <InputFileListInfos> tag` | the input stubs, each in a `<FileListInfo>` that is a direct child of it (its `<FileMode>` is not used); an empty block merges nothing |
-
-For every source time whose input file exists, the entries computed there (not NaN) are copied into the output file
-of that source time, which is created if missing and read back if it exists; the headers of the inputs must match the
-parameters. An entry that is already in the output with **another value stops the run** (`N entries of FILE differ
-from those of FILE already there`), unless the output list has `<FileMode>overwrite</FileMode>`, which replaces it;
-equal entries are fine, so merging twice, or giving the same input twice, changes nothing. The log says, per file,
-`merged A into B: N entries added, M identical, R replaced`. A `<SmearedQuarkFileStub>`, which upstream's comments show,
-is not read.
-
 ## The common info blocks
 
 Each block below is read by a class, of [tier 4](https://github.com/Tag-E/quda_laph/wiki/Tier-4-Physics-metadata)
-except `<LatticeLayoutInfo>`, `<FileListInfo>` and the two sets read by the perambulator handler of tier 5, whose page lists the tags, the defaults, the checks and the error
+except `<LatticeLayoutInfo>`, `<FileListInfo>` and the set read by the perambulator handler of tier 5, whose page lists the tags, the defaults, the checks and the error
 messages in its section *Input*. Where a block must sit matters: most classes look only at the element they are given
 and its children.
 
@@ -622,10 +510,9 @@ and its children.
 | `<QuarkActionInfo>` | the perambulator tasks | anywhere inside `<QuarkPerambulatorInfo>`, once | [quark_action_info](https://github.com/Tag-E/quda_laph/wiki/quark_action_info#input) |
 | `<InverterInfo>` | `LAPH_QUARK_PERAMBULATORS`, `LAPH_GENER_PERAMBULATORS` | anywhere inside `<QuarkPerambulatorInfo>`, once | [inverter_info](https://github.com/Tag-E/quda_laph/wiki/inverter_info#input) |
 | `<FileListInfo>` | the perambulator tasks | inside `<QuarkPerambulatorInfo>`; in `LAPH_GENER_PERAMBULATORS`, one as a direct child (its own files) and one inside `<PerambulatorFileListInfo>` (the ordinary perambulators) | [filelist_info](https://github.com/Tag-E/quda_laph/wiki/filelist_info#input) |
-| `<ComputationSet>`, `<CheckSet>` | the perambulator tasks | see the tasks above | [perambulator_handler](https://github.com/Tag-E/quda_laph/wiki/perambulator_handler#input) |
+| `<ComputationSet>` | the perambulator tasks | see the tasks above | [perambulator_handler](https://github.com/Tag-E/quda_laph/wiki/perambulator_handler#input) |
 
-The perambulator tasks are `LAPH_QUARK_PERAMBULATORS`, `LAPH_GENER_PERAMBULATORS`, `LAPH_CHECK_PERAMBULATORS` and
-`LAPH_MERGE_PERAMBULATORS`. The blocks `<LaphNoiseInfo>` and `<LaphDilutionScheme>` of stochastic LapH have classes
+The perambulator tasks are `LAPH_QUARK_PERAMBULATORS` and `LAPH_GENER_PERAMBULATORS`. The blocks `<LaphNoiseInfo>` and `<LaphDilutionScheme>` of stochastic LapH have classes
 ([laph_noise_info](https://github.com/Tag-E/quda_laph/wiki/laph_noise_info),
 [dilution_scheme_info](https://github.com/Tag-E/quda_laph/wiki/dilution_scheme_info)) but no task reads them, and the
 task `LAPH_QUARK_LINE_ENDS` of upstream's sample input

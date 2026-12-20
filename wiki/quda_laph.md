@@ -1,7 +1,7 @@
 **[Tier 6: Tasks and main driver](https://github.com/Tag-E/quda_laph/wiki/Tier-6-Tasks-and-main-driver)** · files: [`source/tier6_tasks/quda_laph.cc`](https://github.com/Tag-E/quda_laph/blob/HEAD/source/tier6_tasks/quda_laph.cc)
 
-> **Origin:** upstream code by Colin Morningstar. This fork has registered the task `LAPH_GENER_PERAMBULATORS` and
-> added comments ([details](#origin)).
+> **Origin:** upstream code by Colin Morningstar. This fork has registered the task `LAPH_GENER_PERAMBULATORS`,
+> unregistered the check and merge tasks, and added comments ([details](#origin)).
 
 The main program: it reads the command line, starts MPI and QUDA, reads the input file, runs its tasks one after the
 other, and shuts everything down. It also defines the static members of
@@ -113,7 +113,7 @@ In the global namespace of `quda_laph.cc` (the file says `using namespace LaphEn
 | --- | --- |
 | `int main(int argc, char** argv)` | The program ([above](#overview)). |
 | `void parse_args(int* argc, char*** argv, std::vector<int>& npartitions, std::string& inputxmlfile)` | The command line ([above](#the-command-line)). |
-| `class Tasker` | The table of tasks: `Tasker()` registers the six names, `do_task(xml_task, echo)` runs one task ([above](#the-task-loop)). |
+| `class Tasker` | The table of tasks: `Tasker()` registers the four names, `do_task(xml_task, echo)` runs one task ([above](#the-task-loop)). |
 | `void initRand()` | `srand(time(NULL)*rank + 1073741827)`. |
 | `void output_datetime()` | Prints `Current date/time: ...` on the primary rank. |
 | `HostGlobal::theGaugeConfig`, `theSmearedGaugeConfig`, `theLaphEigvecs`, `theGaugeConfigInfoPtr`, `theGluonSmearingInfoPtr`, `theQuarkSmearingInfoPtr` | The definitions of the static members of `HostGlobal`, declared in [host_global](https://github.com/Tag-E/quda_laph/wiki/host_global). |
@@ -164,11 +164,13 @@ The log goes to standard output, from the primary rank, except the errors, which
   - The line `TaskMap["LAPH_GENER_PERAMBULATORS"]=&doLaphGenerPerambulators;`, in
     [49eb768](https://github.com/Tag-E/quda_laph/commit/49eb768) (September 2026), which makes the new task
     available.
+  - The registrations of `LAPH_CHECK_PERAMBULATORS` and `LAPH_MERGE_PERAMBULATORS` removed, with the tasks (December
+    2026, [Development](https://github.com/Tag-E/quda_laph/wiki/Development#removed-tasks)).
   - *Comments*: docstrings of `Tasker` and one-line comments in [2907128](https://github.com/Tag-E/quda_laph/commit/2907128)
     (July 2026); the include paths, in the move into tier folders, [a6775f1](https://github.com/Tag-E/quda_laph/commit/a6775f1).
 - **How this was checked.** With the comments removed and the include paths written the same way, the file differs
   from that of upstream's `develop` branch at commit
-  [`e74c74b`](https://github.com/cosmon-collaboration/quda_laph/tree/e74c74b) only by the registration line. The
+  [`e74c74b`](https://github.com/cosmon-collaboration/quda_laph/tree/e74c74b) only by the registration lines. The
   program itself, with its real `main`, was built serially on a computer without GPU, with QUDA replaced by stand-ins
   ([Tier 6](https://github.com/Tag-E/quda_laph/wiki/Tier-6-Tasks-and-main-driver#origin)), and run on input files
   that test the command line, every rule of the input file and every message above, and the exit status. MPI was not

@@ -31,8 +31,14 @@ The fork adds to upstream:
 - the tier layout and the wiki.
 
 The tasks are registered in `source/tier6_tasks/quda_laph.cc` and declared in `source/tier6_tasks/tasks.h`:
-`SMEAR_GAUGE_FIELD`, `SMEAR_QUARK_FIELD`, `LAPH_QUARK_PERAMBULATORS`, `LAPH_GENER_PERAMBULATORS`,
-`LAPH_CHECK_PERAMBULATORS` and `LAPH_MERGE_PERAMBULATORS`. The last two must stay.
+`SMEAR_GAUGE_FIELD`, `SMEAR_QUARK_FIELD`, `LAPH_QUARK_PERAMBULATORS` and `LAPH_GENER_PERAMBULATORS`.
+
+- Production runs two jobs per configuration: `SMEAR_GAUGE_FIELD` + `SMEAR_QUARK_FIELD` (eigenvectors and
+  eigenvalues to file), then `LAPH_GENER_PERAMBULATORS` (generalized and ordinary perambulators, reading the
+  eigenvector file).
+- `LAPH_QUARK_PERAMBULATORS` stays, for cross-checks of the ordinary perambulators.
+- Upstream's `LAPH_CHECK_PERAMBULATORS` and `LAPH_MERGE_PERAMBULATORS` were removed: distillation_workspace checks
+  (and, if needed, merges) the HDF5 files. Don't port them back.
 
 ## Distillation in a nutshell
 

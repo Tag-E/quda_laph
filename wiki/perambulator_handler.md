@@ -9,7 +9,7 @@ which carry a local current between two quark lines. Two classes:
 
 | Class | Computes | Used by the tasks | Modes |
 | --- | --- | --- | --- |
-| `PerambulatorHandler` (upstream) | $`{\tau(t',t) = V^\dagger(t')\, M^{-1}(t',t)\, V(t)}`$ | `LAPH_QUARK_PERAMBULATORS`, `LAPH_CHECK_PERAMBULATORS`, `LAPH_MERGE_PERAMBULATORS` | `Compute`, `Check`, `Merge`, `ReadOnly` |
+| `PerambulatorHandler` (upstream) | $`{\tau(t',t) = V^\dagger(t')\, M^{-1}(t',t)\, V(t)}`$ | `LAPH_QUARK_PERAMBULATORS`; `LAPH_GENER_PERAMBULATORS` (as the writer of its ordinary perambulators) | `Compute`, `Write`, `ReadOnly` |
 | `GenPerambulatorHandler` (this fork) | $`{J_\Gamma(t_f,t,t_i;q)}`$ for 16 matrices $`{\Gamma}`$ and the momenta $`{q}`$ of the current, and the ordinary perambulators of the same inversions | `LAPH_GENER_PERAMBULATORS` | `Compute`, `ReadOnly` |
 
 The physics, the conventions and the reasons for them are on
@@ -59,9 +59,13 @@ another $`{q^2_\mathrm{max}}`$ than the files of its stub stops: it needs a new 
 | Mode | What it does |
 | --- | --- |
 | `Compute` | Inverts the Dirac matrix with QUDA and writes the perambulators (`computePerambulators`). Loads the gauge field, the clover term and the LapH eigenvectors. |
-| `Check` | Checks files: the file matches, and every record is there, without NaN (`setChecks`, `doChecks`). |
-| `Merge` | Copies the entries of the files of other stubs into its own, source time by source time (`mergeData`). |
+| `Write` | Only writes the files, with records computed elsewhere: `GenPerambulatorHandler` owns a handler in this mode for the ordinary perambulators ([below](#the-ordinary-perambulators-computed-alongside)). Loads nothing (no gauge field, clover term or eigenvectors). |
 | `ReadOnly` | Reads records (`getData`, `getFullData`, `queryData`); no task of quda_laph uses it. |
+
+Upstream's modes `Check` and `Merge`, of the tasks `LAPH_CHECK_PERAMBULATORS` and `LAPH_MERGE_PERAMBULATORS`, were
+removed with these tasks ([Development](https://github.com/Tag-E/quda_laph/wiki/Development#removed-tasks)). The
+generalized handler wrote its ordinary perambulators through the `Merge` mode, which only wrote files: that mode is
+now called `Write`, without `mergeData`.
 
 ### Input
 
@@ -113,8 +117,7 @@ Selecting a subset is only allowed in testing mode: add <TestingMode>true</Testi
 ```
 
 With or without testing mode, a selection tag given twice, or only one of Min and Max, stops the run
-(`each of ... may appear at most once`, `... must be given together`); in `LAPH_CHECK_PERAMBULATORS` it silently
-means all eigenvectors. If both a list and a range are given, the list is used, without a message. Min $`{\ge N_\mathrm{ev}}`$ stops it
+(`each of ... may appear at most once`, `... must be given together`). If both a list and a range are given, the list is used, without a message. Min $`{\ge N_\mathrm{ev}}`$ stops it
 (`SourceLaphEigvecIndexMin = ... is not a valid index`); a negative Min becomes 0 and a Max beyond
 $`{N_\mathrm{ev}-1}`$ becomes $`{N_\mathrm{ev}-1}`$, each with a `WARNING`. Upstream accepted any subset, ignored a
 repeated tag or a lone Min or Max (and computed all eigenvectors), and for Min $`{\ge N_\mathrm{ev}}`$ inserted an
@@ -168,21 +171,6 @@ value QUDA returns in `gflops` ([Notes](#notes)).
 A solution that is not written leaves its records missing: the task still ends with "ran successfully", and running
 the same input again computes them.
 
-### Check and Merge
-
-- **Check** (`LAPH_CHECK_PERAMBULATORS`). `setChecks` reads `<CheckSet>` with `<Check>` blocks of the same form as the
-  `<Computation>` blocks (no testing mode is needed: checking reads only). `doChecks(stub, verbose)` gives each check
-  (one source time) to one rank in turn, which reads the file alone, one sink time at a time, and writes one log per
-  source spin, `<stub>_<n>.checklog` with $`{n = 4 \times}`$ (number of the check) $`{+ b - 1}`$, the numbering of the
-  binary files: `Checks OK`, or `Some checks FAILED` and, if verbose, why: the file is missing or does not match, or a
-  record is missing (`Record missing (NaN) for <RecordKey>...`). A record that contains NaN counts as missing.
-- **Merge** (`LAPH_MERGE_PERAMBULATORS`). `mergeData(files)` takes, for every source time whose file of the stub of
-  `files` exists, the entries computed there (not NaN) into the handler's own file of that source time, which is
-  created if missing; both files must match the handler. An entry already in the output with another value stops the
-  run (`N entries of FILE differ ...`), unless the output list is in overwrite mode, which replaces it; equal entries
-  are fine, so merging twice changes nothing. The log says `merged A into B: N entries added, M identical, R
-  replaced`. Merging the files of testing-mode runs with different source eigenvectors gives the complete file.
-
 ### Changes in this fork to PerambulatorHandler
 
 | Change | Commit | Why |
@@ -192,8 +180,9 @@ the same input again computes them.
 | `SourceLaphEigvecIndexMin` $`{\ge N_\mathrm{ev}}`$ stops the run; clamping prints a warning | [49dae75](https://github.com/Tag-E/quda_laph/commit/49dae75) | upstream used an index past the last eigenvector |
 | `errorLaph` instead of `errorQuda` when the basis is not Dirac–Pauli | 49dae75 | the message on every rank, and the GPU freed before the run stops |
 | `friend class GenPerambulatorHandler` | [beacecc](https://github.com/Tag-E/quda_laph/commit/beacecc) | the generalized handler writes ordinary perambulators through it |
+| the modes `Check` and `Merge` removed (`setChecks`, `doChecks`, `mergeData`), and `Merge` renamed `Write` | the removal of the check and merge tasks (December 2026) | production does not use them; distillation_workspace checks the files ([Development](https://github.com/Tag-E/quda_laph/wiki/Development#removed-tasks)) |
 | testing-mode and default-size lines in the log; an `int` cast in a print | 5a27c74 | |
-| HDF5 files (also of the generalized perambulators, one per pair $`{(t_i, t_f)}`$, `GenPerambulatorHandler`): one per source time, held in memory while computed and written at checkpoints, $`{\tau}`$ without $`{\gamma_4}`$, NaN for missing entries; check, merge and the getters on these files; `outputFileList` instead of the suffix map; `getData` returns by value | the HDF5 output (December 2026) | the layout of distillation_workspace's conversion, written directly, in few large parallel writes ([perambulator_h5_file](https://github.com/Tag-E/quda_laph/wiki/perambulator_h5_file)) |
+| HDF5 files (also of the generalized perambulators, one per pair $`{(t_i, t_f)}`$, `GenPerambulatorHandler`): one per source time, held in memory while computed and written at checkpoints, $`{\tau}`$ without $`{\gamma_4}`$, NaN for missing entries; the getters on these files; `outputFileList` instead of the suffix map; `getData` returns by value | the HDF5 output (December 2026) | the layout of distillation_workspace's conversion, written directly, in few large parallel writes ([perambulator_h5_file](https://github.com/Tag-E/quda_laph/wiki/perambulator_h5_file)) |
 
 ## GenPerambulatorHandler
 
@@ -376,10 +365,10 @@ $`{4\vert K\vert + 4N_\mathrm{ev}}`$ solves and writes $`{J_\Gamma}`$, $`{\tau(\
 runs of the two tasks would need $`{8\vert K\vert + 8N_\mathrm{ev}}`$ solves for the same three. The ordinary
 perambulators go to a second file list, `<PerambulatorFileListInfo>`, which must have another stub, in the format
 of `PerambulatorHandler` (one HDF5 file per source time): the handler writes them through an internal
-`PerambulatorHandler` in `Merge` mode (`setPerambulatorFileList`), which holds at most two files in memory, those of
+`PerambulatorHandler` in `Write` mode (`setPerambulatorFileList`), which holds at most two files in memory, those of
 $`{t_i}`$ and $`{t_f}`$ (a third one needed writes and releases the one used least recently). The files are written
 after each source spin of the source leg (the file of $`{t_i}`$) and at the end of each sink leg (the file of
-$`{t_f}`$). The list may be shared with `LAPH_QUARK_PERAMBULATORS` runs, and read by the check and merge tasks. A
+$`{t_f}`$). The list may be shared with `LAPH_QUARK_PERAMBULATORS` runs. A
 record already on file is kept (unless the list is in overwrite mode, and then it is rewritten at most once per run);
 the projection is QUDA's `laphSinkProject`, as in `computePerambulators`.
 
@@ -398,8 +387,9 @@ the projection is QUDA's `laphSinkProject`, as in `computePerambulators`.
   each source time has its own file. Two jobs that compute the *same* source time into the same file (for example two
   `LAPH_GENER_PERAMBULATORS` jobs with a common $`{t_i}`$ or $`{t_f}`$) each hold their own copy in memory, and the
   last one to write wins: the records of the other are lost (the file stays readable, and a later run computes them
-  again); the same holds for a pair $`{(t_i, t_f)}`$ of generalized perambulators. Give concurrent jobs their own stubs (for example with $`{t_i}`$ and $`{t_f}`$ in them, or
-  `{tsrc}` templates in separate folders); the perambulators can be merged afterwards with `LAPH_MERGE_PERAMBULATORS`.
+  again); the same holds for a pair $`{(t_i, t_f)}`$ of generalized perambulators. Chain such jobs, or give concurrent jobs their own stubs (for example with $`{t_i}`$ and $`{t_f}`$ in
+  them, or `{tsrc}` templates in separate folders) and merge the perambulator files afterwards outside quda_laph
+  (this fork has no merge task).
 
 ### MPI
 
@@ -472,7 +462,7 @@ random, non-local, $`{\gamma_5}`$-hermitian matrix $`{S}`$, and whose `laphSinkP
   $`{10^{-13}}`$;
 - the number of solves (one sink leg per sink time), that a second run does none, the reuse of ordinary perambulators
   of an earlier run, the single-source path, testing mode with subsets, the selection errors, the headers (also one
-  without momenta, from before they existed), the convergence rules, and the check and merge modes;
+  without momenta, from before they existed), the convergence rules, and the check and merge modes (since removed);
 - the same in the build with the GPU contraction, with CUDA and cuBLAS replaced by stand-ins.
 
 Deliberate changes to a copy of the code (the row swap of $`{P\Gamma}`$, the spin of a sink-leg column, the cache of
@@ -492,12 +482,10 @@ Both classes are in the namespace `LaphEnv`; neither can be copied.
 | `setInverter(InverterInfo)`, `getInverterInfo()` | The solver (`Compute` only); stops the run if the basis is not Dirac–Pauli. `getInverterInfo` is broken ([Notes](#notes)). |
 | `setComputationSet(xml, testing_mode=false)`, `clearComputationSet()` | The source times and eigenvectors ([Input](#input)). |
 | `computePerambulators(extra_checks, print_coeffs, report_gflops)` | The computation ([above](#the-computation)). |
-| `getData(t', a, t, b, k)`, `getFullData(t', a, t, b, n)`, `queryData(...)`, `queryFullData(...)` | Read records (`ReadOnly`, `Check`; spins 1 to 4) from the HDF5 file, on the primary rank, broadcast (collective): a vector of $`{N_\mathrm{ev}}`$ numbers, returned by value, or the $`{n \times n}`$ matrix of the first $`{n}`$ eigenvectors; the $`{\gamma_4}`$ is put back, so they return $`{\tau\gamma_4}`$ as they did with the binary files. |
-| `setChecks(xml)`, `doChecks(stub, verbose=true)` | Check mode ([above](#check-and-merge)). |
-| `mergeData(files)` | Merge mode. |
+| `getData(t', a, t, b, k)`, `getFullData(t', a, t, b, n)`, `queryData(...)`, `queryFullData(...)` | Read records (`ReadOnly`; spins 1 to 4) from the HDF5 file, on the primary rank, broadcast (collective): a vector of $`{N_\mathrm{ev}}`$ numbers, returned by value, or the $`{n \times n}`$ matrix of the first $`{n}`$ eigenvectors; the $`{\gamma_4}`$ is put back, so they return $`{\tau\gamma_4}`$ as they did with the binary files. |
 | `getFileName(t0)`, `outputFileList()` | The file of a source time; the files of the stub that exist, with their missing records (collective). |
 | getters: `getGaugeConfigurationInfo()`, ..., `getNumberOfLaplacianEigenvectors()`, `getTimeExtent()`, `getHeader(xml)` | |
-| nested: `RecordKey`, `PerambComputation(s)`, `Mode`, `DataType` | The name of a record (in the check logs), the computation list. |
+| nested: `RecordKey`, `PerambComputation(s)`, `Mode`, `DataType` | The name of a record (no longer used by the code), the computation list. |
 | private, used by `GenPerambulatorHandler`: `putRecord`, `isRecordOnFile`, `isSourceComplete`, `writeFile`, `closeAllFiles` | The files held in memory (`openFile`: at most `maxOpenFiles` at a time). |
 
 ### GenPerambulatorHandler
@@ -534,8 +522,7 @@ Both classes are in the namespace `LaphEnv`; neither can be copied.
  Q.computeGenPerambulators(extra_soln_check,print_coeffs,report_gflops);
 ```
 
-`LAPH_QUARK_PERAMBULATORS` does the same with a `PerambulatorHandler` in `Compute` mode; `LAPH_CHECK_PERAMBULATORS`
-and `LAPH_MERGE_PERAMBULATORS` use the `Check` and `Merge` modes. To read generalized perambulators in C++, build a
+`LAPH_QUARK_PERAMBULATORS` does the same with a `PerambulatorHandler` in `Compute` mode. To read generalized perambulators in C++, build a
 `GenPerambulatorHandler` in `ReadOnly` mode with the list of $`{\Gamma}`$ and the $`{q^2_\mathrm{max}}`$ of the files.
 
 ## Notes
@@ -552,9 +539,6 @@ the note says so.
   `InverterInfo` owned, and reads them while it is destroyed (`MG::~MG`, QUDA's `develop` branch). With the stand-ins
   (which read the parameters as QUDA does), AddressSanitizer reported a heap-use-after-free. It happens at the end of
   every task with `GCR_MULTIGRID`, in both classes; it may well go unnoticed, but it is undefined behaviour.
-- **A merge that met a record already in its output** (merging again, overlapping inputs) used to throw, from
-  `IOMap`, a `std::string` that nothing caught: the program terminated. With the HDF5 files, an equal entry is fine and
-  a different one stops the run with a message (or is replaced in overwrite mode).
 - **"gflops" is not a rate.** In QUDA's `develop` branch, the field `gflops` that `<ReportGflops/>` prints ("... speed
   was N gflops") holds the total GFLOP count of the call; QUDA's own tests divide it by `secs`.
 - **`PerambulatorHandler::getInverterInfo()` tests the wrong condition**: it stops the run when the inverter *is* set.
@@ -570,8 +554,6 @@ the note says so.
 - **Nothing left to compute, but the whole set-up.** When every record is on file, both tasks still load the gauge
   field, compute the clover term, read the eigenvectors and set up the multigrid solver before the check of each
   source finds nothing to do ([Proposed improvements](https://github.com/Tag-E/quda_laph/wiki/Proposed-improvements#smaller-points)).
-- **Check mode** reads each file one sink time at a time, on the rank of the check alone; a file that does not match
-  is reported in the logs. A file that HDF5 cannot read (truncated, for example) still stops the whole check.
 - **The multi-source limit** of 128 sources per call is checked by QUDA only when the first batch is solved, after the
   set-up.
 - **The inverter is not in the headers**, so files of different solver tolerances can be mixed. The device gauge field
@@ -580,8 +562,8 @@ the note says so.
   and its log prints `LAPH_PERAMBULATORS sink computations`; no task has that name.
 - **Restart granularity.** A perambulator file is written after each source spin, not after each batch as the binary
   files were: a job that stops loses at most the source spin in progress, $`{N_\mathrm{ev}}`$ solves (by default).
-- **Upstream comments.** Some messages name `QuarkHandler::RecordKey`, `PerambulatorChecker` or
-  `disconnectGluonSmearingHandler`, older names.
+- **Upstream comments.** Some messages name `QuarkHandler::RecordKey` or `disconnectGluonSmearingHandler`, older
+  names.
 
 ## Origin
 
@@ -620,8 +602,7 @@ the note says so.
     [a6775f1](https://github.com/Tag-E/quda_laph/commit/a6775f1), changed the include paths.
 - **How this was checked.** With the comments removed and the include paths written the same way, the code of
   `PerambulatorHandler` differs from upstream's `develop` branch at commit
-  [`e74c74b`](https://github.com/cosmon-collaboration/quda_laph/tree/e74c74b) only by the changes listed above (the
-  range check also applies to `LAPH_CHECK_PERAMBULATORS`), two `#include` lines for the new class and a simplified
+  [`e74c74b`](https://github.com/cosmon-collaboration/quda_laph/tree/e74c74b) only by the changes listed above, two `#include` lines for the new class and a simplified
   boolean expression; the
   rest of the files is `GenPerambulatorHandler`. The tests and the state of the validation are described
   [above](#validation). The HDF5 files were checked on the host harness with a toy QUDA: the files of both tasks equal,

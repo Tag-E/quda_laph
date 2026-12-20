@@ -55,8 +55,8 @@ namespace LaphEnv {
 // *               do nothing, and the reads return the primary rank's result           *
 // *               (broadcast).  For the metadata: attributes, small datasets.          *
 // *   Local       the calling rank alone opens the file (serial driver), without any   *
-// *               communication; the other ranks do not call.  For a file that one    *
-// *               rank works on by itself (e.g. one check of LAPH_CHECK_PERAMBULATORS).*
+// *               communication; the other ranks do not call.  For a file that one     *
+// *               rank works on by itself (no code of quda_laph uses it at present).   *
 // *                                                                                    *
 // *  In a serial build (ARCH_SERIAL) the three ways are the same.                      *
 // *                                                                                    *

@@ -185,8 +185,9 @@ Tasker::Tasker()
  TaskMap["SMEAR_QUARK_FIELD"]=&doSmearQuarkField;
  TaskMap["LAPH_QUARK_PERAMBULATORS"]=&doLaphQuarkPerambulators;
  TaskMap["LAPH_GENER_PERAMBULATORS"]=&doLaphGenerPerambulators; //new gen. peramb. task
- TaskMap["LAPH_CHECK_PERAMBULATORS"]=&doLaphCheckPerambulators;
- TaskMap["LAPH_MERGE_PERAMBULATORS"]=&doLaphMergePerambulators;
+    // upstream's LAPH_CHECK_PERAMBULATORS and LAPH_MERGE_PERAMBULATORS were removed from this fork:
+    // the output files are checked (and, if needed, merged) by distillation_workspace
+    // (wiki/Development.md#removed-tasks)
 };
 
 
