@@ -1,0 +1,12 @@
+# .gitattributes - attributes of some paths of the repository, read by git and by GitHub.
+#
+# The "Languages" bar of the repository's page on GitHub counts the code of each language. GitHub computes it with
+# its tool Linguist, from the files of the default branch, and refreshes it some time after a push. quda_laph itself
+# is the C++ code of source/, built by source/CMakeLists.txt (CMake). The checks of tests/ are not part of the
+# program: the Python checks, and the C++ tests with their own CMake project (tests/test_source_cpp/). They are left
+# out of the statistics, so that the bar describes the program.
+#
+# linguist-detectable=false only removes the files from the statistics. The files stay in GitHub's code search and
+# are shown in full in the diffs of commits and pull requests (linguist-vendored would also drop them from code
+# search, and linguist-generated would fold their diffs away).
+tests/** linguist-detectable=false
