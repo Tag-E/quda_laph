@@ -1,8 +1,8 @@
-# checks.yml - run the checks of the repository (tests/) on GitHub's runners.
+# checks.yml - run the checks of the repository (tests/) on GitHub's runners, in two jobs that run side by side.
 #
-# The checks are the Python files of tests/, which use only the standard library, so no package is installed:
+# The job "checks" runs the Python files of tests/, which use only the standard library, so no package is installed:
 #   - tests/test_layout.py: the tier layout of source/ (every file in a tier folder, no include of a higher tier,
-#     the source list of source/CMakeLists.txt);
+#     the source list of source/CMakeLists.txt) and of the C++ tests (tests/test_source_cpp/);
 #   - tests/test_wiki.py: the pages of wiki/ and the other Markdown files (links, sections, paths, sidebar,
 #     formulas, and a page for every source file);
 #   - tests/test_input_template.py: the input template examples/input_template.xml (XML that quda_laph accepts,
@@ -10,12 +10,18 @@
 #   - tests/test_cmake.py: the CMake build (source/CMakeLists.txt configured against a stand-in QUDA package). It
 #     uses the CMake, make and gcc that GitHub's ubuntu-24.04 image already has. On a development machine without
 #     CMake it is skipped; here QUDA_LAPH_REQUIRE_CMAKE=1 turns a missing CMake into a failure instead.
-# The C++ code itself is not compiled here: it needs QUDA and CUDA, and is built on the cluster.
-# It runs after every push to the default branch (gen-peramb), on every pull request, and on demand (the "Run
+#
+# The job "cpp-tests" builds and runs the C++ tests, tests/test_source_cpp/ (wiki/Development.md#the-c-unit-tests):
+# test programs that compile files of source/ (serially, against stand-ins of QUDA) and check what they do, with
+# GoogleTest, under AddressSanitizer and UndefinedBehaviorSanitizer. Its CMake project downloads GoogleTest and QUDA's
+# public headers at fixed versions (checked by SHA256); it uses the CMake, make and g++ of GitHub's image. The program
+# itself (source/CMakeLists.txt) is not built here: it needs QUDA and a GPU, and is built on the cluster.
+#
+# Both run after every push to the default branch (gen-peramb), on every pull request, and on demand (the "Run
 # workflow" button of the Actions tab).
 #
 # Security:
-#   - the token of the job may only read the repository (permissions: contents: read);
+#   - the token of the jobs may only read the repository (permissions: contents: read);
 #   - the checkout does not keep the token in .git/config (persist-credentials: false), so the tests cannot use it;
 #   - the action is pinned to a full commit SHA, with its version in the comment next to it. A tag can be moved to
 #     other code, a commit cannot. Dependabot (.github/dependabot.yml) proposes the updates.
@@ -49,3 +55,23 @@ jobs:
         env:
           QUDA_LAPH_REQUIRE_CMAKE: "1"
         run: python3 -m unittest discover -s tests -v
+
+  cpp-tests:
+    runs-on: ubuntu-24.04 # its CMake (3.24 or later needed), make and g++ (C++20) build the tests
+    timeout-minutes: 15
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # The configure step also downloads GoogleTest and QUDA's headers (pinned by SHA256 in the CMakeLists.txt).
+      - name: Configure the C++ tests
+        run: cmake -S tests/test_source_cpp -B build/tests
+
+      - name: Build the C++ tests
+        run: cmake --build build/tests --parallel "$(nproc)"
+
+      # --output-on-failure prints the output of a failed test (GoogleTest's message, a sanitizer's report).
+      - name: Run the C++ tests
+        run: ctest --test-dir build/tests --output-on-failure

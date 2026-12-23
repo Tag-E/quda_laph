@@ -24,7 +24,10 @@ The tests below check:
   - that every include of a local header names its folder and an existing file (a bare "array.h" would be found in
     QUDA's include folder, see above);
   - that no include points to a higher tier, except the known exceptions listed in ALLOWED_UPWARD_INCLUDES;
-  - that the .cc files under source/ and those listed in source/CMakeLists.txt are the same.
+  - that the .cc files under source/ and those listed in source/CMakeLists.txt are the same;
+  - that the C++ tests in tests/test_source_cpp/ mirror the tiers: their folders are named like the tier folders of
+    source/, and the tests of source/<tier>/<module>.{h,cc} are in tests/test_source_cpp/<tier>/test_<module>.cc.
+    Its CMakeLists.txt builds every file tier*/test_*.cc it finds, so a misnamed test file would silently never run.
 
 Only the Python standard library is used (Python 3.9 or later). Run from the repository root:
 
@@ -39,6 +42,12 @@ from pathlib import Path
 # The repository root is the parent of tests/, whatever the current directory is.
 REPO = Path(__file__).resolve().parent.parent
 SOURCE = REPO / "source"
+# The C++ tests: their CMake project, the stand-ins of QUDA in support/, and one folder per tested tier.
+CPP_TESTS = REPO / "tests" / "test_source_cpp"
+# What tests/test_source_cpp/ holds besides the tier folders.
+CPP_TESTS_OTHER_ENTRIES = {"CMakeLists.txt", "support"}
+# A test file: "test_", the name of the tested module (a .h/.cc pair of source/), ".cc"; group 1 is the module.
+CPP_TEST_FILE_RE = re.compile(r"^test_([a-z0-9_]+)\.cc$")
 
 # A tier folder: "tier", its number 1-6, an underscore and a lower-case name, e.g. tier3_io.
 TIER_FOLDER_RE = re.compile(r"^tier([1-6])_[a-z]+$")
@@ -187,6 +196,45 @@ class LayoutTest(unittest.TestCase):
         self.assertEqual(len(listed), len(set(listed)), "a file is listed twice in target_sources")
         on_disk = [path for path in _source_files() if path.endswith(".cc")]
         self.assertEqual(sorted(listed), on_disk, "target_sources and the .cc files under source/ differ")
+
+
+class CppTestLayoutTest(unittest.TestCase):
+    """The folders and file names of the C++ tests, tests/test_source_cpp/, which mirror the tiers of source/."""
+
+    def test_folders_are_tier_folders(self):
+        """tests/test_source_cpp/ holds CMakeLists.txt, support/ and folders named exactly like tier folders of source/.
+
+        A test folder tier1_infrastructure/ holds the tests of source/tier1_infrastructure/. A folder is created with
+        the first test of its tier, so not every tier needs one.
+        """
+        allowed = CPP_TESTS_OTHER_ENTRIES | set(_tier_folders().values())
+        unexpected = sorted(entry.name for entry in CPP_TESTS.iterdir() if entry.name not in allowed)
+        self.assertEqual(
+            unexpected, [], "tests/test_source_cpp/ may only hold CMakeLists.txt, support/ and tier folders"
+        )
+        for name in CPP_TESTS_OTHER_ENTRIES:
+            with self.subTest(entry=name):
+                self.assertTrue((CPP_TESTS / name).exists(), f"tests/test_source_cpp/{name} is missing")
+
+    def test_test_files_name_a_module_of_their_tier(self):
+        """Every file of a test tier folder is test_<module>.cc, for a module <module>.h/.cc of that tier of source/.
+
+        The CMakeLists.txt of the tests builds every file tier*/test_*.cc: a file named otherwise would never run, and
+        a test of a module in the wrong folder would hide where its tests are.
+        """
+        for folder in sorted(CPP_TESTS.iterdir()):
+            if folder.name not in _tier_folders().values():
+                continue  # CMakeLists.txt, support/, or a misnamed folder (test_folders_are_tier_folders)
+            # The modules of this tier: the names of its .h and .cc files without the suffix (e.g. xml_handler).
+            modules = {path.stem for path in (SOURCE / folder.name).iterdir()}
+            for path in sorted(folder.iterdir()):
+                with self.subTest(file=f"{folder.name}/{path.name}"):
+                    self.assertTrue(path.is_file(), "a test folder holds test files only, no subfolders")
+                    match = CPP_TEST_FILE_RE.match(path.name)
+                    self.assertIsNotNone(match, "a test file is named test_<module>.cc")
+                    self.assertIn(
+                        match.group(1), modules, f"source/{folder.name}/ has no module {match.group(1)} (.h or .cc)"
+                    )
 
 
 if __name__ == "__main__":

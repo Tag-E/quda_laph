@@ -8,6 +8,14 @@
 #
 #     .venv/bin/python -m unittest discover -s tests -v
 #
+# The same venv's cmake and ctest build and run the C++ tests (tests/test_source_cpp/, wiki page Development):
+#
+#     .venv/bin/cmake -S tests/test_source_cpp -B build/tests
+#     .venv/bin/cmake --build build/tests --parallel "$(nproc)"
+#     .venv/bin/ctest --test-dir build/tests --output-on-failure
+#
+# Their test library, GoogleTest, is not listed here: their CMake project downloads it, at a pinned release.
+#
 # Nothing else reads this file: quda_laph itself is built with the CMake of the machine it is built on (wiki page
 # Building), and the workflow .github/workflows/checks.yml uses the CMake that GitHub's runner already has.
 #
@@ -15,8 +23,8 @@
 # result. pip enforces the pin: a venv with another version gets the pinned one at the next install. Bump the pin
 # deliberately, and run the checks after the bump.
 
-# CMake, for tests/test_cmake.py: it configures source/CMakeLists.txt against a stand-in QUDA package, without
-# building anything. The "cmake" package of PyPI ships the cmake executable itself, prebuilt, as a wheel, so no
-# system package is needed. A development machine without QUDA and CUDA usually has no CMake either; with this one,
-# the build system can still be checked there.
+# CMake, for tests/test_cmake.py (it configures source/CMakeLists.txt against a stand-in QUDA package, without
+# building anything) and for the C++ tests. The "cmake" package of PyPI ships the cmake executable itself (and ctest),
+# prebuilt, as a wheel, so no system package is needed. A development machine without QUDA and CUDA usually has no
+# CMake either; with this one, the build system can still be checked there.
 cmake==4.5.1

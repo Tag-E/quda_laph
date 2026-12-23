@@ -49,11 +49,11 @@ the same rules, are in the [`CLAUDE.md`](https://github.com/Tag-E/quda_laph/blob
 ### The checks of the repository
 
 The folder [`tests/`](https://github.com/Tag-E/quda_laph/tree/HEAD/tests) holds four Python files that need only the
-standard library:
+standard library, and the [C++ unit tests](#the-c-unit-tests) of the code:
 
 | File | Checks |
 | --- | --- |
-| `tests/test_layout.py` | `source/` holds only the tier folders; every file sits in one, with a unique name; every local include names its folder and an existing file; no include points to a higher tier; `source/CMakeLists.txt` lists every `.cc` file |
+| `tests/test_layout.py` | `source/` holds only the tier folders; every file sits in one, with a unique name; every local include names its folder and an existing file; no include points to a higher tier; `source/CMakeLists.txt` lists every `.cc` file; the folders and file names of the C++ tests mirror the tiers |
 | `tests/test_wiki.py` | every page is in the sidebar and has no title line; every module has its page and the page of its tier lists it; links to pages, sections and files resolve, with full addresses; paths named in the text exist; references to wiki pages in the code exist; formulas are written so that GitHub renders them |
 | `tests/test_input_template.py` | the template of the input file, [`examples/input_template.xml`](https://github.com/Tag-E/quda_laph/blob/HEAD/examples/input_template.xml), is XML that quda_laph accepts; its tasks are registered, every tag it names (also in its comments) is named by a string of the sources, and every path in it is a placeholder `/path/to/...` |
 | `tests/test_cmake.py` | the configure step of `source/CMakeLists.txt`, run against stand-ins for QUDA's CMake package and for HDF5's compiler wrapper: the compile flags and the link command, the defaults, the automatic choices and the error messages of [Building](https://github.com/Tag-E/quda_laph/wiki/Building#the-cmake-options); and the lines of the file that distillation_workspace reads ([below](#changes-that-concern-distillation_workspace)) |
@@ -72,9 +72,88 @@ workflow [`.github/workflows/checks.yml`](https://github.com/Tag-E/quda_laph/blo
 runs every check on GitHub after every push to the default branch and on every pull request, with the CMake of
 GitHub's runner; there a missing CMake is a failure, not a skip (`QUDA_LAPH_REQUIRE_CMAKE=1`).
 
+### The C++ unit tests
+
+The folder [`tests/test_source_cpp/`](https://github.com/Tag-E/quda_laph/tree/HEAD/tests/test_source_cpp) holds test
+programs that compile files of `source/` and check what they do. The job `cpp-tests` of the workflow
+[`.github/workflows/checks.yml`](https://github.com/Tag-E/quda_laph/blob/HEAD/.github/workflows/checks.yml) builds and
+runs them after every push to the default branch and on every pull request.
+
+**How they are built.** The files of `source/` are compiled unchanged, as a serial build (`ARCH_SERIAL`) in C++20,
+like the program; only QUDA is replaced, at its boundary. The test project,
+[`tests/test_source_cpp/CMakeLists.txt`](https://github.com/Tag-E/quda_laph/blob/HEAD/tests/test_source_cpp/CMakeLists.txt),
+is separate from the program's `source/CMakeLists.txt`, which it leaves untouched.
+
+- QUDA's public C header `quda.h` is the real one, with `enum_quda.h` and `quda_constants.h`: the configure step
+  downloads them from QUDA's repository at a fixed commit of its `develop` branch (`QUDA_HEADERS_COMMIT`), checked by
+  their SHA256 checksums. That QUDA has no exponentiated clover term, so the tests build quda_laph as for upstream
+  QUDA, without `HAVE_CLOVER_EXPONENTIAL` ([Building](https://github.com/Tag-E/quda_laph/wiki/Building#which-quda)).
+- The rest of QUDA that the files include or call is replaced by stand-ins in `tests/test_source_cpp/support/`: the
+  headers `util_quda.h`, `timer.h` (QUDA's host timer, behind `StopWatch`) and the `quda_define.h` that QUDA's build
+  would write, in `support/quda_include/`; and the QUDA functions, in `support/quda_stand_in.cc`, which do no work but
+  count their calls.
+- QUDA's `errorQuda()` ends the program; its stand-in throws `quda_laph_test::Abort` instead (declared in
+  `support/test_support.h`), so that a test can check that the code stops where it must: `errorLaph()` ends in
+  `laph_abort()`, which calls `errorQuda()`. `Abort` does not derive from `std::exception`, so the code's own
+  `catch (const std::exception&)` blocks let it pass, as they would the end of the program.
+- The tests are written with [GoogleTest](https://github.com/google/googletest), a C++ test library (BSD-3-Clause),
+  which the configure step downloads at a fixed release, checked by its SHA256 checksum. It is used by the tests
+  only: the program is never linked with it. QUDA's own tests use it too.
+- Everything is compiled with AddressSanitizer and UndefinedBehaviorSanitizer, and with the bounds checks of GCC's
+  standard library (`_GLIBCXX_ASSERTIONS`): an access out of bounds, a use after free, a leak or an integer overflow
+  fails the test, even when the values it checks come out right. The option `QUDA_LAPH_TEST_SANITIZERS=OFF` turns
+  this off.
+
+**Layout.** The tests of `source/<tier>/<module>.{h,cc}` are in `tests/test_source_cpp/<tier>/test_<module>.cc`, in a
+folder named like the tier folder of `source/`; a tier's folder is created with its first test.
+`tests/test_layout.py` checks the names. Every file `tier*/test_*.cc` is a test program of its own; CTest, CMake's
+test runner, runs each of its tests (`TEST(Group, Name) { ... }`) in a process of its own, so the singletons of
+quda_laph (`LayoutInfo`, `QudaInfo`, ...) start fresh in every test.
+
+| File or folder | Content |
+| --- | --- |
+| `tests/test_source_cpp/CMakeLists.txt` | the test project: the downloads, the stand-ins, the files of `source/` under test, one program per test file |
+| `tests/test_source_cpp/support/` | the stand-ins of QUDA, and `test_support.h`: `Abort`, the counts of the QUDA calls, `StdoutCapture` (collects what `printLaph` and `errorLaph` write) |
+| `tests/test_source_cpp/tier1_infrastructure/` | the tests of `laph_stdio` and `xml_handler` |
+| `tests/test_source_cpp/tier2_containers/` | the tests of `momenta` |
+
+**What is built so far.** The files of `source/` compiled for the tests are listed in `QUDA_LAPH_SOURCES_UNDER_TEST`
+of the CMakeLists.txt: all of tiers 1 and 2, `tier3_io/filelist_info.cc`, and `tier4_info/quda_info.cc` (which
+`laph_abort()` calls). The others wait for what they need: the HDF5 library (the HDF5 files of tier 3), stand-ins of
+more QUDA functions (the Info classes of tier 4), CBLAS, a toy QUDA solver and CUDA (tier 5), all of these (tier 6).
+Code that needs a GPU cannot run on GitHub's runners; MPI (a parallel build) is not tested yet.
+
+**Running them.** From the root of the repository, with the CMake and CTest of the development venv (`.venv/`, set
+up from `requirements-dev.txt`), a C++20 compiler and `make`:
+
+```sh
+.venv/bin/cmake -S tests/test_source_cpp -B build/tests                # configure (downloads, the first time)
+.venv/bin/cmake --build build/tests --parallel "$(nproc)"             # build
+.venv/bin/ctest --test-dir build/tests --output-on-failure            # run; -R <pattern> runs a selection
+```
+
+The first configure run needs a network connection; the downloads are kept in `build/tests`, which git ignores. A
+failed check prints its file and line and both values; a sanitizer prints the kind of error and the call stack.
+
+**Adding a test.** Write the tests of a module into `tests/test_source_cpp/<tier>/test_<module>.cc`, which includes
+`<gtest/gtest.h>` and the headers of `source/` as the program does (`#include "tier1_infrastructure/xml_handler.h"`):
+
+```cpp
+TEST(Momentum, EqualityComparesAllComponents)
+{
+  EXPECT_EQ(LaphEnv::Momentum(1, 2, 3), LaphEnv::Momentum(1, 2, 3));   // EXPECT_EQ(a, b): a == b
+  EXPECT_THROW(LaphEnv::errorLaph("bad input"), quda_laph_test::Abort); // the code stops the program
+}
+```
+
+The build finds a new file by itself. If the module's `.cc` file is not yet in `QUDA_LAPH_SOURCES_UNDER_TEST`, add it
+there; a link error "undefined reference to ..." then names a QUDA function that needs a stand-in in
+`support/quda_stand_in.cc`, and a compile error a QUDA header or declaration that `support/quda_include/` lacks.
+
 ### The C++ code
 
-quda_laph needs QUDA and a GPU, so it is not compiled by the checks of the repository. It is built and run on the
+quda_laph needs QUDA and a GPU, so the program itself is not compiled by the checks of the repository (the
+[C++ unit tests](#the-c-unit-tests) compile only files of it, against stand-ins of QUDA). It is built and run on the
 cluster with [distillation_workspace](https://github.com/Tag-E/distillation_workspace) (`build-quda-laph.sh` with
 `GENPERAMB_CONTRACT=HOST` or `CUBLAS`), or by hand with CMake
 ([Building](https://github.com/Tag-E/quda_laph/wiki/Building)). A change of the code is finished only when it has
@@ -94,8 +173,9 @@ before and after the change, rather than expecting none.
 
 Small pieces of the code without QUDA (the XML parser, the layout, the lattice fields, the file layer) can be linked
 into test programs on any computer. The behaviour described on these pages was checked that way, with the sources of
-all tiers built serially and QUDA, CUDA and cuBLAS replaced by stand-ins written from their source or documentation;
-those test programs are not part of the repository.
+all tiers built serially and QUDA, CUDA and cuBLAS replaced by stand-ins written from their source or documentation.
+Those first test programs are not part of the repository; the [C++ unit tests](#the-c-unit-tests) follow the same
+approach, and are to take over their checks tier by tier.
 
 ### Changes that must not change the code
 

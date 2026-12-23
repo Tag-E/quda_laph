@@ -133,7 +133,8 @@ were kept at the root until December 2026 are listed in `wiki/Development.md` ("
   [distillation_workspace](https://github.com/Tag-E/distillation_workspace) (`build-quda-laph.sh --repo-path
   <checkout>`, with `GENPERAMB_CONTRACT=HOST` or `CUBLAS`), or by hand with CMake (`wiki/Building.md`). Only the
   user can run it: ask them for builds and test runs, and say which ones a change needs.
-- The repository checks need only the Python standard library, and run in CI (`.github/workflows/checks.yml`).
+- The repository checks run in CI (`.github/workflows/checks.yml`), in two jobs: the Python checks of `tests/`
+  (standard library only) and the C++ unit tests of `tests/test_source_cpp/`.
   - `tests/test_cmake.py` also needs CMake: it configures `source/CMakeLists.txt` against a stand-in QUDA package
     and a stand-in HDF5 compiler wrapper (no compilation). Locally CMake comes from the venv `.venv/` (gitignored), set up once with
     `python3 -m venv .venv && .venv/bin/pip install -r requirements-dev.txt`.
@@ -143,6 +144,17 @@ were kept at the root until December 2026 are listed in `wiki/Development.md` ("
     `wiki/Building.md` updated.
   - `tests/test_input_template.py` checks the input template `examples/input_template.xml`: quda_laph's XML rules,
     registered tasks, tags named by the sources (also those commented out), and only `/path/to/` placeholder paths.
+- The C++ unit tests (`tests/test_source_cpp/`; `wiki/Development.md`, "The C++ unit tests") compile files of
+  `source/` unchanged, serially (`ARCH_SERIAL`), against stand-ins of QUDA, with GoogleTest, under ASan and UBSan.
+  - Run them with `.venv/bin/cmake -S tests/test_source_cpp -B build/tests`, `.venv/bin/cmake --build build/tests
+    --parallel "$(nproc)"` and `.venv/bin/ctest --test-dir build/tests --output-on-failure` (the first configure
+    downloads GoogleTest and QUDA's `quda.h`, pinned by SHA256).
+  - The tests of `source/<tier>/<module>.{h,cc}` go in `tests/test_source_cpp/<tier>/test_<module>.cc`
+    (`tests/test_layout.py` checks the names). A `.cc` file of `source/` is compiled for the tests only once it is in
+    `QUDA_LAPH_SOURCES_UNDER_TEST` of their CMakeLists.txt; the QUDA it needs goes into `tests/test_source_cpp/support/`
+    as a stand-in. `errorQuda`'s stand-in throws `quda_laph_test::Abort`, so `errorLaph` can be tested.
+  - Add tests for new or changed host code where it can run without a GPU, and check that they fail when the code is
+    broken (inject the bug into a scratch copy of `source/`).
 - Type-check a changed file without QUDA's build:
   `g++ -std=c++20 -fsyntax-only -DARCH_SERIAL -DUSE_OPENBLAS -DHAVE_CLOVER_EXPONENTIAL -I<stub-headers> -Isource -I<quda>/include source/<tier>/<file>.cc`.
   - The stub headers are local stand-ins: mpi.h, cuda.h, and a quda.h with the fields of the QUDA branch used on

@@ -14,3 +14,7 @@ __pycache__/
 
 # The development venv, set up from requirements-dev.txt (CMake for tests/test_cmake.py)
 .venv/
+
+# CMake build folders at the root: build/tests/ for the C++ tests (tests/test_source_cpp/), build/ for the program
+# (wiki/Building.md). Only at the root, like the notes above.
+/build/
