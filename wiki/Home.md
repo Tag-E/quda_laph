@@ -15,8 +15,8 @@ is upstream's `develop` plus:
 - the exponential clover term;
 - docstrings and comments throughout the sources.
 
-The [README](https://github.com/Tag-E/quda_laph#quda_laph) lists the differences. The fork is not endorsed by the
-authors of quda_laph, who are credited [below](#credits).
+The [README](https://github.com/Tag-E/quda_laph#what-this-fork-adds) lists the differences. The fork is not
+endorsed by the authors of quda_laph, who are credited [below](#credits).
 
 > **These pages are written with the help of AI tools**, and their validation is ongoing. Where a page and the code
 > disagree, the code is right; please tell the maintainer of the fork, [Tag-E](https://github.com/Tag-E). How the
@@ -95,9 +95,9 @@ The conventions of the pages, checked by `tests/test_wiki.py`:
 
 ### How these pages are written
 
-The pages are drafted with the help of AI tools, as are parts of the fork's code and comments (the README and the
-commit messages say which). A page is written only after its source files have been read in full, together with
-the places where the rest of the code uses them. Its statements are checked against the sources; where a page says
+The pages are drafted with the help of AI tools, as are the fork's additions to the code and its comments. A page is
+written only after its source files have been read in full, together with the places where the rest of the code
+uses them. Its statements are checked against the sources; where a page says
 so, a behaviour was also checked with a small test program built from the source files on a computer without GPU.
 Mistakes remain possible: the code is the reference.
 
