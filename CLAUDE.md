@@ -85,9 +85,9 @@ tiers, never of a higher one.**
   `.cc` file with its folder: add new files there. Don't re-sort the list: its order is the link order, which
   fixes the initialisation order of the global objects.
   - The file sets the standard with exactly `set(CMAKE_CXX_STANDARD 20)` (QUDA's headers need C++20).
-    distillation_workspace's build script greps for that line (it would raise a 17 to 20) and for the word
-    `GENPERAMB_CONTRACT`: changing either is a build change (rule 7). Never write the C++17 form of the line, even
-    in a comment: the script's sed would act on it. `tests/test_cmake.py` checks both.
+    distillation_workspace's build script greps for that line and for the word `GENPERAMB_CONTRACT`, and stops if
+    either is missing (it patches nothing): changing either is a build change (rule 7). Write the line only once, as
+    code, never in a comment: a copy would satisfy the grep. `tests/test_cmake.py` checks both.
   - Only `QUDA_DIR` is required: `ARCH`, the GPU toolkit, the CBLAS library and HDF5 (parallel for `ARCH=PARALLEL`,
     found through its wrapper `h5pcc`/`h5cc` on the `PATH` or `HDF5_ROOT`) default to what QUDA's package and the
     search find. The meaning of every option must stay as it is (the workspace passes them all).
@@ -209,9 +209,14 @@ were kept at the root until December 2026 are listed in `wiki/Development.md` ("
      file at the root are ignored by `.gitignore`.
 7. **Changes that cross into distillation_workspace.** Some changes break the workspace's scripts: anything that
    changes how quda_laph is built, its input XML or its output. That means:
-   - the build: CMake options, the location or the patched lines of `source/CMakeLists.txt`, the C++ standard;
+   - the build: CMake options, the location of `source/CMakeLists.txt` and the lines the workspace greps for in it,
+     the C++ standard, and the attribute name `default_ins_times` (the workspace's sign of a new enough quda_laph,
+     searched for in `source/` and in the program: never write it in a comment under `source/`);
    - the input XML: task names, tags, defaults, range checks;
-   - the output: file IDs, headers, file and record keys, record layout.
+   - the output: file IDs, headers, file and record keys, dataset and attribute names, record layout, and how a file
+     is written (temporary name and rename; `written_at`, `slurm_job_id` and `complete` set at every write; datasets
+     of full size), on which the workspace's merge relies (`wiki/Development.md`, "Changes that concern
+     distillation_workspace").
 
    For such a change, look for a checkout of distillation_workspace next to this one (a sibling folder named
    `distillation_workspace*`). Leave there an untracked note `NOTE_quda_laph_<topic>.txt` at its root (its

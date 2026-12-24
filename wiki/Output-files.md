@@ -143,13 +143,18 @@ $`{q^2_\mathrm{max} = 4}`$, ten insertion times and $`{N_\mathrm{ev} = 256}`$, s
 | `lattice_extents`, `nt`, `nev` | $`{[L_x, L_y, L_z, L_t]}`$, $`{L_t}`$, $`{N_\mathrm{ev}}`$ |
 | `axes` | the axes of the main dataset, e.g. `t, n, z, y, x, color` |
 | `header_xml` | the XML header: what the file holds; quda_laph compares it when it reads the file |
-| `job_name`, `slurm_job_id` | the SLURM job that wrote the file (`SLURM_JOB_NAME`, `SLURM_JOB_ID`; empty outside SLURM) |
+| `job_name`, `slurm_job_id` | the SLURM job that wrote this version of the file (`SLURM_JOB_NAME`, `SLURM_JOB_ID`; empty outside SLURM) |
 | `n_expected_records`, `n_missing_records`, `complete` | the bookkeeping of missing data; complete files have none |
-| `written_at` | when the file was completed, local time `YYYY-MM-DDTHH:MM:SS` |
+| `written_at` | when this version of the file was written (for perambulators and generalized perambulators, its last checkpoint), local time `YYYY-MM-DDTHH:MM:SS`, to the second |
 
 These are the attributes of distillation_workspace's converted files, except `layout_version` and `written_at`, which
 take the place of the converter's `converter_version` (same numbers) and `converted_at`; the converter's bookkeeping
 of its sources (`source_stub`, `source_files`, `source_signature`, `spot_checked_records`) has no meaning here.
+
+Every write of a file sets all of them again, `written_at`, `slurm_job_id` and `complete` included. Together,
+`written_at` and `slurm_job_id` identify one write of a file: distillation_workspace compares them with what it
+recorded, to tell that a file was written again since then
+([Merging production data](https://github.com/Tag-E/distillation_workspace/wiki/Merging-production-data)).
 
 ### Reading the HDF5 files
 

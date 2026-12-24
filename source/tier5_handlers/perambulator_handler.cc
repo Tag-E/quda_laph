@@ -2797,7 +2797,11 @@ void GenPerambulatorHandler::writeFileAttributes(HDF5Handler& h5, int src_time, 
  h5.setIntAttribute("/","max_momentum_squared",momsqMax);
  h5.setStringAttribute("/","momentum_phase_convention",LaphH5Layout::momentumPhaseConventionText());
      // whether the insertion times and the Dirac matrices are the defaults (all times between the source and
-     // the sink time, both included; the 16 matrices), as the converter says it
+     // the sink time, both included; the 16 matrices), as the converter says it.  The name of the first attribute
+     // is also distillation_workspace's sign of a new enough quda_laph: its build script searches source/ for it,
+     // and its job generator searches the program.  Renaming it makes the workspace refuse every build, and a copy
+     // of the name in a comment would satisfy the search: write it nowhere else under source/
+     // (wiki/Development.md#changes-that-concern-distillation_workspace).
  h5.setBoolAttribute("/","default_ins_times",ins_times==defaultInsertionTimes(src_time,snk_time));
  h5.setBoolAttribute("/","default_gammas",gammaNames==defaultInsertionGammas());
      // the small datasets that the axes of genperamb refer to

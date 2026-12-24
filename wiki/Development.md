@@ -253,11 +253,27 @@ The scripts of [distillation_workspace](https://github.com/Tag-E/distillation_wo
 input files and read its output. A change of any of these breaks them:
 
 - the build: the CMake options and their meanings, the location of `source/CMakeLists.txt`, and the two things its
-  build script looks for in that file: the line `set(CMAKE_CXX_STANDARD 20)` (it would raise a 17 to 20, and stops
-  for any other standard) and the word `GENPERAMB_CONTRACT` (it passes that option only if the word is there).
-  `tests/test_cmake.py` checks both, and the messages of the configure step that its wiki quotes;
+  build script looks for in that file: the line `set(CMAKE_CXX_STANDARD 20)` and the word `GENPERAMB_CONTRACT`. It
+  stops the build if either is missing, and changes nothing in the file. The line is written only once, as code: a
+  copy in a comment would satisfy the search even if the setting changed. `tests/test_cmake.py` checks both, and the
+  messages of the configure step that its wiki quotes. Before it runs CMake, the script also searches `source/` for
+  the name of the attribute `default_ins_times` of the generalized perambulators
+  ([Output files](https://github.com/Tag-E/quda_laph/wiki/Output-files#generalized-perambulators)), its sign of a new
+  enough quda_laph, and the job generator searches the installed program for it. Renaming that attribute makes the
+  workspace refuse every build. For the same reason as the line of the standard, the name occurs nowhere else under
+  `source/`, not even in a comment;
 - the input: task names, tags, defaults, checks;
-- the output: file IDs, headers, file and record keys, the layout of the records.
+- the output: file IDs, headers, file and record keys, the names of the datasets and attributes, the layout of the
+  records, and three properties of the writers, on which the workspace's merge and cleanup of production data rely
+  ([Merging production data](https://github.com/Tag-E/distillation_workspace/wiki/Merging-production-data)):
+  - every write replaces the whole file: it is written under a temporary name `.<name>.tmp-<tag>` and then renamed
+    ([Output files](https://github.com/Tag-E/quda_laph/wiki/Output-files#hdf5-files)), so that a reader that has the
+    file open keeps reading one version of it;
+  - every write sets the attributes `written_at`, `slurm_job_id` and `complete` (with `n_missing_records`) again: the
+    workspace identifies one write of a file by `written_at` and `slurm_job_id`, and refuses to merge, or to delete,
+    a file written again since it recorded it;
+  - the main dataset always has its full size, with NaN for missing records: the size of a file does not show that it
+    was written again, the attributes do.
 
 Such a change goes together with the matching change of distillation_workspace, and the two are pushed together.
 

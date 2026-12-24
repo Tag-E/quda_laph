@@ -27,9 +27,11 @@
 #  *   prints a summary of what it chose ("quda_laph configuration").                                                *
 #  *                                                                                                                 *
 #  *   The build scripts of distillation_workspace (https://github.com/Tag-E/distillation_workspace) pass all of     *
-#  *   these options explicitly, and they also read this file: they look for the line that sets the C++ standard     *
-#  *   (an older one would be raised to 20) and for the word GENPERAMB_CONTRACT (passed only if this file has it).   *
-#  *   Changing either is a change of distillation_workspace too                                                     *
+#  *   these options explicitly, and they also read this file: they stop the build unless it has the line that sets  *
+#  *   the C++ standard to 20 and the word GENPERAMB_CONTRACT (they patch nothing). Before that, they search source/ *
+#  *   for the name of an HDF5 attribute of the generalized perambulators, their sign of a new enough quda_laph.     *
+#  *   Neither that name nor the line of the standard is copied into a comment: the searches would find the copy.    *
+#  *   Changing any of these is a change of distillation_workspace too                                               *
 #  *   (wiki/Development.md#changes-that-concern-distillation_workspace).                                            *
 #  *                                                                                                                 *
 #  *******************************************************************************************************************

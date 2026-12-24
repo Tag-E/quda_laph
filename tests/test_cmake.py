@@ -41,6 +41,7 @@ Usage (from the root of the repository):
 
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -221,22 +222,32 @@ ISOLATED_SEARCH = (
 class WorkspaceContractTest(unittest.TestCase):
     """The text that the build script of distillation_workspace (quda-laph-build/build-quda-laph.sh) looks for.
 
-    The script greps the project's CMakeLists.txt: a line set(CMAKE_CXX_STANDARD 17) is changed to 20 (an older
-    quda_laph hardcodes 17, too old for QUDA's headers), a line with 20 is left alone, and any other standard stops
-    the build. It passes -DGENPERAMB_CONTRACT only if the word GENPERAMB_CONTRACT is in the file. Its wiki quotes
-    two messages of the configure step.
+    The script greps the project's CMakeLists.txt for the line set(CMAKE_CXX_STANDARD 20) and for the word
+    GENPERAMB_CONTRACT, and stops the build if either is missing; it changes nothing in the file, and always passes
+    -DGENPERAMB_CONTRACT. Its wiki quotes two messages of the configure step.
     """
 
     def setUp(self):
         self.text = CMAKELISTS.read_text(encoding="utf-8")
 
     def test_cxx_standard_line(self):
-        """The file sets the standard with exactly set(CMAKE_CXX_STANDARD 20), and nowhere with 17."""
-        self.assertIn("set(CMAKE_CXX_STANDARD 20)", self.text)
-        self.assertNotIn("set(CMAKE_CXX_STANDARD 17)", self.text, "the workspace's build script would change it")
+        """The file sets the standard once, with exactly set(CMAKE_CXX_STANDARD 20), and to no other value.
+
+        The workspace's script stops the build without that line. A copy of it in a comment would satisfy the
+        script's grep even if the setting itself changed, so the line occurs only once. A second set() would override
+        the first, so no line sets the standard to anything else: the regular expression finds every set() of
+        CMAKE_CXX_STANDARD at the start of a line (comment lines start with "#"), with the command name in any case,
+        as CMake accepts it.
+        """
+        self.assertEqual(
+            self.text.count("set(CMAKE_CXX_STANDARD 20)"), 1,
+            "the line must occur once, as code: a copy in a comment would satisfy the workspace's grep",
+        )
+        values = re.findall(r"^[ \t]*(?i:set)\([ \t]*CMAKE_CXX_STANDARD[ \t]+([^ \t)]+)", self.text, re.MULTILINE)
+        self.assertEqual(values, ["20"], "the file must set CMAKE_CXX_STANDARD once, to 20")
 
     def test_genperamb_option_is_named(self):
-        """The option GENPERAMB_CONTRACT is named, so the workspace passes -DGENPERAMB_CONTRACT."""
+        """The word GENPERAMB_CONTRACT is in the file: the workspace's script stops the build without it."""
         self.assertIn("GENPERAMB_CONTRACT", self.text)
 
     def test_quoted_messages(self):

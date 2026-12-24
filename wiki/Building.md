@@ -255,9 +255,10 @@ cd distillation_workspace
   `CUBLAS`, or `HOST` with `--genperamb-contract HOST`); they keep a log of every build; and they install the program
   to `quda-laph-build/install/quda_laph/bin/quda_laph`, which their job scripts run
   ([Building quda_laph](https://github.com/Tag-E/distillation_workspace/wiki/Building-quda_laph)).
-- **The C++ standard.** Older versions of quda_laph, upstream's among them, set C++17 in their `CMakeLists.txt`, too
-  old for QUDA's headers; the script changes it to 20 in its copy. This fork's file sets C++20 itself, so the build
-  log says that the patch was not needed.
+- **The C++ standard.** QUDA's headers need C++20, which this fork's `CMakeLists.txt` sets itself. The script checks
+  that the file has the line `set(CMAKE_CXX_STANDARD 20)` and stops without it; it changes nothing in the file.
+  Older versions of quda_laph, upstream's among them, set C++17; the workspace refuses them all, as older than its
+  [minimum version](https://github.com/Tag-E/distillation_workspace/wiki/Build-variant-detection#the-minimum-version).
 - **On another machine.** Only the two files `quda-build/aux_scripts/setup_env.sh` and
   `quda-laph-build/aux_scripts/setup_env.sh` of the workspace hold what is specific to JURECA: the modules, the
   compilers, the GPU architecture (`GPU_ARCH`) and the BLAS library. Porting the workspace starts there
