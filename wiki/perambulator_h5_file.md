@@ -34,7 +34,7 @@ rows, an even share of the memory.
 
 A *record* is what the computation gives at once, for one column: the numbers along the *record axes*, the other row
 axes (the *group*) fixed. These are the records of the earlier binary files, and those that distillation_workspace's
-converter counts in `n_expected_records` and `n_missing_records`. After QUDA's projection (and the MPI sum of the
+converter counted in `n_expected_records` and `n_missing_records`. After QUDA's projection (and the MPI sum of the
 contraction of the generalized perambulators) every rank has every record: all ranks call `putRecord` with the same
 records, each keeps the numbers of its own rows, and all keep the same table of missing records, without any
 communication.

@@ -90,7 +90,7 @@ tiers, never of a higher one.**
     code, never in a comment: a copy would satisfy the grep. `tests/test_cmake.py` checks both.
   - Only `QUDA_DIR` is required: `ARCH`, the GPU toolkit, the CBLAS library and HDF5 (parallel for `ARCH=PARALLEL`,
     found through its wrapper `h5pcc`/`h5cc` on the `PATH` or `HDF5_ROOT`) default to what QUDA's package and the
-    search find. The meaning of every option must stay as it is (the workspace passes them all).
+    search find. The meaning of every option must stay as it is (the workspace passes all of them but `HDF5_ROOT`).
 - A new file goes into the lowest tier whose headers are enough for it.
   - The one known upward include is `tier1_infrastructure/utils.cc` including `tier4_info/quda_info.h`, for
     `laph_abort()`. It is listed in `ALLOWED_UPWARD_INCLUDES` of `tests/test_layout.py`.

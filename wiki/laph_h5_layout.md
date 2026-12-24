@@ -23,7 +23,8 @@ of the stored perambulators, and the names of the files. The files themselves ar
 The eigenvector, eigenvalue, perambulator and generalized-perambulator files have the datasets, the axes and the
 attribute names and texts of the HDF5 files that
 [distillation_workspace](https://github.com/Tag-E/distillation_workspace)'s converter made from quda_laph's earlier
-binary files ([its page H5 conversion](https://github.com/Tag-E/distillation_workspace/wiki/H5-conversion)): code that
+binary files ([its page H5 conversion](https://github.com/Tag-E/distillation_workspace/blob/6816368/wiki/H5-conversion.md),
+as of workspace commit 6816368, the last one with the converter): code that
 reads those reads these. `layout_version` carries the converter's numbers (its attribute `converter_version`: the
 version in which the layout of the kind last changed). The smeared gauge field had no converted form; its file keeps
 the order of the binary file, the four directions one after the other.
@@ -109,8 +110,8 @@ h.setStringAttribute("/","stored_quantity",LaphH5Layout::storedQuantity(LaphH5Ki
   change of the layout of a kind raises its `layout_version`, and goes together with the matching change of
   distillation_workspace ([Development](https://github.com/Tag-E/quda_laph/wiki/Development#changes-that-concern-distillation_workspace)).
 - **The texts are the converter's.** They were copied from `quda-laph-run/scripts/h5_convert.py` of
-  distillation_workspace, character for character, including the British spelling "colour" of the eigenvector phase
-  convention.
+  distillation_workspace (removed after its commit 6816368), character for character, including the British spelling
+  "colour" of the eigenvector phase convention.
 
 ## Origin
 

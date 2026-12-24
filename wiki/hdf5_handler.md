@@ -50,7 +50,7 @@ HDF5Handler::commitTemporary(tmpname,filename);                         // compl
 
 `Mode` is `Create` (a new file; an existing one of that name is replaced), `ReadWrite` or `ReadOnly`. A file created
 by the handler aligns every object of 1 MiB or more to a 1 MiB boundary of the file, as distillation_workspace's
-converter does; parallel file systems handle such accesses better.
+converter did; parallel file systems handle such accesses better.
 
 ### Datasets
 
@@ -197,7 +197,8 @@ std::string header=h.getStringAttribute("/","header_xml");
   [53c9845](https://github.com/cosmon-collaboration/quda_laph/commit/53c9845)) showed the way for the error checks,
   the collective file access and the variable-length string attributes; their layouts are not this fork's, and no
   code was copied. The number types and the dataset properties follow distillation_workspace's converter
-  (`quda-laph-run/scripts/h5_convert.py`), whose files this fork's files reproduce.
+  (`quda-laph-run/scripts/h5_convert.py`, removed after workspace commit 6816368), whose files this fork's files
+  reproduce.
 - **How this was checked.** A test program built on the sources of tiers 1 to 3, in a serial build and in a parallel
   build with MPICH and parallel HDF5 1.14.6 on 1, 2, 3, 4, 6 and 8 ranks (rank grids split in space and in time, ranks
   numbered x fastest and t fastest), wrote and read lattice fields (color vectors in double and single precision,

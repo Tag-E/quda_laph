@@ -239,7 +239,8 @@ Before December 2026, quda_laph wrote its results in a binary format of its own,
 addressed by keys, and a map of the keys at the end), one file per source time and source spin (`<stub>.<N>`, the
 number chosen by the program, the key in the header) for the perambulators and the generalized perambulators, and
 one file per eigenvector level. distillation_workspace's script
-[`quda-laph-run/scripts/iomap.py`](https://github.com/Tag-E/distillation_workspace/blob/HEAD/quda-laph-run/scripts/iomap.py)
-reads these files, and its converter makes of them HDF5 files with the layout of this page, which quda_laph reads and
-completes like its own. quda_laph itself reads only HDF5 files (and the gauge configurations, in their formats).
+[`quda-laph-run/scripts/iomap.py`](https://github.com/Tag-E/distillation_workspace/blob/6816368/quda-laph-run/scripts/iomap.py)
+read these files, and its converter made of them HDF5 files with the layout of this page, which quda_laph reads and
+completes like its own. Both were removed from the workspace after its commit 6816368, the last one that has them.
+quda_laph itself reads only HDF5 files (and the gauge configurations, in their formats).
 The format is described on the version of this page in the history of the repository before the change to HDF5.
