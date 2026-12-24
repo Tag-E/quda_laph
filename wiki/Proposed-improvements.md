@@ -138,8 +138,12 @@ Tests on the cluster, on a small lattice ($`{24^3 \times 48}`$, $`{N_\mathrm{ev}
 
 - **Checking and merging the files** of perambulators and generalized perambulators belong to
   [distillation_workspace](https://github.com/Tag-E/distillation_workspace), not to quda_laph, which has no such task
-  ([Development](https://github.com/Tag-E/quda_laph/wiki/Development#removed-tasks)). The workspace checks the files;
-  a merge of the files of concurrent jobs (NaN-aware, refusing entries that differ) is still to be written there. In
+  ([Development](https://github.com/Tag-E/quda_laph/wiki/Development#removed-tasks)). The workspace checks the files,
+  and merges the complete files of successful production runs into one file per kind and gauge configuration
+  ([Merging production data](https://github.com/Tag-E/distillation_workspace/wiki/Merging-production-data) in its
+  wiki); an incomplete file is left out until a rerun has completed it. A merge of the incomplete files that
+  concurrent jobs write for the same source time or pair of times (NaN-aware, refusing entries that differ) does not
+  exist; the fixes in quda_laph itself are under "Jobs at the same time" ([Smaller points](#smaller-points)). In
   C++, the files are read with a `GenPerambulatorHandler` in `ReadOnly` mode
   ([Output files](https://github.com/Tag-E/quda_laph/wiki/Output-files#reading-the-hdf5-files)).
 - **The sink leg is solved again in every job.** Jobs that share a sink time each repeat its $`{4N_\mathrm{ev}}`$
