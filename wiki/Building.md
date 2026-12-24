@@ -230,35 +230,41 @@ build script of [distillation_workspace](https://github.com/Tag-E/distillation_w
 
 [distillation_workspace](https://github.com/Tag-E/distillation_workspace) is the maintainer's workspace for the
 cluster JURECA (JSC). Its scripts build QUDA and quda_laph with the modules of the machine, write the input files and
-SLURM scripts of quda_laph jobs, submit them, convert the output files to HDF5 and analyse the perambulators. Its
-wiki starts at [Getting started](https://github.com/Tag-E/distillation_workspace/wiki/Getting-started). Building
-with it:
+SLURM scripts of quda_laph jobs and submit them, check the HDF5 files that the jobs write, merge the results of
+production runs, compare runs and analyse the perambulators. Its wiki starts at
+[Getting started](https://github.com/Tag-E/distillation_workspace/wiki/Getting-started). Building with it:
 
 ```sh
 git clone https://github.com/Tag-E/distillation_workspace.git
-git clone --branch gen-peramb https://github.com/Tag-E/quda_laph.git /path/to/quda_laph
 cd distillation_workspace
-./quda-build/build-quda.sh                                            # QUDA
-./quda-laph-build/build-quda-laph.sh --repo-path /path/to/quda_laph   # quda_laph, from the clone
+./quda-build/build-quda.sh                          # QUDA
+./quda-laph-build/build-quda-laph.sh                # quda_laph: the workspace's known-good commit of gen-peramb
 ```
 
 - **QUDA.** `build-quda.sh` builds a pinned commit of upstream QUDA's `develop` by default, with the options of the
   table above and more ([Building QUDA](https://github.com/Tag-E/distillation_workspace/wiki/Building-QUDA)). A QUDA
   with `clover_exponential` ([above](#which-quda)) is built from its repository with `--repo-url` or from a clone
   with `--repo-path`.
-- **quda_laph** is built from a local clone with `--repo-path`, which the script copies before building (the clone
-  itself is not changed). `--repo-url … --branch gen-peramb` does not work, as explained in
-  [The fork with the generalized perambulators](https://github.com/Tag-E/distillation_workspace/wiki/Choosing-a-branch-commit-or-fork#the-fork-with-the-generalized-perambulators).
+- **quda_laph.** The script builds only this fork, branch `gen-peramb`, and fetches it itself: by default the
+  known-good commit that the workspace pins (`quda-laph-build/aux_scripts/versions.sh`), with `--commit latest` the
+  newest commit of the branch, with `--commit <sha>` a given commit (its full SHA). `--repo-path /path/to/quda_laph`
+  builds a local checkout instead, which the script copies first (the checkout itself is not changed). A change of
+  this repository therefore reaches the default build only once the workspace moves its known-good commit; until
+  then, build it with `--commit latest` or `--repo-path`. A commit older than the workspace's
+  [minimum version](https://github.com/Tag-E/distillation_workspace/wiki/Build-variant-detection#the-minimum-version)
+  is refused. If QUDA is not installed yet, the script offers to build it first
+  ([Building quda_laph](https://github.com/Tag-E/distillation_workspace/wiki/Building-quda_laph)).
 - **What the scripts add** to the commands of this page: they load the modules (`setup_env.sh`); they give every
   option of quda_laph explicitly (`ARCH=PARALLEL`, `HOSTCBLAS=OPENBLAS`, `CBLAS_LIB` and `CBLAS_INC` of FlexiBLAS,
   `GPUTOOLKIT_DIR`, `CMAKE_BUILD_TYPE=RELEASE`, the MPI wrappers as compilers, and `GENPERAMB_CONTRACT`, by default
-  `CUBLAS`, or `HOST` with `--genperamb-contract HOST`); they keep a log of every build; and they install the program
+  `CUBLAS`, or `HOST` with `--genperamb-contract HOST`) except `HDF5_ROOT`, so that the HDF5 is that of the loaded
+  HDF5 module ([HDF5](#hdf5)); they keep a log of every build; and they install the program
   to `quda-laph-build/install/quda_laph/bin/quda_laph`, which their job scripts run
   ([Building quda_laph](https://github.com/Tag-E/distillation_workspace/wiki/Building-quda_laph)).
 - **The C++ standard.** QUDA's headers need C++20, which this fork's `CMakeLists.txt` sets itself. The script checks
   that the file has the line `set(CMAKE_CXX_STANDARD 20)` and stops without it; it changes nothing in the file.
   Older versions of quda_laph, upstream's among them, set C++17; the workspace refuses them all, as older than its
-  [minimum version](https://github.com/Tag-E/distillation_workspace/wiki/Build-variant-detection#the-minimum-version).
+  minimum version (above).
 - **On another machine.** Only the two files `quda-build/aux_scripts/setup_env.sh` and
   `quda-laph-build/aux_scripts/setup_env.sh` of the workspace hold what is specific to JURECA: the modules, the
   compilers, the GPU architecture (`GPU_ARCH`) and the BLAS library. Porting the workspace starts there
