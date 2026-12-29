@@ -116,11 +116,14 @@ quda_laph (`LayoutInfo`, `QudaInfo`, ...) start fresh in every test.
 | `tests/test_source_cpp/support/` | the stand-ins of QUDA, and `test_support.h`: `Abort`, the counts of the QUDA calls, `StdoutCapture` (collects what `printLaph` and `errorLaph` write) |
 | `tests/test_source_cpp/tier1_infrastructure/` | the tests of `laph_stdio` and `xml_handler` |
 | `tests/test_source_cpp/tier2_containers/` | the tests of `momenta` |
+| `tests/test_source_cpp/tier5_handlers/` | the tests of `host_global` (the keys of the LapH eigenvectors) |
 
 **What is built so far.** The files of `source/` compiled for the tests are listed in `QUDA_LAPH_SOURCES_UNDER_TEST`
-of the CMakeLists.txt: all of tiers 1 and 2, `tier3_io/filelist_info.cc`, and `tier4_info/quda_info.cc` (which
-`laph_abort()` calls). The others wait for what they need: the HDF5 library (the HDF5 files of tier 3), stand-ins of
-more QUDA functions (the Info classes of tier 4), CBLAS, a toy QUDA solver and CUDA (tier 5), all of these (tier 6).
+of the CMakeLists.txt: all of tiers 1 and 2, `tier3_io/filelist_info.cc`, `tier4_info/quda_info.cc` (which
+`laph_abort()` calls), and `tier4_info/gauge_configuration_info.cc` and `field_smearing_info.cc` (the keys of
+`HostGlobal`, whose header `tier5_handlers/host_global.h` needs no file of its own). The others wait for what they
+need: the HDF5 library (the HDF5 files of tier 3), stand-ins of more QUDA functions (the other Info classes of
+tier 4), CBLAS, a toy QUDA solver and CUDA (the handlers of tier 5), all of these (tier 6).
 Code that needs a GPU cannot run on GitHub's runners; MPI (a parallel build) is not tested yet.
 
 **Running them.** From the root of the repository, with the CMake and CTest of the development venv (`.venv/`, set

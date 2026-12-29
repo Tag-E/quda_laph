@@ -114,7 +114,7 @@ The file is never overwritten. What happens is decided before the eigensolve, by
 | Situation | Eigensolve | Eigenvalue file |
 | --- | --- | --- |
 | no tag | as before | none |
-| the eigenvector file exists | skipped (the old rule) | not written; a `WARNING` explains that the eigenvalues come only from an eigensolve (the eigenvector file holds them); an existing eigenvalue file is left alone, with a note if it matches |
+| the eigenvector file exists | skipped (the old rule) | not written; a `WARNING` explains that the eigenvalues come only from an eigensolve (the eigenvector file holds them) and that removing the eigenvector file gives both again, but warns not to do so once perambulators have been computed from it (they belong to its eigenvectors, which a new eigensolve need not reproduce); an existing eigenvalue file is left alone, with a note if it matches |
 | the name is that of the smeared gauge file or of the eigenvector file, a directory, ends with `/`, or its directory is not a directory or not writable | not started | the run stops with a message that says which |
 | its directory is missing | runs | the directory is created, as for the other output files |
 | the file exists and matches this task (same configuration, smearing and $`{N_\mathrm{ev}}`$) | runs | left alone; `WARNING ... probably holds these eigenvalues already` |
@@ -232,7 +232,11 @@ skips the eigensolve) and to the perambulator task (which reads the file).
   If the file appears while the eigensolve runs (another job), it is not overwritten and a warning is printed; if it
   appears in the short moment between that last check and the rename of the temporary file, the rename replaces it
   with this run's file. An existing file is otherwise never replaced: to compute it again, remove it, and the
-  eigenvector file if it exists (otherwise the eigensolve is skipped).
+  eigenvector file if it exists (otherwise the eigensolve is skipped). Do not remove an eigenvector file from which
+  perambulators were already computed: they belong to its eigenvectors, and a new eigensolve need not reproduce them.
+  The [phase convention](#the-phase-convention) fixes only the phase of each eigenvector: recomputed ones agree only
+  up to rounding and the tolerance of the eigensolver, and nearly degenerate levels may come out in another basis of
+  the same space. Its dataset `eigenvalues` holds the same numbers as the eigenvalue file.
 - **The name of the eigenvalue file is compared as written.** The checks against the smeared-field file and the
   eigenvector file compare the names as spelled (with `.h5` appended), so `./a` and `a` count as different files.
 - **An eigenvalue file with a broken header** (an HDF5 file whose `header_xml` is not XML, which needs a damaged or

@@ -158,10 +158,13 @@ target_compile_options(quda_laph_test_support PRIVATE -Wall -Wextra)
 #  the parts it uses. The list is explicit, not every file of source/: a file joins it when the stand-ins it needs
 #  exist. The other files, and what they wait for:
 #    tier 3: hdf5_handler.cc, laph_h5_layout.cc, perambulator_h5_file.cc: the HDF5 library (libhdf5-dev on Ubuntu);
-#    tier 4: the Info classes other than quda_info.cc: stand-ins of more QUDA functions (newQudaInvertParam, ...);
-#    tier 5: the handlers: CBLAS, HDF5, a toy QUDA solver, and CUDA (gen_perambulator_gpu.cc);
+#    tier 4: the other Info classes: stand-ins of more QUDA functions (newQudaInvertParam, ...);
+#    tier 5: the handlers: CBLAS, HDF5, a toy QUDA solver, and CUDA (gen_perambulator_gpu.cc); the header-only
+#            host_global.h needs none of these;
 #    tier 6: the tasks and the main program: all of the above.
 #  quda_info.cc (tier 4) is here because laph_abort() (tier1_infrastructure/utils.cc) calls QudaInfo::clearDevice().
+#  gauge_configuration_info.cc and field_smearing_info.cc (tier 4) hold the keys of HostGlobal (host_global.h); they
+#  use QUDA's types and the QudaInfo values of quda_info.cc, but call no QUDA function.
 #  The program's include rule applies: only source/ is on the include path (#include "tier1_infrastructure/...").
 #  The files of source/ get it as an ordinary folder (PRIVATE); the test programs get it as a SYSTEM folder
 #  (INTERFACE: for what links to the library), so that the warnings of the test programs (-Wall -Wextra, below) are
@@ -178,6 +181,8 @@ set(QUDA_LAPH_SOURCES_UNDER_TEST
     tier2_containers/layout_info.cc
     tier2_containers/momenta.cc
     tier3_io/filelist_info.cc
+    tier4_info/field_smearing_info.cc
+    tier4_info/gauge_configuration_info.cc
     tier4_info/quda_info.cc)
 list(TRANSFORM QUDA_LAPH_SOURCES_UNDER_TEST PREPEND "${QUDA_LAPH_SOURCE_DIR}/")
 add_library(quda_laph_sources STATIC ${QUDA_LAPH_SOURCES_UNDER_TEST})

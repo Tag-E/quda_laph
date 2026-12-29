@@ -183,6 +183,7 @@ the same input again computes them.
 | the modes `Check` and `Merge` removed (`setChecks`, `doChecks`, `mergeData`), and `Merge` renamed `Write` | the removal of the check and merge tasks (December 2026) | production does not use them; distillation_workspace checks the files ([Development](https://github.com/Tag-E/quda_laph/wiki/Development#removed-tasks)) |
 | the nested class `RecordKey` removed: the packed key of a record of the binary files, unused since the check task went | December 2026 | no code and no file format used it |
 | testing-mode and default-size lines in the log; an `int` cast in a print | 5a27c74 | |
+| `getInverterInfo` stops the run when no solver is set (upstream's test was inverted); `clear()` and `setInverter` destroy the multigrid solver before they delete the `InverterInfo` that holds its parameters (also in `GenPerambulatorHandler`) | the fixes of upstream bugs (December 2026) | upstream's `getInverterInfo` stopped the run whenever a solver was set (no code calls it); QUDA's multigrid reads its parameters while it is destroyed, so it read freed memory at the end of every task with `GCR_MULTIGRID` ([inverter_info](https://github.com/Tag-E/quda_laph/wiki/inverter_info#who-creates-the-multigrid)) |
 | HDF5 files (also of the generalized perambulators, one per pair $`{(t_i, t_f)}`$, `GenPerambulatorHandler`): one per source time, held in memory while computed and written at checkpoints, $`{\tau}`$ without $`{\gamma_4}`$, NaN for missing entries; the getters on these files; `outputFileList` instead of the suffix map; `getData` returns by value | the HDF5 output (December 2026) | the layout of distillation_workspace's conversion, written directly, in few large parallel writes ([perambulator_h5_file](https://github.com/Tag-E/quda_laph/wiki/perambulator_h5_file)) |
 
 ## GenPerambulatorHandler
@@ -480,7 +481,7 @@ Both classes are in the namespace `LaphEnv`; neither can be copied.
 | Member | What it does |
 | --- | --- |
 | `PerambulatorHandler(gauge, gsmear, qsmear, action, files, smeared_quark_filestub, upper_spin_only=false, mode=ReadOnly, gauge_str)`, `setInfo(...)` | A handler for one set of parameters and one file list; `Compute` also connects the gauge and eigenvector handlers. `gauge_str` is not used. |
-| `setInverter(InverterInfo)`, `getInverterInfo()` | The solver (`Compute` only); stops the run if the basis is not Dirac–Pauli. `getInverterInfo` is broken ([Notes](#notes)). |
+| `setInverter(InverterInfo)`, `getInverterInfo()` | The solver (`Compute` only). `setInverter` stops the run if the basis is not Dirac–Pauli, and first destroys a multigrid solver made with the previous one; `getInverterInfo` stops the run if no solver is set. |
 | `setComputationSet(xml, testing_mode=false)`, `clearComputationSet()` | The source times and eigenvectors ([Input](#input)). |
 | `computePerambulators(extra_checks, print_coeffs, report_gflops)` | The computation ([above](#the-computation)). |
 | `getData(t', a, t, b, k)`, `getFullData(t', a, t, b, n)`, `queryData(...)`, `queryFullData(...)` | Read records (`ReadOnly`; spins 1 to 4) from the HDF5 file, on the primary rank, broadcast (collective): a vector of $`{N_\mathrm{ev}}`$ numbers, returned by value, or the $`{n \times n}`$ matrix of the first $`{n}`$ eigenvectors; the $`{\gamma_4}`$ is put back, so they return $`{\tau\gamma_4}`$ as they did with the binary files. |
@@ -535,15 +536,8 @@ the note says so.
   projection has room for 2 spins, but QUDA's `laphSinkProject` always writes 4: it writes past the array (heap
   corruption) and the records mix spins and times. With the stand-ins, the run crashed (`malloc(): invalid size`), and
   AddressSanitizer reported a heap-buffer-overflow. Do not use the option.
-- **Freeing the handler reads freed memory.** `clear()`, also run by the destructor, deletes the `InverterInfo` and
-  then destroys the multigrid solver; QUDA's multigrid keeps a reference to the multigrid parameters, which the
-  `InverterInfo` owned, and reads them while it is destroyed (`MG::~MG`, QUDA's `develop` branch). With the stand-ins
-  (which read the parameters as QUDA does), AddressSanitizer reported a heap-use-after-free. It happens at the end of
-  every task with `GCR_MULTIGRID`, in both classes; it may well go unnoticed, but it is undefined behaviour.
 - **"gflops" is not a rate.** In QUDA's `develop` branch, the field `gflops` that `<ReportGflops/>` prints ("... speed
   was N gflops") holds the total GFLOP count of the call; QUDA's own tests divide it by `secs`.
-- **`PerambulatorHandler::getInverterInfo()` tests the wrong condition**: it stops the run when the inverter *is* set.
-  No code calls it. (`GenPerambulatorHandler`'s is correct.)
 - **Convergence.** A single-source solve that needs exactly `<MaxIterations>` iterations counts as failed, even with a
   small residual; with the multi-source solver, the residuals are ignored when the batch's iteration count is below
   the maximum. Skipped solutions leave missing records and the task still reports success

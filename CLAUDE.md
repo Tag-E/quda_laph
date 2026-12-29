@@ -101,7 +101,8 @@ tiers, never of a higher one.**
 
 The documentation is the [wiki](https://github.com/Tag-E/quda_laph/wiki). Its pages are the Markdown files of
 `wiki/`; `.github/workflows/wiki.yml` publishes them on every push to `gen-peramb`. Edit `wiki/`, never the GitHub
-wiki. Many pages are still stubs: until a page is written, the Doxygen comments in the sources are the reference.
+wiki. Every module and tier has its page; where a page and the code disagree, the code is right: correct the page
+(rule 8).
 
 | Looking for… | Page |
 | --- | --- |

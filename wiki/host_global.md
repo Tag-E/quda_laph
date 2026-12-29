@@ -1,6 +1,7 @@
 **[Tier 5: Physics handlers](https://github.com/Tag-E/quda_laph/wiki/Tier-5-Physics-handlers)** · file: [`source/tier5_handlers/host_global.h`](https://github.com/Tag-E/quda_laph/blob/HEAD/source/tier5_handlers/host_global.h)
 
-> **Origin:** upstream code by Colin Morningstar. This fork has only added comments to it ([details](#origin)).
+> **Origin:** upstream code by Colin Morningstar. This fork has added comments to it and fixed one condition
+> ([details](#origin)).
 
 `HostGlobal` (also called `GB`) keeps in host memory the three large data sets that several tasks of one run share:
 the gauge configuration, the smeared gauge configuration and the LapH eigenvectors. Each is stored with the Info
@@ -53,7 +54,7 @@ built or copied. The static data members are defined in `source/tier6_tasks/quda
 | --- | --- |
 | `setGaugeConfig(g)`, `setSmearedGaugeConfig(gs, g)`, `setLaphEigvecs(qs, gs, g)` | Reference to the data, cleared first if the key differs ([above](#the-rules)). |
 | `getGaugeConfig(g)`, `getSmearedGaugeConfig(gs, g)`, `getLaphEigvecs(qs, gs, g)` | Constant reference; throws if a key differs. |
-| `theGaugeConfigIsSet(g)`, `theSmearedGaugeConfigIsSet(gs, g)`, `theLaphEigvecsAreSet(qs, gs, g)` | True if the keys match and the data are there (but see [Notes](#notes)). |
+| `theGaugeConfigIsSet(g)`, `theSmearedGaugeConfigIsSet(gs, g)`, `theLaphEigvecsAreSet(qs, gs, g)` | True if the keys match and the data are there. |
 | `clear()`, `clearGaugeConfig()`, `clearSmearedGaugeConfig()`, `clearLaphEigvecs()` | Remove data and key (`clearGaugeConfig` only the gauge field). |
 | `clearData()`, `clearGaugeConfigData()`, `clearSmearedGaugeConfigData()`, `clearLaphEigvecsData()` | Remove the data, keep the keys. |
 
@@ -81,11 +82,6 @@ between tasks.
 
 ## Notes
 
-- **The eigenvector check skips the gluon smearing.** `theLaphEigvecsAreSet` compares the gauge configuration twice
-  (`gauge_config_info_matches(gaugeinfo) && gauge_config_info_matches(gaugeinfo)`, marked "Probably a cut and paste
-  typo" by a comment of this fork) and never the gluon smearing. With eigenvectors of another gluon smearing in
-  memory it answers true, and the following `getLaphEigvecs` throws: the run stops with `Error on Task N: Incorrect GluonSmearingInfo in
-  getLaphEigvecs from HostGlobal`; wrong eigenvectors are never used (checked with a test program).
 - **The file name is not part of the key.** Two inputs that differ only in `<FileName>` or `<FileFormat>` describe the
   same configuration for the store: a later task gets the field read by the first.
 - **Host memory.** The gauge field stays in memory for the rest of the run, and the smeared field until the LapH
@@ -104,13 +100,25 @@ between tasks.
   predecessor, `testing/named_obj_map.h`, is in the first commit of upstream,
   [9ca649c](https://github.com/cosmon-collaboration/quda_laph/commit/9ca649c). No code of other projects was found
   in the module.
-- **Changes in this fork: comments only.** The fork added Doxygen docstrings and one-line comments, in commits
+- **Fixed in this fork.** `theLaphEigvecsAreSet` compared the gauge configuration twice
+  (`gauge_config_info_matches(gaugeinfo) && gauge_config_info_matches(gaugeinfo)`, upstream since
+  [2379c2c](https://github.com/cosmon-collaboration/quda_laph/commit/2379c2c)) and never the gluon smearing; it now
+  compares the gluon smearing in its place, as `theSmearedGaugeConfigIsSet` does (December 2026). With eigenvectors
+  of another gluon smearing in memory, it answered true, and the following `getLaphEigvecs` stopped the run
+  (`Error on Task N: Incorrect GluonSmearingInfo in getLaphEigvecs from HostGlobal`). It now answers false, the
+  eigenvector handler tries to read the eigenvectors from their file, and `setLaphEigvecs` stops the run in the same
+  way (`... in setLaphEigvecs from HostGlobal`): eigenvectors of another smearing were never used, before or after.
+- **Changes in this fork: comments.** The fork added Doxygen docstrings and one-line comments, in commits
   [7521d48](https://github.com/Tag-E/quda_laph/commit/7521d48) and [ffd858a](https://github.com/Tag-E/quda_laph/commit/ffd858a),
   corrected later;
   the move of the sources into tier folders, [a6775f1](https://github.com/Tag-E/quda_laph/commit/a6775f1), changed
   the paths of the `#include` lines.
 - **How this was checked.** With the comments removed and the include paths written the same way, the file is
   identical to that of upstream's `develop` branch at commit
-  [`e74c74b`](https://github.com/cosmon-collaboration/quda_laph/tree/e74c74b). A test program built on the sources
-  of tiers 1 to 5 in a serial build checked the keys (the file name not compared, the boundary condition compared),
-  the clearing rules, the exceptions and the effect of the typo above.
+  [`e74c74b`](https://github.com/cosmon-collaboration/quda_laph/tree/e74c74b), apart from the fixed condition. A
+  test program built on the sources of tiers 1 to 5 in a serial build checked the keys (the file name not compared,
+  the boundary condition compared), the clearing rules, the exceptions and the effect of the upstream condition. The
+  C++ unit test [`tests/test_source_cpp/tier5_handlers/test_host_global.cc`](https://github.com/Tag-E/quda_laph/blob/HEAD/tests/test_source_cpp/tier5_handlers/test_host_global.cc)
+  ([Development](https://github.com/Tag-E/quda_laph/wiki/Development#the-c-unit-tests)) checks that
+  `theLaphEigvecsAreSet` compares each of the three keys and needs the data, and that the store refuses the
+  eigenvectors of another gluon smearing; the test of the gluon smearing fails with upstream's condition.

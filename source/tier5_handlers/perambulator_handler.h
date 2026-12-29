@@ -351,11 +351,11 @@ class PerambulatorHandler
 
    //stores a copy of `invinfo` in the class and sets up the QUDA invert parameters;
    //throws an error unless in Compute mode, if the class is uninitialized, if there
-   //is an allocation error, or if the Dirac-Pauli basis is not in use
+   //is an allocation error, or if the Dirac-Pauli basis is not in use; a multigrid
+   //preconditioner made with the previous inverter is destroyed first
    void setInverter(const InverterInfo& invinfo);
 
-   //return a reference to the `InverterInfo` class instance stored in the class; meant to throw if the
-   //inverter is not set, but the test is inverted: it throws when the inverter IS set
+   //return a reference to the `InverterInfo` class instance stored in the class; throws an error if the inverter is not set
    const InverterInfo& getInverterInfo() const;
 
    //creates QUDA's multigrid preconditioner (newMultigridQuda) for the GCR_MULTIGRID solver; returns true if successful, false if a different solver was specified;
@@ -1293,7 +1293,8 @@ class GenPerambulatorHandler
 
    //stores a copy of `invinfo` in the class and sets up the QUDA invert parameters;
    //throws an error unless in Compute mode, if the class is uninitialized, if there
-   //is an allocation error, or if the Dirac-Pauli basis is not in use
+   //is an allocation error, or if the Dirac-Pauli basis is not in use; a multigrid
+   //preconditioner made with the previous inverter is destroyed first
    void setInverter(const InverterInfo& invinfo);
 
    //return a reference to the `InverterInfo` class instance stored in the class; throws an error if the inverter is not set

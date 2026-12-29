@@ -135,7 +135,8 @@ the generalized perambulators does stop it.
 | the perambulators in HDF5: one file per source time, held in memory and written at checkpoints, $`{\tau}`$ without $`{\gamma_4}`$; check and merge on these files (both removed since, [Development](https://github.com/Tag-E/quda_laph/wiki/Development#removed-tasks)) | `perambulator_handler.h`, `.cc`, with [perambulator_h5_file](https://github.com/Tag-E/quda_laph/wiki/perambulator_h5_file) of tier 3; December 2026 | the layout of distillation_workspace's conversion, written directly, in few large parallel writes | host: the files equal, bit for bit, the converter's files of the same computation; restarts, merges, checks; cluster: not yet run |
 | the file of the LapH eigenvalues | `quark_smearing_handler.h`, `.cc`; [54bb727](https://github.com/Tag-E/quda_laph/commit/54bb727) | keep the eigenvalues, only printed before | host: every case of the decision table; cluster: not yet compared with QUDA's printout |
 | index checks of `PerambulatorHandler`; `errorLaph` for the basis check | `perambulator_handler.cc`; 49dae75 | an index past the last eigenvector was accepted | host |
-| Doxygen docstrings and comments, later corrected; the include paths of the tier move | every file | documentation | with the comments removed, the other files are identical to upstream's |
+| three upstream bugs fixed: `PerambulatorHandler::getInverterInfo` stopped the run when a solver was set; both perambulator handlers deleted the `InverterInfo` before destroying the multigrid solver that reads its parameters (`clear()`, `setInverter`); `HostGlobal::theLaphEigvecsAreSet` compared the gauge configuration twice and never the gluon smearing | `perambulator_handler.h`, `.cc`, `host_global.h`; December 2026 | QUDA read freed memory at the end of every task with the multigrid solver; the eigenvector check missed one of its keys | host: `theLaphEigvecsAreSet` by a C++ unit test, which fails with the old condition ([host_global](https://github.com/Tag-E/quda_laph/wiki/host_global#origin)); the order of the multigrid by reading QUDA's source (the handlers need QUDA); cluster: not yet run |
+| Doxygen docstrings and comments, later corrected; the include paths of the tier move | every file | documentation | with the comments removed, the files compare with upstream's as listed under [Origin](#origin) |
 
 The titles of the commits [49eb768](https://github.com/Tag-E/quda_laph/commit/49eb768) and
 [beacecc](https://github.com/Tag-E/quda_laph/commit/beacecc) say that their code was written by Claude, an AI tool,
@@ -165,13 +166,15 @@ ordinary perambulators of the two tasks, different numbers of ranks).
   libraries ([read_gauge_field](https://github.com/Tag-E/quda_laph/wiki/read_gauge_field#origin)); the Dirac matrices
   and spin bases follow QUDA's conventions ([field_ops](https://github.com/Tag-E/quda_laph/wiki/field_ops#origin)).
 - **How this was checked.** Each page compares its files, with the comments removed, with upstream's `develop` branch
-  at commit [`e74c74b`](https://github.com/cosmon-collaboration/quda_laph/tree/e74c74b): seven modules are identical,
-  quark_smearing_handler differs by the eigenvalue file only, perambulator_handler by the changes of its page. A test
-  program built on the sources of tiers 1 to 5 in a serial build, with QUDA (and, for the GPU contraction, CUDA and
-  cuBLAS) replaced by stand-ins written from their source or documentation, tested the modules and ran the perambulator
-  tasks end to end; it was also built with AddressSanitizer, and was checked itself by making deliberate changes to
-  copies of the sources, each of which had to make a test fail. Nothing of QUDA ran, MPI was not run with several
-  processes, and no GPU was used: those parts were read in the code.
+  at commit [`e74c74b`](https://github.com/cosmon-collaboration/quda_laph/tree/e74c74b): gauge_configuration_handler,
+  laph_noise, dilution_handler and field_ops are identical; read_gauge_field differs by lines ported from upstream,
+  gluon_smearing_handler by ported lines and its HDF5 file, host_global by one fixed condition, quark_smearing_handler
+  by the eigenvalue file, its HDF5 files and the comparison of the configuration, perambulator_handler by the changes
+  of its page. A test program built on the sources of tiers 1 to 5 in a serial build, with QUDA (and, for the GPU
+  contraction, CUDA and cuBLAS) replaced by stand-ins written from their source or documentation, tested the modules
+  and ran the perambulator tasks end to end; it was also built with AddressSanitizer, and was checked itself by making
+  deliberate changes to copies of the sources, each of which had to make a test fail. Nothing of QUDA ran, MPI was not
+  run with several processes, and no GPU was used: those parts were read in the code.
 
 ---
 

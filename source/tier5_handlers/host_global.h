@@ -312,11 +312,11 @@ class HostGlobal
             && (!theSmearedGaugeConfig.empty());}
 
    //returns true if `quarksmearinfo`, `gluonsmearinfo`, and `gaugeinfo` match the current info in the class and the Laph eigenvectors data is set;
-   //(currently `gluonsmearinfo` is not actually checked - likely a copy-paste typo in the implementation)
+   //(upstream compared `gaugeinfo` twice and never `gluonsmearinfo`, a copy-paste slip fixed in this fork)
    static bool theLaphEigvecsAreSet(const QuarkSmearingInfo& quarksmearinfo,
                                     const GluonSmearingInfo& gluonsmearinfo,
                                     const GaugeConfigurationInfo& gaugeinfo)
-   { return gauge_config_info_matches(gaugeinfo) && gauge_config_info_matches(gaugeinfo)  // <-- Probably a cut and paste typo here !
+   { return gauge_config_info_matches(gaugeinfo) && gluon_smearing_info_matches(gluonsmearinfo)
             && quark_smearing_info_matches(quarksmearinfo) && (!theLaphEigvecs.empty());}
 
 

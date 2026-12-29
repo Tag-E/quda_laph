@@ -52,9 +52,9 @@ every task with its tags.
 
 ## Documentation
 
-The documentation is the [wiki](https://github.com/Tag-E/quda_laph/wiki) (in progress), written in the folder
-[`wiki/`](wiki) of this repository and published from there. Until a page is written, the Doxygen comments of the
-sources are the reference.
+The documentation is the [wiki](https://github.com/Tag-E/quda_laph/wiki), written in the folder [`wiki/`](wiki) of
+this repository and published from there. It describes the method, the build, the input and the output files, and
+every module of the sources; where a page and the code disagree, the code is right.
 
 ## License, credits and AI tools
 

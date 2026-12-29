@@ -1,7 +1,7 @@
 **[Tier 5: Physics handlers](https://github.com/Tag-E/quda_laph/wiki/Tier-5-Physics-handlers)** · files: [`source/tier5_handlers/gluon_smearing_handler.h`](https://github.com/Tag-E/quda_laph/blob/HEAD/source/tier5_handlers/gluon_smearing_handler.h), [`source/tier5_handlers/gluon_smearing_handler.cc`](https://github.com/Tag-E/quda_laph/blob/HEAD/source/tier5_handlers/gluon_smearing_handler.cc)
 
-> **Origin:** upstream code by Colin Morningstar, carried over from his earlier LapH software. This fork has only
-> added comments to it ([details](#origin)).
+> **Origin:** upstream code by Colin Morningstar, carried over from his earlier LapH software. This fork has ported
+> upstream fixes of the smearing, writes the smeared field to an HDF5 file, and added comments ([details](#origin)).
 
 The class `GluonSmearingHandler` computes the stout-smeared gauge field with QUDA (task `SMEAR_GAUGE_FIELD`), keeps
 it in [HostGlobal](https://github.com/Tag-E/quda_laph/wiki/host_global), optionally writes it to a file, and gives it
@@ -153,9 +153,8 @@ mode before the eigensolve (`querySmearedGaugeField`, `copyDataToDevice`), and f
   [a6775f1](https://github.com/Tag-E/quda_laph/commit/a6775f1), changed the paths of the `#include` lines.
 - **How this was checked.** With the comments removed and the include paths written the same way, both files are
   identical to those of upstream's `develop` branch at commit
-  [`e74c74b`](https://github.com/cosmon-collaboration/quda_laph/tree/e74c74b), apart from the ported lines. A test
-  program built on the sources
-  of tiers 1 to 5 in a serial build, with QUDA's functions replaced by stand-ins that record their calls and keep a
+  [`e74c74b`](https://github.com/cosmon-collaboration/quda_laph/tree/e74c74b), apart from the ported lines and those
+  of the HDF5 file. A test program built on the sources of tiers 1 to 5 in a serial build, with QUDA's functions replaced by stand-ins that record their calls and keep a
   copy of the fields "on the GPU", checked the compute path, the file, the two early returns, read mode from the
   file, a header of another smearing (the run stops) and that write mode never reads. The ported changes were run
   the same way: the order of the calls on the GPU (smear, free the unsmeared links, copy back, load them again),

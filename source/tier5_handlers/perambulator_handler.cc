@@ -116,6 +116,13 @@ void PerambulatorHandler::clear()
  if (isInfoSet()) closeAllFiles();
  checkedFiles.clear();
  try{
+       // QUDA's multigrid solver goes first (wiki/inverter_info.md#who-creates-the-multigrid): it
+       // keeps a reference to its parameters (the mg_param held by the InverterInfo *invertPtr) and
+       // reads them while it is destroyed (MG::~MG in QUDA), so it must be destroyed before that
+       // InverterInfo is deleted.  It was also made last, after the clover term was loaded, so this
+       // is the reverse order of creation, the order of QUDA's own tests
+    if (preconditioner){
+       destroyMultigridQuda(preconditioner);}
     delete uPtr;
     delete gSmearPtr;
     delete qSmearPtr;
@@ -125,8 +132,6 @@ void PerambulatorHandler::clear()
        QudaInfo::clover_on_device=false;}  // delete clover in case next task uses different kappa
     delete fPtr;
     delete invertPtr;
-    if (preconditioner){
-       destroyMultigridQuda(preconditioner);}
     clearComputationSet();}
  catch(const std::exception& xp){
     errorLaph("abort");}
@@ -193,13 +198,20 @@ void PerambulatorHandler::disconnectQuarkSmearingHandler()
 
 //stores a copy of `invinfo` in the class and sets up the QUDA invert parameters;
 //throws an error unless in Compute mode, if the class is uninitialized, if there
-//is an allocation error, or if the Dirac-Pauli basis is not in use
+//is an allocation error, or if the Dirac-Pauli basis is not in use; a multigrid
+//preconditioner made with the previous inverter is destroyed first
 void PerambulatorHandler::setInverter(const InverterInfo& invinfo)
 {
  if (mode!=Compute){
     errorLaph("Cannot setInverter in PerambulatorHandler unless in compute mode");}
  if (!isInfoSet()){
     errorLaph("Cannot setInverter in PerambulatorHandler unless info is set");}
+     // a multigrid solver made with the InverterInfo replaced below reads its parameters, held by
+     // that InverterInfo, while it is destroyed (see clear()): destroy it first.  The next call of
+     // setUpPreconditioning makes the solver of the new inverter
+ if (preconditioner){
+    destroyMultigridQuda(preconditioner);
+    preconditioner=0;}
  try{
     delete invertPtr;
     invertPtr = new InverterInfo(invinfo);
@@ -217,11 +229,10 @@ void PerambulatorHandler::setInverter(const InverterInfo& invinfo)
     errorLaph("The Dirac-Pauli basis must be used");}
 }
 
-//return a reference to the `InverterInfo` class instance stored in the class; meant to throw if the
-//inverter is not set, but the test is inverted: it throws when the inverter IS set
+//return a reference to the `InverterInfo` class instance stored in the class; throws an error if the inverter is not set
 const InverterInfo& PerambulatorHandler::getInverterInfo() const 
 {
- if (invertPtr!=0){
+ if (invertPtr==0){
     errorLaph("error in PerambulatorHandler: must setInverter before calling getInverterInfo");}
  return *invertPtr;
 }
@@ -1979,6 +1990,10 @@ void GenPerambulatorHandler::clear()
  if (isInfoSet()) closeGenFile();
  checkedFiles.clear();
  try{
+       // QUDA's multigrid solver goes first, before the InverterInfo that holds its parameters
+       // (see PerambulatorHandler::clear)
+    if (preconditioner){
+       destroyMultigridQuda(preconditioner);}
     delete uPtr;
     delete gSmearPtr;
     delete qSmearPtr;
@@ -1988,8 +2003,6 @@ void GenPerambulatorHandler::clear()
        QudaInfo::clover_on_device=false;}  // delete clover in case next task uses different kappa
     delete fPtr;
     delete invertPtr;
-    if (preconditioner){
-       destroyMultigridQuda(preconditioner);}
        // delete the writer of the ordinary perambulators: its destructor writes the
        // files it still holds in memory (if modified) and releases them; deleting a
        // null pointer is a no-op in C++
@@ -2066,13 +2079,19 @@ void GenPerambulatorHandler::disconnectQuarkSmearingHandler()
 
 //stores a copy of `invinfo` in the class and sets up the QUDA invert parameters;
 //throws an error unless in Compute mode, if the class is uninitialized, if there
-//is an allocation error, or if the Dirac-Pauli basis is not in use
+//is an allocation error, or if the Dirac-Pauli basis is not in use; a multigrid
+//preconditioner made with the previous inverter is destroyed first
 void GenPerambulatorHandler::setInverter(const InverterInfo& invinfo)
 {
  if (mode!=Compute){
     errorLaph("Cannot setInverter in GenPerambulatorHandler unless in compute mode");}
  if (!isInfoSet()){
     errorLaph("Cannot setInverter in GenPerambulatorHandler unless info is set");}
+     // a multigrid solver made with the InverterInfo replaced below is destroyed first, while the
+     // parameters it reads still exist (see PerambulatorHandler::clear)
+ if (preconditioner){
+    destroyMultigridQuda(preconditioner);
+    preconditioner=0;}
  try{
     delete invertPtr;
     invertPtr = new InverterInfo(invinfo);

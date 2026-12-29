@@ -1,7 +1,8 @@
 **[Tier 5: Physics handlers](https://github.com/Tag-E/quda_laph/wiki/Tier-5-Physics-handlers)** · files: [`source/tier5_handlers/read_gauge_field.h`](https://github.com/Tag-E/quda_laph/blob/HEAD/source/tier5_handlers/read_gauge_field.h), [`source/tier5_handlers/read_gauge_field.cc`](https://github.com/Tag-E/quda_laph/blob/HEAD/source/tier5_handlers/read_gauge_field.cc)
 
 > **Origin:** upstream code by Colin Morningstar; the CERN format is the export format of openQCD, the SciDAC format
-> that of the USQCD software (QIO, Chroma). This fork has only added comments to it ([details](#origin)).
+> that of the USQCD software (QIO, Chroma). This fork has ported upstream's fix of integer overflows in the CERN
+> reader, and added comments ([details](#origin)).
 
 The readers of the gauge configurations. They read a file in one of two formats and return the four link fields
 $`{U_x, U_y, U_z, U_t}`$ of the rank, ready for [HostGlobal](https://github.com/Tag-E/quda_laph/wiki/host_global) and

@@ -345,7 +345,17 @@ void QuarkSmearingHandler::computeLaphEigenvectors(
           // whether an existing eigenvalue file is usable.  (fileExists and the inspection are
           // collective and broadcast, so all ranks take the same branch.)  The messages are
           // built with std::string "+" because make_str accepts at most 12 extra arguments.
+          // Both warnings advise removing the eigenvector file and running again, which is
+          // safe only before the first perambulator job of this configuration: perambulators
+          // belong to the eigenvectors they were computed from, and a new eigensolve need not
+          // reproduce them (wiki/quark_smearing_handler.md#the-eigenvalue-file-this-fork).
+          // Each warning therefore ends with this caution.
        if (!eigvals_file.empty()){
+          const string keep_evecs_caution(
+                "\nDo not do this if perambulators were already computed from\n"+evec_file
+                +":\nthey belong to its eigenvectors, which a new eigensolve need not\n"
+                +"reproduce (nearly degenerate levels may come out in another basis).\n"
+                +"Read the eigenvalues from the dataset eigenvalues of that file instead.");
           string problem;
           if (!fileExists(eigvals_file)){
              printLaph(warning_frame+"WARNING: the requested LapH eigenvalue file\n   "+eigvals_file
@@ -356,7 +366,7 @@ void QuarkSmearingHandler::computeLaphEigenvectors(
                        +"the eigenvalue file, remove (or move) the file\n"
                        +evec_file+" and rerun this task: the\n"
                        +"eigenvectors and the eigenvalues are then both recomputed and written."
-                       +warning_frame);}
+                       +keep_evecs_caution+warning_frame);}
           else if (inspectExistingLaphEigenvaluesFile(eigvals_file,problem)==EigvalsFileState::Matching){
              printLaph(make_str("LapH eigenvalue file ",eigvals_file,
                                 " already exists and matches this task: left untouched\n"));}
@@ -364,9 +374,9 @@ void QuarkSmearingHandler::computeLaphEigenvectors(
              printLaph(warning_frame+"WARNING: the requested LapH eigenvalue file\n   "+eigvals_file
                        +"\nalready exists but "+problem+"\nIt is left untouched.  No valid eigenvalue "
                        +"file can be produced in this run,\nbecause the eigensolve was skipped (the "
-                       +"LapH eigenvector file\n"+evec_file+" already exists).  "
-                       +"To obtain both, remove that file\nAND the file "+evec_file
-                       +", then rerun this task."+warning_frame);}}
+                       +"LapH eigenvector file\n"+evec_file+" already exists).\n"
+                       +"To obtain both, remove the eigenvalue file AND the file\n"+evec_file
+                       +", then rerun this task."+keep_evecs_caution+warning_frame);}}
        return;}}
 
     // Eigenvalue file: check BEFORE the expensive eigensolve that the file can be created
